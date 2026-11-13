@@ -1,0 +1,311 @@
+package sqlite
+
+import (
+	"context"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"blogroam/core/model"
+	"blogroam/core/port"
+)
+
+// 仓库级集成测试：真实 SQLite（modernc 纯 Go），临时目录，不依赖外部进程。
+// 迁移目录指向仓库 migrations/（测试从包目录出发相对定位）。
+
+type testClock struct{ t time.Time }
+
+func (c testClock) Now() time.Time { return c.t }
+
+var clk = testClock{t: time.Date(2026, 11, 13, 12, 0, 0, 0, time.UTC)}
+
+func openTestDB(t *testing.T) (*DB, *Repository) {
+	t.Helper()
+	dir := filepath.Join("..", "..", "..", "migrations")
+	db, err := Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	if _, err := db.MigrateUp(context.Background(), dir); err != nil {
+		t.Fatalf("migrate up: %v", err)
+	}
+	return db, NewRepository(db, clk)
+}
+
+func mustSource(id model.SourceID, status model.BlogStatus) *model.Source {
+	return &model.Source{
+		ID: id, Name: "n-" + string(id), SiteURL: "https://" + string(id) + ".invalid/",
+		FeedURL: "https://" + string(id) + ".invalid/feed.xml",
+		Status:  status, CreatedAt: clk.t.Unix(),
+	}
+}
+
+func mustArticle(blog model.BlogID, guid, url string, published int64, tags ...model.Tag) *model.Article {
+	return &model.Article{
+		BlogID: blog, GUID: guid, URL: url, NormalizedURL: url,
+		Title: "t-" + url, Author: "a", PublishedAt: published,
+		Tags: tags,
+	}
+}
+
+// ---- 连接层（T-1.4 完成条件：per-connection PRAGMA 在新连接上仍生效）----
+
+func TestPragmasEffectiveOnNewConnections(t *testing.T) {
+	db, _ := openTestDB(t)
+	// busy_timeout：写池单连接，读值确定
+	var busy int
+	if err := db.Write().QueryRow("PRAGMA busy_timeout").Scan(&busy); err != nil {
+		t.Fatalf("read busy_timeout: %v", err)
+	}
+	if busy != 5000 {
+		t.Fatalf("busy_timeout = %d, want 5000", busy)
+	}
+	// journal_mode 是库级属性，任意连接可读
+	var journal string
+	if err := db.Read().QueryRow("PRAGMA journal_mode").Scan(&journal); err != nil {
+		t.Fatalf("read journal_mode: %v", err)
+	}
+	if journal != "wal" {
+		t.Fatalf("journal_mode = %q, want wal", journal)
+	}
+	// foreign_keys：用违反外键的写证明其生效（走写池）
+	_, err := db.Write().Exec(
+		"INSERT INTO articles (id, blog_id, url, normalized_url, title, published_at, first_seen_at) VALUES ('x', 'no-such-blog', 'https://u', 'https://u', 't', 0, 0)")
+	if err == nil {
+		t.Fatal("FK violation accepted — foreign_keys pragma not effective")
+	}
+}
+
+func TestReadPoolSpansMultipleConnections(t *testing.T) {
+	// 并发查询逼出 >1 条读连接（MaxOpenConns=4），PRAGMA 依旧每连接生效
+	db, _ := openTestDB(t)
+	errCh := make(chan error, 8)
+	for i := 0; i < 8; i++ {
+		go func() {
+			var one int
+			errCh <- db.Read().QueryRow("SELECT 1").Scan(&one)
+		}()
+	}
+	for i := 0; i < 8; i++ {
+		if err := <-errCh; err != nil {
+			t.Fatalf("concurrent read: %v", err)
+		}
+	}
+}
+
+// ---- 迁移器（T-1.5：可重复执行、可回滚）----
+
+func TestMigrateUpIdempotent(t *testing.T) {
+	db, _ := openTestDB(t)
+	dir := filepath.Join("..", "..", "..", "migrations")
+	ran, err := db.MigrateUp(context.Background(), dir)
+	if err != nil {
+		t.Fatalf("second migrate up: %v", err)
+	}
+	if len(ran) != 0 {
+		t.Fatalf("second run applied %v, want none", ran)
+	}
+}
+
+func TestMigrateDownAndUpAgain(t *testing.T) {
+	db, _ := openTestDB(t)
+	dir := filepath.Join("..", "..", "..", "migrations")
+	ctx := context.Background()
+
+	ran, err := db.MigrateDown(ctx, dir, 0)
+	if err != nil {
+		t.Fatalf("migrate down: %v", err)
+	}
+	if len(ran) != 2 {
+		t.Fatalf("down rolled back %v, want [2 1]", ran)
+	}
+	var n int
+	_ = db.Read().QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='articles'").Scan(&n)
+	if n != 0 {
+		t.Fatal("articles table still exists after full rollback")
+	}
+
+	if _, err := db.MigrateUp(ctx, dir); err != nil {
+		t.Fatalf("migrate up again: %v", err)
+	}
+	// 种子源在 up 后存在（0002）
+	var blogs int
+	if err := db.Read().QueryRow("SELECT count(*) FROM blogs").Scan(&blogs); err != nil {
+		t.Fatalf("count blogs: %v", err)
+	}
+	if blogs != 2 {
+		t.Fatalf("seeded blogs = %d, want 2", blogs)
+	}
+}
+
+// ---- repository：入库幂等（C-06）----
+
+func TestUpsertBatchIdempotent(t *testing.T) {
+	_, repo := openTestDB(t)
+	ctx := context.Background()
+	src := mustSource("s1", model.BlogStatusNormal)
+	if err := repo.Save(ctx, src); err != nil {
+		t.Fatalf("save source: %v", err)
+	}
+
+	items := []*model.Article{
+		mustArticle("s1", "g1", "https://a/1", 100, model.Tag("Go"), model.Tag("RSS")),
+		mustArticle("s1", "", "https://a/2", 200),
+	}
+	first, err := repo.UpsertBatch(ctx, items)
+	if err != nil {
+		t.Fatalf("first upsert: %v", err)
+	}
+	if len(first) != 2 {
+		t.Fatalf("first upsert inserted %d, want 2", len(first))
+	}
+
+	// 重跑同批：GUID / URL 全撞，零新增（需求 4.4：一轮重跑不产生重复）
+	second, err := repo.UpsertBatch(ctx, []*model.Article{
+		mustArticle("s1", "g1", "https://a/1", 100, model.Tag("Go")),
+		mustArticle("s1", "", "https://a/2", 200),
+	})
+	if err != nil {
+		t.Fatalf("second upsert: %v", err)
+	}
+	if len(second) != 0 {
+		t.Fatalf("second upsert inserted %d, want 0", len(second))
+	}
+
+	var total int
+	if err := repo.db.Read().QueryRow("SELECT count(*) FROM articles").Scan(&total); err != nil {
+		t.Fatal(err)
+	}
+	if total != 2 {
+		t.Fatalf("articles total = %d, want 2", total)
+	}
+}
+
+func TestUpsertBatchNullGUIDNoConflict(t *testing.T) {
+	// 空 GUID 落 NULL：多条无 GUID 文章不能因空串撞唯一索引（C-06）
+	_, repo := openTestDB(t)
+	ctx := context.Background()
+	src := mustSource("s1", model.BlogStatusNormal)
+	_ = repo.Save(ctx, src)
+	_ = repo.Save(ctx, mustSource("s2", model.BlogStatusNormal))
+
+	if _, err := repo.UpsertBatch(ctx, []*model.Article{
+		mustArticle("s1", "", "https://a/1", 1),
+		mustArticle("s2", "", "https://a/2", 1),
+	}); err != nil {
+		t.Fatalf("two NULL-guid articles: %v", err)
+	}
+}
+
+// ---- repository：Feed 查询 ----
+
+func TestFeedNormalOnlyDescAndCursor(t *testing.T) {
+	_, repo := openTestDB(t)
+	ctx := context.Background()
+	_ = repo.Save(ctx, mustSource("s1", model.BlogStatusNormal))
+	_ = repo.Save(ctx, mustSource("s2", model.BlogStatusAbnormal)) // 异常源不入信息流（F-1.6）
+	_ = repo.Save(ctx, mustSource("s3", model.BlogStatusNormal))
+
+	ins, err := repo.UpsertBatch(ctx, []*model.Article{
+		mustArticle("s1", "g1", "https://a/1", 300, model.Tag("Go")),
+		mustArticle("s1", "g2", "https://a/2", 200),
+		mustArticle("s3", "g3", "https://a/3", 200), // 与 a/2 同秒：复合 cursor 防重漏
+		mustArticle("s2", "g4", "https://a/4", 100), // abnormal 源
+	})
+	if err != nil || len(ins) != 4 {
+		t.Fatalf("seed articles: %v (inserted %d)", err, len(ins))
+	}
+
+	// 第一页 2 条：时间倒序、同秒按 id 倒序，不含 s2
+	p1, err := repo.Feed(ctx, port.FeedQuery{Limit: 2})
+	if err != nil {
+		t.Fatalf("feed page1: %v", err)
+	}
+	if len(p1) != 2 {
+		t.Fatalf("page1 len = %d, want 2", len(p1))
+	}
+	if p1[0].PublishedAt != 300 || p1[0].BlogID != "s1" {
+		t.Fatalf("page1[0] = %+v, want published=300 blog=s1", p1[0])
+	}
+	if p1[1].PublishedAt != 200 {
+		t.Fatalf("page1[1].PublishedAt = %d, want 200", p1[1].PublishedAt)
+	}
+	if p1[0].Tags == nil || p1[0].Tags[0] != model.Tag("Go") {
+		t.Fatalf("tags not attached: %v", p1[0].Tags)
+	}
+
+	// 复合 cursor 翻页：与 a/2 同秒的 a/3 必须在第二页出现，且无重复
+	//（同秒内按 id 倒序，id 为随机 ULID——第二页内容在 a/2 / a/3 之间不定，
+	// 但必须是「另一条」且仍在同秒，这正是复合 cursor 防重漏的行为）
+	cursor := port.EncodeCursor(p1[1].PublishedAt, string(p1[1].ID))
+	p2, err := repo.Feed(ctx, port.FeedQuery{Limit: 2, Cursor: cursor})
+	if err != nil {
+		t.Fatalf("feed page2: %v", err)
+	}
+	if len(p2) != 1 || p2[0].PublishedAt != 200 {
+		t.Fatalf("page2 = %d 条（published=%d），want 1 条（published=200）", len(p2), p2[len(p2)-1].PublishedAt)
+	}
+	if p2[0].ID == p1[1].ID {
+		t.Fatal("cursor returned duplicate of page1's last item")
+	}
+	if p2[0].URL != "https://a/2" && p2[0].URL != "https://a/3" {
+		t.Fatalf("page2 item url = %s, want a/2 or a/3", p2[0].URL)
+	}
+
+	// tag 精确筛选（原样、不归一）
+	withTag, err := repo.Feed(ctx, port.FeedQuery{Tag: "Go"})
+	if err != nil {
+		t.Fatalf("feed with tag: %v", err)
+	}
+	if len(withTag) != 1 || withTag[0].URL != "https://a/1" {
+		t.Fatalf("tag filter result = %v", withTag)
+	}
+
+	// 非法 cursor：回落第一页（E-01-02 语义）
+	pFallback, err := repo.Feed(ctx, port.FeedQuery{Cursor: "!!!", Limit: 1})
+	if err != nil || len(pFallback) != 1 || pFallback[0].PublishedAt != 300 {
+		t.Fatalf("invalid cursor should fall back to page 1: %v / %v", pFallback, err)
+	}
+}
+
+// ---- repository：源健康数据 ----
+
+func TestListDueOrderingAndMarkFailure(t *testing.T) {
+	_, repo := openTestDB(t)
+	ctx := context.Background()
+	_ = repo.Save(ctx, mustSource("s1", model.BlogStatusNormal))
+	_ = repo.Save(ctx, mustSource("s2", model.BlogStatusNormal))
+	_ = repo.Save(ctx, mustSource("off", model.BlogStatusOffline)) // 下架不抓
+
+	due, err := repo.ListDue(ctx, clk.t, 100)
+	if err != nil {
+		t.Fatalf("list due: %v", err)
+	}
+	// 4 = s1 + s2 + 0002 种子的两条（种子源 status=normal 也应抓）；offline 不算 due
+	if len(due) != 4 {
+		t.Fatalf("due = %d, want 4（含 2 条种子源；offline 不算 due）", len(due))
+	}
+	for _, s := range due {
+		if s.ID == "off" {
+			t.Fatal("offline source must not be due")
+		}
+	}
+
+	if err := repo.MarkFailure(ctx, "s1", errBoom{}); err != nil {
+		t.Fatalf("mark failure: %v", err)
+	}
+	var failReason string
+	var count int
+	if err := repo.db.Read().QueryRow(
+		"SELECT consecutive_failures, last_failure_reason FROM blogs WHERE id='s1'").Scan(&count, &failReason); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 || failReason != "boom" {
+		t.Fatalf("failure record = (%d, %q), want (1, boom)", count, failReason)
+	}
+}
+
+type errBoom struct{}
+
+func (errBoom) Error() string { return "boom" }

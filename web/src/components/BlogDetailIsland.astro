@@ -1,0 +1,240 @@
+---
+export interface Props {
+  id: string;
+}
+
+const { id } = Astro.props;
+---
+
+<div id="blog-detail-app">
+  <div id="blog-detail-loading" class="loading">加载中…</div>
+  <div id="blog-detail-error" class="error" style="display: none;">加载失败，<button id="blog-detail-retry" class="btn">重试</button></div>
+  <div id="blog-detail-content"></div>
+  <div id="blog-articles-section" style="display: none;">
+    <h2 class="articles-title">文章列表</h2>
+    <div id="blog-articles-list"></div>
+    <div id="blog-articles-more" style="text-align: center; margin: 1.5rem 0; display: none;">
+      <button id="blog-articles-load-more" class="btn">加载更多</button>
+    </div>
+  </div>
+</div>
+
+<script define:vars={{ id }}>
+  import { fetchBlog, fetchBlogArticles, statusText } from '../lib/api.ts';
+  import { formatRelativeTime } from '../lib/date.ts';
+  import type { Article, Blog, BlogDetailResponse } from '../types.ts';
+
+  const loadingEl = document.getElementById('blog-detail-loading') as HTMLElement;
+  const errorEl = document.getElementById('blog-detail-error') as HTMLElement;
+  const contentEl = document.getElementById('blog-detail-content') as HTMLElement;
+  const articlesSection = document.getElementById('blog-articles-section') as HTMLElement;
+  const articlesListEl = document.getElementById('blog-articles-list') as HTMLElement;
+  const articlesMoreEl = document.getElementById('blog-articles-more') as HTMLElement;
+  const articlesLoadMoreBtn = document.getElementById('blog-articles-load-more') as HTMLButtonElement;
+  const retryBtn = document.getElementById('blog-detail-retry') as HTMLButtonElement;
+
+  let nextCursor: string | null = null;
+  let isLoading = false;
+  let blogStatus: Blog['status'] = 'normal';
+
+  function escapeHtml(text: string) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+  }
+
+  function renderBlogDetail(blog: Blog, claimed: boolean, tags: string[]) {
+    return `
+      <div class="blog-detail-card">
+        <div class="blog-detail-header">
+          <h1 class="blog-detail-name">${escapeHtml(blog.name)}</h1>
+          ${claimed ? '<span class="blog-detail-claimed">已认领</span>' : ''}
+          <span class="blog-detail-status ${blog.status}">${statusText(blog.status)}</span>
+        </div>
+        <p class="blog-detail-desc">${blog.description ? escapeHtml(blog.description) : '暂无简介'}</p>
+        <div class="blog-detail-meta">
+          <a href="${escapeHtml(blog.site_url)}" target="_blank" rel="noopener noreferrer">访问站点</a>
+          <span>· 最近更新：${blog.last_success_at ? formatRelativeTime(blog.last_success_at) : '无'}</span>
+        </div>
+        ${tags.length ? `<div class="blog-detail-tags">${tags.map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join('')}</div>` : ''}
+      </div>
+    `;
+  }
+
+  function renderArticle(article: Article) {
+    return `
+      <article class="article-card">
+        <a href="${escapeHtml(article.url)}" target="_blank" rel="noopener noreferrer" class="article-link">
+          <h3 class="article-title">${escapeHtml(article.title)}</h3>
+          <div class="article-meta">
+            ${article.author ? `<span>${escapeHtml(article.author)} · </span>` : ''}
+            <span>${formatRelativeTime(article.published_at)}</span>
+          </div>
+          ${article.summary ? `<p class="article-summary">${escapeHtml(article.summary)}</p>` : ''}
+        </a>
+      </article>
+    `;
+  }
+
+  async function loadDetail() {
+    loadingEl.style.display = 'block';
+    errorEl.style.display = 'none';
+    try {
+      const data: BlogDetailResponse = await fetchBlog(id);
+      blogStatus = data.blog.status;
+      contentEl.innerHTML = renderBlogDetail(data.blog, data.claimed, data.tags);
+      loadingEl.style.display = 'none';
+
+      if (blogStatus === 'offline') {
+        articlesSection.style.display = 'none';
+        return;
+      }
+
+      articlesSection.style.display = 'block';
+      loadArticles();
+    } catch (err) {
+      console.error(err);
+      loadingEl.style.display = 'none';
+      errorEl.style.display = 'block';
+    }
+  }
+
+  async function loadArticles() {
+    if (isLoading) return;
+    isLoading = true;
+
+    try {
+      const data = await fetchBlogArticles(id, nextCursor || undefined, 30);
+      nextCursor = data.next_cursor;
+
+      if (data.items.length === 0 && !articlesListEl.innerHTML.trim()) {
+        articlesListEl.innerHTML = '<p class="empty">这个博客还没有抓取到文章。</p>';
+      } else {
+        articlesListEl.insertAdjacentHTML('beforeend', data.items.map(renderArticle).join(''));
+      }
+
+      articlesMoreEl.style.display = nextCursor ? 'block' : 'none';
+    } catch (err) {
+      console.error(err);
+    } finally {
+      isLoading = false;
+    }
+  }
+
+  retryBtn.addEventListener('click', loadDetail);
+  articlesLoadMoreBtn.addEventListener('click', loadArticles);
+
+  loadDetail();
+</script>
+
+<style>
+  .blog-detail-card {
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 0.5rem;
+    padding: 1.5rem;
+    margin-bottom: 1.5rem;
+  }
+  .blog-detail-header {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.75rem;
+    flex-wrap: wrap;
+  }
+  .blog-detail-name {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 700;
+    color: #111827;
+  }
+  .blog-detail-claimed {
+    font-size: 0.8rem;
+    padding: 0.15rem 0.5rem;
+    border-radius: 0.25rem;
+    background: #d1fae5;
+    color: #065f46;
+  }
+  .blog-detail-status {
+    font-size: 0.8rem;
+    padding: 0.15rem 0.5rem;
+    border-radius: 0.25rem;
+    background: #f3f4f6;
+    color: #4b5563;
+  }
+  .blog-detail-status.abnormal {
+    background: #fef3c7;
+    color: #92400e;
+  }
+  .blog-detail-status.offline {
+    background: #fee2e2;
+    color: #991b1b;
+  }
+  .blog-detail-desc {
+    margin: 0 0 1rem;
+    font-size: 1rem;
+    color: #4b5563;
+    line-height: 1.6;
+  }
+  .blog-detail-meta {
+    font-size: 0.9rem;
+    color: #6b7280;
+    margin-bottom: 0.75rem;
+  }
+  .blog-detail-meta a {
+    color: #2563eb;
+    text-decoration: none;
+  }
+  .blog-detail-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+  .articles-title {
+    font-size: 1.1rem;
+    font-weight: 700;
+    margin: 0 0 1rem;
+    color: #374151;
+  }
+  .article-card {
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 0.5rem;
+    padding: 1rem;
+    margin-bottom: 0.75rem;
+  }
+  .article-link {
+    display: block;
+    text-decoration: none;
+    color: inherit;
+  }
+  .article-title {
+    margin: 0 0 0.5rem;
+    font-size: 1rem;
+    font-weight: 600;
+    color: #111827;
+  }
+  .article-meta {
+    font-size: 0.85rem;
+    color: #6b7280;
+    margin-bottom: 0.5rem;
+  }
+  .article-summary {
+    margin: 0;
+    font-size: 0.95rem;
+    color: #4b5563;
+    line-height: 1.5;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .tag {
+    display: inline-block;
+    padding: 0.15rem 0.5rem;
+    border-radius: 0.25rem;
+    background: #f3f4f6;
+    color: #4b5563;
+    font-size: 0.8rem;
+  }
+</style>

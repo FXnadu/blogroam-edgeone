@@ -1,0 +1,168 @@
+---
+---
+
+<div id="blogs-app">
+  <div id="blogs-loading" class="loading">加载中…</div>
+  <div id="blogs-empty" class="empty" style="display: none;">暂无博客。</div>
+  <div id="blogs-error" class="error" style="display: none;">加载失败，<button id="blogs-retry" class="btn">重试</button></div>
+  <div id="blogs-list" class="blogs-list"></div>
+  <div id="blogs-more" style="text-align: center; margin: 1.5rem 0; display: none;">
+    <button id="blogs-load-more" class="btn">加载更多</button>
+  </div>
+</div>
+
+<script>
+  import { fetchBlogs, statusText } from '../lib/api.ts';
+  import { formatRelativeTime } from '../lib/date.ts';
+  import type { BlogListItem, BlogsResponse } from '../types.ts';
+
+  const loadingEl = document.getElementById('blogs-loading') as HTMLElement;
+  const emptyEl = document.getElementById('blogs-empty') as HTMLElement;
+  const errorEl = document.getElementById('blogs-error') as HTMLElement;
+  const listEl = document.getElementById('blogs-list') as HTMLElement;
+  const moreEl = document.getElementById('blogs-more') as HTMLElement;
+  const loadMoreBtn = document.getElementById('blogs-load-more') as HTMLButtonElement;
+  const retryBtn = document.getElementById('blogs-retry') as HTMLButtonElement;
+
+  let nextCursor: string | null = null;
+  let isLoading = false;
+
+  function escapeHtml(text: string) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+  }
+
+  function renderBlog(blog: BlogListItem) {
+    return `
+      <article class="blog-card">
+        <a href="/blogs/${blog.id}" class="blog-card-link">
+          <div class="blog-header">
+            <h3 class="blog-name">${escapeHtml(blog.name)}</h3>
+            ${blog.claimed ? '<span class="blog-claimed">已认领</span>' : ''}
+            <span class="blog-status ${blog.status}">${statusText(blog.status)}</span>
+          </div>
+          <p class="blog-desc">${blog.description ? escapeHtml(blog.description) : '暂无简介'}</p>
+          <div class="blog-meta">
+            <span>最近更新：${blog.last_success_at ? formatRelativeTime(blog.last_success_at) : '无'}</span>
+          </div>
+          ${blog.tags.length ? `<div class="blog-tags">${blog.tags.map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join('')}</div>` : ''}
+        </a>
+      </article>
+    `;
+  }
+
+  async function loadBlogs() {
+    if (isLoading) return;
+    isLoading = true;
+    loadingEl.style.display = 'block';
+    errorEl.style.display = 'none';
+
+    try {
+      const data: BlogsResponse = await fetchBlogs(nextCursor || undefined, '', 30);
+      nextCursor = data.next_cursor;
+
+      if (data.items.length === 0 && !listEl.innerHTML.trim()) {
+        emptyEl.style.display = 'block';
+        loadingEl.style.display = 'none';
+        return;
+      }
+
+      listEl.insertAdjacentHTML('beforeend', data.items.map(renderBlog).join(''));
+      moreEl.style.display = nextCursor ? 'block' : 'none';
+      loadingEl.style.display = 'none';
+    } catch (err) {
+      console.error(err);
+      loadingEl.style.display = 'none';
+      errorEl.style.display = 'block';
+    } finally {
+      isLoading = false;
+    }
+  }
+
+  loadMoreBtn.addEventListener('click', loadBlogs);
+  retryBtn.addEventListener('click', loadBlogs);
+
+  loadBlogs();
+</script>
+
+<style>
+  .blogs-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  .blog-card {
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 0.5rem;
+    padding: 1rem;
+    transition: box-shadow 0.15s ease;
+  }
+  .blog-card:hover {
+    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+  }
+  .blog-card-link {
+    display: block;
+    text-decoration: none;
+    color: inherit;
+  }
+  .blog-header {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.5rem;
+  }
+  .blog-name {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: #111827;
+  }
+  .blog-claimed {
+    font-size: 0.75rem;
+    padding: 0.1rem 0.4rem;
+    border-radius: 0.25rem;
+    background: #d1fae5;
+    color: #065f46;
+  }
+  .blog-status {
+    font-size: 0.75rem;
+    padding: 0.1rem 0.4rem;
+    border-radius: 0.25rem;
+    background: #f3f4f6;
+    color: #4b5563;
+  }
+  .blog-status.abnormal {
+    background: #fef3c7;
+    color: #92400e;
+  }
+  .blog-status.offline {
+    background: #fee2e2;
+    color: #991b1b;
+  }
+  .blog-desc {
+    margin: 0 0 0.5rem;
+    font-size: 0.95rem;
+    color: #4b5563;
+    line-height: 1.5;
+  }
+  .blog-meta {
+    font-size: 0.85rem;
+    color: #6b7280;
+    margin-bottom: 0.5rem;
+  }
+  .blog-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+  .tag {
+    display: inline-block;
+    padding: 0.15rem 0.5rem;
+    border-radius: 0.25rem;
+    background: #f3f4f6;
+    color: #4b5563;
+    font-size: 0.8rem;
+  }
+</style>

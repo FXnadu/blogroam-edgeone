@@ -1,0 +1,12 @@
+# 10 个真实 feed（demo 用）。# 后是展示名。
+# 格式分布：Atom ×4、RSS ×4、JSON Feed ×2（F-10 §1 混合格式口径）
+https://www.ruanyifeng.com/blog/atom.xml        # 阮一峰的网络日志
+https://blog.codingnow.com/atom.xml             # 云风的 BLOG
+https://www.sspai.com/feed                      # 少数派
+https://tech.meituan.com/feed/                  # 美团技术团队（重定向 → /rss.xml）
+https://hnrss.org/frontpage                     # Hacker News
+https://github.blog/feed/                       # The GitHub Blog
+https://jvns.ca/atom.xml                        # Julia Evans
+https://blog.rust-lang.org/feed.xml             # The Rust Blog
+https://inessential.com/feed.json               # inessential（JSON Feed）
+https://daringfireball.net/feeds/json           # Daring Fireball（JSON Feed）

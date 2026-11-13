@@ -1,0 +1,215 @@
+---
+---
+
+<div id="search-app">
+  <form id="search-form" class="search-form">
+    <input id="search-input" type="text" placeholder="输入关键词搜索文章…" class="search-input" />
+    <button type="submit" class="btn">搜索</button>
+  </form>
+  <div id="search-tag" class="search-tag" style="display: none;">
+    当前 tag：<span id="search-tag-name"></span>
+    <button id="search-clear-tag" type="button" class="btn-link">清除</button>
+  </div>
+  <div id="search-loading" class="loading" style="display: none;">搜索中…</div>
+  <div id="search-empty" class="empty" style="display: none;">没有找到相关文章，试试更短的关键词。</div>
+  <div id="search-error" class="error" style="display: none;">加载失败，<button id="search-retry" class="btn">重试</button></div>
+  <div id="search-results"></div>
+  <div id="search-more" style="text-align: center; margin: 1.5rem 0; display: none;">
+    <button id="search-load-more" class="btn">加载更多</button>
+  </div>
+</div>
+
+<script>
+  import { searchArticles } from '../lib/api.ts';
+  import { formatRelativeTime } from '../lib/date.ts';
+  import type { Article, SearchResponse } from '../types.ts';
+
+  const form = document.getElementById('search-form') as HTMLFormElement;
+  const input = document.getElementById('search-input') as HTMLInputElement;
+  const tagEl = document.getElementById('search-tag') as HTMLElement;
+  const tagNameEl = document.getElementById('search-tag-name') as HTMLElement;
+  const clearTagBtn = document.getElementById('search-clear-tag') as HTMLButtonElement;
+  const loadingEl = document.getElementById('search-loading') as HTMLElement;
+  const emptyEl = document.getElementById('search-empty') as HTMLElement;
+  const errorEl = document.getElementById('search-error') as HTMLElement;
+  const resultsEl = document.getElementById('search-results') as HTMLElement;
+  const moreEl = document.getElementById('search-more') as HTMLElement;
+  const loadMoreBtn = document.getElementById('search-load-more') as HTMLButtonElement;
+  const retryBtn = document.getElementById('search-retry') as HTMLButtonElement;
+
+  let currentQ = '';
+  let currentTag = '';
+  let nextCursor: string | null = null;
+  let isLoading = false;
+
+  function escapeHtml(text: string) {
+    const div = document.createElement('div');
+    div.textContent = text;
+    return div.innerHTML;
+  }
+
+  function renderArticle(article: Article) {
+    const tagsHtml = article.tags.map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join('');
+    return `
+      <article class="result-card">
+        <a href="${escapeHtml(article.url)}" target="_blank" rel="noopener noreferrer" class="result-link">
+          <h3 class="result-title">${escapeHtml(article.title)}</h3>
+          <div class="result-meta">
+            <span class="result-source">${escapeHtml(article.blog_name)}</span>
+            ${article.author && article.author !== article.blog_name ? `<span>· ${escapeHtml(article.author)}</span>` : ''}
+            <span title="${escapeHtml(article.published_at)}">· ${formatRelativeTime(article.published_at)}</span>
+          </div>
+          ${article.summary ? `<p class="result-summary">${escapeHtml(article.summary)}</p>` : ''}
+          ${article.tags.length ? `<div class="result-tags">${tagsHtml}</div>` : ''}
+        </a>
+      </article>
+    `;
+  }
+
+  async function doSearch(append = false) {
+    if (isLoading) return;
+    isLoading = true;
+    loadingEl.style.display = 'block';
+    errorEl.style.display = 'none';
+    if (!append) {
+      resultsEl.innerHTML = '';
+      nextCursor = null;
+    }
+
+    try {
+      const data: SearchResponse = await searchArticles(currentQ, currentTag, nextCursor || undefined, 30);
+      nextCursor = data.next_cursor;
+
+      if (data.items.length === 0 && !append) {
+        emptyEl.style.display = 'block';
+        loadingEl.style.display = 'none';
+        return;
+      }
+
+      emptyEl.style.display = 'none';
+      resultsEl.insertAdjacentHTML('beforeend', data.items.map(renderArticle).join(''));
+      moreEl.style.display = nextCursor ? 'block' : 'none';
+      loadingEl.style.display = 'none';
+    } catch (err) {
+      console.error(err);
+      loadingEl.style.display = 'none';
+      errorEl.style.display = 'block';
+    } finally {
+      isLoading = false;
+    }
+  }
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    currentQ = input.value.trim();
+    doSearch(false);
+  });
+
+  clearTagBtn.addEventListener('click', () => {
+    currentTag = '';
+    tagEl.style.display = 'none';
+    doSearch(false);
+  });
+
+  loadMoreBtn.addEventListener('click', () => doSearch(true));
+  retryBtn.addEventListener('click', () => doSearch(false));
+
+  // Check URL params for tag
+  const params = new URLSearchParams(window.location.search);
+  const tagParam = params.get('tag');
+  if (tagParam) {
+    currentTag = tagParam;
+    tagNameEl.textContent = currentTag;
+    tagEl.style.display = 'block';
+  }
+  const qParam = params.get('q');
+  if (qParam) {
+    currentQ = qParam;
+    input.value = currentQ;
+  }
+  doSearch(false);
+</script>
+
+<style>
+  .search-form {
+    display: flex;
+    gap: 0.5rem;
+    margin: 1.5rem 0;
+  }
+  .search-input {
+    flex: 1;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid #d1d5db;
+    border-radius: 0.375rem;
+    font-size: 1rem;
+  }
+  .search-tag {
+    margin-bottom: 1rem;
+    font-size: 0.95rem;
+    color: #374151;
+  }
+  .btn-link {
+    margin-left: 0.5rem;
+    background: none;
+    border: none;
+    color: #2563eb;
+    cursor: pointer;
+    font-size: 0.9rem;
+  }
+  .result-card {
+    background: #fff;
+    border: 1px solid #e5e7eb;
+    border-radius: 0.5rem;
+    padding: 1rem;
+    margin-bottom: 0.75rem;
+    transition: box-shadow 0.15s ease;
+  }
+  .result-card:hover {
+    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+  }
+  .result-link {
+    display: block;
+    text-decoration: none;
+    color: inherit;
+  }
+  .result-title {
+    margin: 0 0 0.5rem;
+    font-size: 1.05rem;
+    font-weight: 600;
+    color: #111827;
+    line-height: 1.4;
+  }
+  .result-meta {
+    font-size: 0.85rem;
+    color: #6b7280;
+    margin-bottom: 0.5rem;
+  }
+  .result-source {
+    color: #2563eb;
+    font-weight: 500;
+  }
+  .result-summary {
+    margin: 0.5rem 0 0;
+    font-size: 0.95rem;
+    color: #4b5563;
+    line-height: 1.5;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .result-tags {
+    margin-top: 0.75rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+  .tag {
+    display: inline-block;
+    padding: 0.15rem 0.5rem;
+    border-radius: 0.25rem;
+    background: #f3f4f6;
+    color: #4b5563;
+    font-size: 0.8rem;
+  }
+</style>

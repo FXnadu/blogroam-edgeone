@@ -1,0 +1,26 @@
+# Caddyfile · 本地联调用（T-1.6「Caddy 本地反代 + /static 直发」）
+# 生产参数（自动 HTTPS、日志保留、内存上限等）以 docs/横切/X-05 第 2 节为准。
+#
+# 本地启动（需安装 Caddy）：  caddy run --config deploy/Caddyfile
+# 前端产物：                  cd web && npm run build （产物在 web/dist）
+# 后端 API：                  go run ./cmd/serve   （默认 127.0.0.1:8090，X-05 HTTP_PORT）
+{
+	# 本地开发不自动申请证书
+	auto_https off
+	admin off
+}
+
+:8080 {
+	# 静态前端（Astro 构建产物）直发；/api 反代到 Go
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8090
+	}
+	handle /healthz {
+		reverse_proxy 127.0.0.1:8090
+	}
+	handle {
+		root * ../web/dist
+		try_files {path} /index.html
+		file_server
+	}
+}

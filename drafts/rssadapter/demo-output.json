@@ -1,0 +1,1879 @@
+{
+  "generated_at": "2026-11-13T22:14:25+08:00",
+  "config": {
+    "feeds": "feeds.txt",
+    "concurrency": 4,
+    "timeout": "1m0s",
+    "user_agent": "BlogRoamCrawler/0.1 (+draft; RSS metadata-only crawler)",
+    "pass2_delay": ""
+  },
+  "summary": {
+    "feeds_due": 10,
+    "feeds_ok": 10,
+    "failed": 0,
+    "articles": 155,
+    "dropped": 0,
+    "skipped_304": 6
+  },
+  "feeds": [
+    {
+      "name": "阮一峰的网络日志",
+      "url": "https://www.ruanyifeng.com/blog/atom.xml",
+      "ok": true,
+      "format": "atom",
+      "fetch": {
+        "status": 200,
+        "bytes_read": 26449,
+        "redirects": 0,
+        "duration_ms": 26740,
+        "content_type": "application/xml",
+        "etag": "\"11130-66024e4bd5754-gzip\"",
+        "last_modified": "Fri, 13 Nov 2026 09:17:12 GMT",
+        "final_url": "https://www.ruanyifeng.com/blog/atom.xml"
+      },
+      "parse": {
+        "articles": 3,
+        "dropped": 0,
+        "feed_title": "阮一峰的网络日志",
+        "site_url": "http://www.ruanyifeng.com/blog/"
+      },
+      "articles": [
+        {
+          "guid": "tag:www.ruanyifeng.com,2026:/blog//1.2563",
+          "url": "http://www.ruanyifeng.com/blog/2026/11/weekly-issue-419.html",
+          "normalized_url": "http://www.ruanyifeng.com/blog/2026/11/weekly-issue-419.html",
+          "title": "科技爱好者周刊（第 419 期）：机房来了，写字楼走了",
+          "author": "阮一峰",
+          "published_at": "2026-11-13T08:08:29+08:00",
+          "summary": "这里记录每周值得分享的科技内容，周五发布。...",
+          "tags": [
+            "Weekly"
+          ],
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "tag:www.ruanyifeng.com,2026:/blog//1.2562",
+          "url": "http://www.ruanyifeng.com/blog/2026/11/weekly-issue-418.html",
+          "normalized_url": "http://www.ruanyifeng.com/blog/2026/11/weekly-issue-418.html",
+          "title": "科技爱好者周刊（第 418 期）：如果科技停止在21世纪初",
+          "author": "阮一峰",
+          "published_at": "2026-11-06T07:43:55+08:00",
+          "summary": "这里记录每周值得分享的科技内容，周五发布。...",
+          "tags": [
+            "Weekly"
+          ],
+          "day_group": "2026-11-06"
+        },
+        {
+          "guid": "tag:www.ruanyifeng.com,2026:/blog//1.2561",
+          "url": "http://www.ruanyifeng.com/blog/2026/10/weekly-issue-417.html",
+          "normalized_url": "http://www.ruanyifeng.com/blog/2026/10/weekly-issue-417.html",
+          "title": "科技爱好者周刊（第 417 期）：不要让 AI 代表你",
+          "author": "阮一峰",
+          "published_at": "2026-10-30T08:13:03+08:00",
+          "summary": "这里记录每周值得分享的科技内容，周五发布。...",
+          "tags": [
+            "Weekly"
+          ],
+          "day_group": "2026-10-30"
+        }
+      ],
+      "second_pass": {
+        "status": 304,
+        "not_modified": true
+      }
+    },
+    {
+      "name": "云风的 BLOG",
+      "url": "https://blog.codingnow.com/atom.xml",
+      "ok": true,
+      "format": "atom",
+      "fetch": {
+        "status": 200,
+        "bytes_read": 88989,
+        "redirects": 0,
+        "duration_ms": 8018,
+        "content_type": "application/xml",
+        "etag": "\"38ffb-65fd522a25280-gzip\"",
+        "last_modified": "Mon, 09 Nov 2026 10:07:54 GMT",
+        "final_url": "https://blog.codingnow.com/atom.xml"
+      },
+      "parse": {
+        "articles": 15,
+        "dropped": 0,
+        "feed_title": "云风的 BLOG",
+        "site_url": "https://blog.codingnow.com/"
+      },
+      "articles": [
+        {
+          "guid": "tag:blog.codingnow.com,2026://1.1344",
+          "url": "https://blog.codingnow.com/2026/11/abc_mod.html",
+          "normalized_url": "https://blog.codingnow.com/2026/11/abc_mod.html",
+          "title": "复活 ABC 输入法",
+          "author": "云风",
+          "published_at": "2026-11-09T17:37:28+08:00",
+          "summary": "最近有网友用 AI 逆向了智能 ABC ，把里面的笔划码表导了出来，用 RIME 复刻了一版。 众所周知，我是 ABC 的忠实用户。从 DOS 版天汇 ABC 用到 Windows 上智能 ABC 彻底退役，一直念念不忘。在 10 年前我曾经动过念头自己写一个，后来被 IME 开发的繁杂劝退了。当时用 C 从头写了一个简单的 IME 框架，又给网上不少开源的 IME 框架提过 PR ，最终没坚持下",
+          "tags": [
+            "我爱折腾",
+            "技术"
+          ],
+          "day_group": "2026-11-09"
+        },
+        {
+          "guid": "tag:blog.codingnow.com,2026://1.1343",
+          "url": "https://blog.codingnow.com/2026/10/qwerty.html",
+          "normalized_url": "https://blog.codingnow.com/2026/10/qwerty.html",
+          "title": "QWERTY 键盘布局的发展历史",
+          "author": "云风",
+          "published_at": "2026-10-20T15:20:14+08:00",
+          "summary": "在我最初学习键盘打字时，曾今为看似随机的键盘字母排列困惑不已。当时为找到一个字母就需要看半天键盘，我觉得键盘按字母表次序排列不好吗？当时流行的解释是：机械键盘在输入时，一些常用的字母组合的连杆，在快速连续击打时容易卡在一起。所以，现在的 QWERTY 排列“旨在降低打字速度”。这个说法至今广为流传，而我最近读了一篇 Koichi Yasuoka 和 Motoko Yasuoka 写的论文《 On ",
+          "tags": [
+            "杂记"
+          ],
+          "day_group": "2026-10-20"
+        },
+        {
+          "guid": "tag:blog.codingnow.com,2026://1.1342",
+          "url": "https://blog.codingnow.com/2026/10/dotage.html",
+          "normalized_url": "https://blog.codingnow.com/2026/10/dotage.html",
+          "title": "点老救世记的深度体验",
+          "author": "云风",
+          "published_at": "2026-10-11T19:30:36+08:00",
+          "summary": "我最近重新玩了两百小时的《Dotage 点老救世记》，对这个游戏有了很多新的认识。之前是在今年初玩了一百多小时，对这款一个人花了十年以上时间做的游戏相当佩服。经过近 400 小时的游戏时间，我对这个游戏的理解慢慢发生了变化。有不少游戏设计方面的东西值得研究，但却很难说清楚，需要用文字整理一下。 这是一款关于规划和选择的游戏。它固定了回合数（标准模式下，共 310 回合），所以玩家实际上需要规划整个",
+          "tags": [
+            "游戏"
+          ],
+          "day_group": "2026-10-11"
+        },
+        {
+          "guid": "tag:blog.codingnow.com,2026://1.1341",
+          "url": "https://blog.codingnow.com/2026/09/caves_of_qud.html",
+          "normalized_url": "https://blog.codingnow.com/2026/09/caves_of_qud.html",
+          "title": "Caves of Qud 初体验",
+          "author": "云风",
+          "published_at": "2026-09-18T15:28:47+08:00",
+          "summary": "关注 Caves of Qud（卡德洞窟）很久了，之前一直没下决心玩。最近发现它更新了多语言支持分支，在 steam 创意工坊里有了一个初步的中文 mod ，便试了试，果真很有趣。 我玩传统 Roguelike 很久了。最早是在 GBA 上用干电池玩特鲁尼克大冒险（以及后来风来的西林系列）。在 2008 年的时候就试过 NetHack 还尝试过做汉化 。ps. 现在已经有针对最新 5.0 版 Ne",
+          "tags": [
+            "游戏"
+          ],
+          "day_group": "2026-09-18"
+        },
+        {
+          "guid": "tag:blog.codingnow.com,2026://1.1340",
+          "url": "https://blog.codingnow.com/2026/09/summer.html",
+          "normalized_url": "https://blog.codingnow.com/2026/09/summer.html",
+          "title": "暑假的英语补习",
+          "author": "云风",
+          "published_at": "2026-09-09T14:53:21+08:00",
+          "summary": "对云豆来说，这个暑假特别长。 他小学毕业了，6 月中就已放暑假，9 月 1 日方开学进入初中。自然没有学校布置的暑假作业。我不想他整个假期都沉迷在短视频和蛋仔派对中，所以每天给他安排了英语学习。 7 月初，我记录过对孩子之前的英文辅导。先前，我用的《英语在用：剑桥初级英语语法》给他补习基础语法。学习的效果还可以，原本以为可以在暑假过渡到中级本。但读了两天后就发现完全进行不下去。倒不是中级语法难度大",
+          "tags": [
+            "育儿"
+          ],
+          "day_group": "2026-09-09"
+        },
+        {
+          "guid": "tag:blog.codingnow.com,2026://1.1339",
+          "url": "https://blog.codingnow.com/2026/08/rftg_strategy.html",
+          "normalized_url": "https://blog.codingnow.com/2026/08/rftg_strategy.html",
+          "title": "银河竞逐的乐趣和策略",
+          "author": "云风",
+          "published_at": "2026-08-20T20:01:10+08:00",
+          "summary": "银河竞逐是我最喜欢的桌游之一。我曾经为它写过两篇 blog ：银河竞逐的设计 及 如何教人玩银河竞逐 。 最近我教会了小孩玩这个游戏，我自己也在电脑上玩了 200 多盘。主要是在 BGA 上和人对战，以及在官方授权的电子版 中挑战最高难度的 AI 。和过去喜欢多人混战不同，这段时间我主要玩双人规则。虽然在线下，我玩这个游戏的水平超过一般桌游玩家，但在线上，我只有略高于 40% 的胜率。说明这个游戏",
+          "tags": [
+            "桌面游戏"
+          ],
+          "day_group": "2026-08-20"
+        },
+        {
+          "guid": "tag:blog.codingnow.com,2026://1.1338",
+          "url": "https://blog.codingnow.com/2026/08/improved_a_star_heuristics.html",
+          "normalized_url": "https://blog.codingnow.com/2026/08/improved_a_star_heuristics.html",
+          "title": "用地标改进 A star 寻路的启发函数",
+          "author": "云风",
+          "published_at": "2026-08-09T09:17:32+08:00",
+          "summary": "今天读到 redblobgames 写的关于如何改进寻路算法中启发式函数的文章 ，感觉很棒。我们可以用很简单的方法改进 A star 算法中的传统计算欧氏距离的方式实现启发函数的方法。 这意味着，可以直接利用之前写好的寻路模块 改变一下启发函数，就可以大幅提升性能。...",
+          "tags": [
+            "算法与数据结构"
+          ],
+          "day_group": "2026-08-09"
+        },
+        {
+          "guid": "tag:blog.codingnow.com,2026://1.1337",
+          "url": "https://blog.codingnow.com/2026/07/deckers.html",
+          "normalized_url": "https://blog.codingnow.com/2026/07/deckers.html",
+          "title": "对抗系统的桌游",
+          "author": "云风",
+          "published_at": "2026-07-24T22:03:34+08:00",
+          "summary": "最近比较难找到人一起开桌游，所以我玩了不少人对抗系统规则的游戏。 桌游中人和人对抗的比较常见，设计一套规则、让玩家在这套规则下博弈；但需要找到（足够水平的）人一起玩。虽然很多桌游也会设计 solo 模式，但大多是设计一个自动机来模拟对手。这会损失相当的博弈性，要么变成了可预测的系统行为，要么沦为半随机事件。而游戏规则的原始设计中通常都会有相当部分依赖人之间的博弈才有趣。例如，我最喜欢的桌游《银河竞",
+          "tags": [
+            "桌面游戏"
+          ],
+          "day_group": "2026-07-24"
+        },
+        {
+          "guid": "tag:blog.codingnow.com,2026://1.1336",
+          "url": "https://blog.codingnow.com/2026/07/hyperuricemia.html",
+          "normalized_url": "https://blog.codingnow.com/2026/07/hyperuricemia.html",
+          "title": "高尿酸血症确诊",
+          "author": "云风",
+          "published_at": "2026-07-10T11:16:55+08:00",
+          "summary": "我在 2024 年底左脚大拇指根部曾肿痛一周 ，结合多年体检高尿酸结果，怀疑是痛风。但后来没有什么症状，身体也一直很好，就没去医院看。 最近一年多一直通过跑步降低体重 ，减少了 9~10kg 体重。攀岩保持在一周两到三次。自己在家查血尿酸，一直在 500~600 之间，偶尔在 480 左右。虽然戒掉了含糖饮料，也无饮酒，作息规律，精神放松（不用工作了）。但尿酸一直降不下来。...",
+          "tags": [
+            "杂记"
+          ],
+          "day_group": "2026-07-10"
+        },
+        {
+          "guid": "tag:blog.codingnow.com,2026://1.1335",
+          "url": "https://blog.codingnow.com/2026/07/learning_english.html",
+          "normalized_url": "https://blog.codingnow.com/2026/07/learning_english.html",
+          "title": "小孩的英语辅导",
+          "author": "云风",
+          "published_at": "2026-07-09T16:32:46+08:00",
+          "summary": "今年花了很多时间给云豆补习英语。 他今年小学毕业了，我意识到他在英语学习方面遇到了障碍需要额外介入，是在今年过年期间。云豆在很小的时候，直到三岁还不太会说话。长点的句子都说不下来，但是英文字母认得却很快，似乎对英文有点兴趣，就给他报了个英语兴趣班，一周上两小时的课。但很快就遇到了疫情，几乎都在上无效网课，也就停了。从三年级开始，我督促他在多邻国上每日打卡。有一段时间他特别着迷于在多邻国上冲击钻石等",
+          "tags": [
+            "育儿"
+          ],
+          "day_group": "2026-07-09"
+        },
+        {
+          "guid": "tag:blog.codingnow.com,2026://1.1334",
+          "url": "https://blog.codingnow.com/2026/06/from_moo_to_stellaris.html",
+          "normalized_url": "https://blog.codingnow.com/2026/06/from_moo_to_stellaris.html",
+          "title": "从猎户座之王到群星",
+          "author": "云风",
+          "published_at": "2026-06-25T21:23:09+08:00",
+          "summary": "每个经典电子游戏的游戏设计都多少有一些之前作品的痕迹。我认为原因有二：成功的玩法必须有大量玩家实际游戏体验的打磨证明其有效，在经典玩法上培养出来的玩家习惯可以极大的减少游戏的学习门槛，一个新玩法如果门槛过高就无法吸引足够的玩家去玩，也就得不到打磨。 我一直想搞清楚一款吸引我的游戏的核心规则部分到底是怎么设计出来的。为什么我可以玩成百上千小时还可以发掘出新乐趣，而开发者在看似不算太长的时间就设计出了",
+          "tags": [
+            "游戏"
+          ],
+          "day_group": "2026-06-25"
+        },
+        {
+          "guid": "tag:blog.codingnow.com,2026://1.1333",
+          "url": "https://blog.codingnow.com/2026/06/powersort.html",
+          "normalized_url": "https://blog.codingnow.com/2026/06/powersort.html",
+          "title": "对基本有序的序列排序算法",
+          "author": "云风",
+          "published_at": "2026-06-11T17:46:49+08:00",
+          "summary": "quicksort 是基于比较的排序中表现最好的算法，它在大多数情况下都能接近时间复杂度 O(n log n) ，所以 qsort() 也是 C 标准库中排序的默认实现。但是，quicksort 是非稳定排序，即当原始序列中出现相同的元素时，经过 qsort ，这些相同元素的次序可能被调整。即两个 key 相同的元素，经过排序可能调换次序。 在某些场合，我们希望排序是稳定 stable 的。因为元",
+          "tags": [
+            "算法与数据结构"
+          ],
+          "day_group": "2026-06-11"
+        },
+        {
+          "guid": "tag:blog.codingnow.com,2026://1.1332",
+          "url": "https://blog.codingnow.com/2026/05/oni_factorio.html",
+          "normalized_url": "https://blog.codingnow.com/2026/05/oni_factorio.html",
+          "title": "缺氧和异星工厂的比较",
+          "author": "云风",
+          "published_at": "2026-05-23T15:04:32+08:00",
+          "summary": "缺氧（Oxygen Not Included, ONI）和异星工厂（Factorio）都是自动化领域的神作，它们在 Steam 上都有自动化、基地建设、资源管理的标签，可见游戏体验上有相当多的相似之处。玩家群体也高度重合。但是什么造就了它们的独特性？而不会像 Satisfactory 或戴森球计划之于异星工厂那样，有着深深的同类基因。 从游戏核心上看： 缺氧把玩家放在一个有限资源的环境下，一切都是",
+          "tags": [
+            "游戏"
+          ],
+          "day_group": "2026-05-23"
+        },
+        {
+          "guid": "tag:blog.codingnow.com,2026://1.1331",
+          "url": "https://blog.codingnow.com/2026/05/oni_geotherm.html",
+          "normalized_url": "https://blog.codingnow.com/2026/05/oni_geotherm.html",
+          "title": "一个简单的缺氧地热模块",
+          "author": "云风",
+          "published_at": "2026-05-16T23:57:29+08:00",
+          "summary": "又玩了半个月的缺氧，目前累积游戏时间已达 645 小时，感觉对这个游戏有了更多理解。 我重新开了一盘，尝试用纯仿生人开局，依旧是保持 3 个初始小人开荒。仿生人不用吃食物，三个周期集中做一次呼吸，只要解决了能源问题，玩起来还是很舒服的。但仿生人需要定期上油，基本的方案是用排泄的残渣油做成润滑膏自循环。但我在查配方表的时候发现：润滑膏其实可以裂解成石油，而润滑则可以用菌泥榨成植物油替代。这样，似乎就",
+          "tags": [
+            "游戏"
+          ],
+          "day_group": "2026-05-16"
+        },
+        {
+          "guid": "tag:blog.codingnow.com,2026://1.1330",
+          "url": "https://blog.codingnow.com/2026/04/oxygen_not_included.html",
+          "normalized_url": "https://blog.codingnow.com/2026/04/oxygen_not_included.html",
+          "title": "我对《缺氧》的游戏理解",
+          "author": "云风",
+          "published_at": "2026-04-28T21:06:28+08:00",
+          "summary": "最近一个月，我一直在玩《缺氧》(Oxygen Not Included) 。前几年玩过 100 多小时，算是比较熟悉了。但这个月又高强度的玩了 300 多小时，目前总游戏时长为 485 小时，感觉对这款游戏有了一些新的理解。 最初喜欢上这个游戏，是想找一个类似《异星工厂》的以自动化为核心玩法的基地建设类游戏。Factorio 是我最喜欢的游戏之一，游戏总时长达 2905 小时，是放置类游戏之外我花",
+          "tags": [
+            "游戏"
+          ],
+          "day_group": "2026-04-28"
+        }
+      ],
+      "second_pass": {
+        "status": 200,
+        "not_modified": false
+      }
+    },
+    {
+      "name": "少数派",
+      "url": "https://www.sspai.com/feed",
+      "ok": true,
+      "format": "rss",
+      "fetch": {
+        "status": 200,
+        "bytes_read": 5823,
+        "redirects": 1,
+        "duration_ms": 13744,
+        "content_type": "application/xml; charset=UTF-8",
+        "final_url": "https://sspai.com/feed"
+      },
+      "parse": {
+        "articles": 10,
+        "dropped": 0,
+        "feed_title": "少数派",
+        "site_url": "https://sspai.com"
+      },
+      "articles": [
+        {
+          "url": "https://sspai.com/post/118999",
+          "normalized_url": "https://sspai.com/post/118999",
+          "title": "本周看什么 | 最近值得一看的 10 部作品",
+          "author": "少数派编辑部",
+          "published_at": "2026-11-13T17:39:22+08:00",
+          "summary": "📅本周新预告《银翼杀手2099》终极预告11月10日，剧集《银翼杀手2099》发布了终极预告，将于11月25日上线PrimeVideo。亨特·莎弗、杨紫琼主演，2099年的洛杉矶，为了彻底结束逃亡生活 ...查看全文",
+          "day_group": "2026-11-13"
+        },
+        {
+          "url": "https://sspai.com/post/118153",
+          "normalized_url": "https://sspai.com/post/118153",
+          "title": "研究生如何用 AI 辅助完成一篇综述：我的科研写作工具与实践经验",
+          "author": "胡拉图说",
+          "published_at": "2026-11-13T15:00:00+08:00",
+          "summary": "AI 改变的不是科研写作本身，而是我们完成科研写作时的工作方式。查看全文",
+          "day_group": "2026-11-13"
+        },
+        {
+          "url": "https://sspai.com/post/118512",
+          "normalized_url": "https://sspai.com/post/118512",
+          "title": "在快 AI 时代，我是怎么把 Mole 做成一款「慢产品」的？",
+          "author": "Tw93",
+          "published_at": "2026-11-13T11:35:48+08:00",
+          "summary": "距离写完上一篇在少数派发的《从开源清理工具到付费Mac应用，用户教会了我如何做产品》已经过去两个多月。这段时间里，Mole从1.13一路发到了1.19，加上了AI工具清理和系统数据清理，Windows ...查看全文",
+          "day_group": "2026-11-13"
+        },
+        {
+          "url": "https://sspai.com/post/118966",
+          "normalized_url": "https://sspai.com/post/118966",
+          "title": "派早报：英伟达 CEO 黄仁勋宣布辞职等",
+          "author": "少数派编辑部",
+          "published_at": "2026-11-13T08:48:17+08:00",
+          "summary": "2026 年金摇杆奖获奖名单公布，Apex Compute 推出跨平台 AI 帧生成技术 ANR 等。查看全文",
+          "day_group": "2026-11-13"
+        },
+        {
+          "url": "https://sspai.com/post/118366",
+          "normalized_url": "https://sspai.com/post/118366",
+          "title": "城市漫步指南｜夏末大阪，「青黄不接」的时节刚刚好",
+          "author": "Hermanchannn",
+          "published_at": "2026-11-12T16:37:25+08:00",
+          "summary": "在炎热但逐渐清爽的夏末，我和女朋友去了一趟日本。我尝试用眼用心记录下所见所感，转写成文字。当我重新阅读这些词句，闭上眼睛，仿佛又回到了关西。我希望能把这份心情与光景，也分享给你。4:3/3:4比例的图 ...查看全文",
+          "day_group": "2026-11-12"
+        },
+        {
+          "url": "https://sspai.com/post/85735",
+          "normalized_url": "https://sspai.com/post/85735",
+          "title": "Mac 选购指南 2026 冬季版",
+          "author": "Kostya",
+          "published_at": "2026-11-12T14:42:04+08:00",
+          "summary": "内存、存储涨价但又得换 Mac？记得收下这份选购指南。查看全文",
+          "day_group": "2026-11-12"
+        },
+        {
+          "url": "https://sspai.com/post/118921",
+          "normalized_url": "https://sspai.com/post/118921",
+          "title": "让老音箱焕发新生：Home Assistant Connect AUX-2 首发体验",
+          "author": "南桥北桥不是桥",
+          "published_at": "2026-11-12T11:12:02+08:00",
+          "summary": "玩智能家居这几年，灯光、传感器和开关基本已经靠着Matter和HomeAssistant打通了，唯独多房间音频（Multi-roomAudio）还停留在各自为战的阶段。想让客厅的HomePod、书房的 ...查看全文",
+          "day_group": "2026-11-12"
+        },
+        {
+          "url": "https://sspai.com/post/118935",
+          "normalized_url": "https://sspai.com/post/118935",
+          "title": "派早报：Apple 公布 Swift Student Challenge 安排、微软发布 Auto SR 等",
+          "author": "少数派编辑部",
+          "published_at": "2026-11-12T08:22:09+08:00",
+          "summary": "Arm 发布 Cortex-M42 处理器、任天堂宣布「轻松登入」功能将下线等。查看全文",
+          "day_group": "2026-11-12"
+        },
+        {
+          "url": "https://sspai.com/post/118781",
+          "normalized_url": "https://sspai.com/post/118781",
+          "title": "城市漫步指南 | 安特卫普，时尚就在生活中",
+          "author": "程天冲",
+          "published_at": "2026-11-11T17:30:00+08:00",
+          "summary": "原本今年夏天的旅行是要在佛罗伦萨结束的，但突发状况导致我不用上班了，就顺势使用了我的国际机票退改券，增加了一段安特卫普的行程。打卡安特卫普的理由跟意大利一样奇怪——因为这个地方举办过好几届体操世锦赛（ ...查看全文",
+          "day_group": "2026-11-11"
+        },
+        {
+          "url": "https://sspai.com/post/118175",
+          "normalized_url": "https://sspai.com/post/118175",
+          "title": "从优胜美地到金门大桥：跟着 macOS 游览加州",
+          "author": "StephenFang",
+          "published_at": "2026-11-11T14:50:39+08:00",
+          "summary": "陪伴 Mac 用户十余年的加州风景，走出屏幕后究竟是什么模样？查看全文",
+          "day_group": "2026-11-11"
+        }
+      ]
+    },
+    {
+      "name": "美团技术团队（重定向 → /rss.xml）",
+      "url": "https://tech.meituan.com/feed/",
+      "ok": true,
+      "format": "rss",
+      "fetch": {
+        "status": 200,
+        "bytes_read": 338262,
+        "redirects": 1,
+        "duration_ms": 10513,
+        "content_type": "application/xml",
+        "last_modified": "Tue, 10 Nov 2026 07:11:58 GMT",
+        "final_url": "https://tech.meituan.com/rss.xml"
+      },
+      "parse": {
+        "articles": 10,
+        "dropped": 0,
+        "feed_title": "美团 · 技术团队",
+        "site_url": "https://tech.meituan.com/"
+      },
+      "articles": [
+        {
+          "guid": "https://tech.meituan.com/2026/11/10/Meituan-LongCat-2.5-Open-Source.html",
+          "url": "https://tech.meituan.com/2026/11/10/Meituan-LongCat-2.5-Open-Source.html",
+          "normalized_url": "https://tech.meituan.com/2026/11/10/Meituan-LongCat-2.5-Open-Source.html",
+          "title": "美团 LongCat-2.5 正式开源：从看见，到抵达",
+          "published_at": "2026-11-13T22:13:59.9397175+08:00",
+          "published_from": "fallback_first_seen",
+          "summary": "美团正式开源 LongCat-2.5，采用MIT协议，支持商用推理部署与二次训练，无需额外授权。",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://tech.meituan.com/2026/11/02/Meituan-LongCat-2.5.html",
+          "url": "https://tech.meituan.com/2026/11/02/Meituan-LongCat-2.5.html",
+          "normalized_url": "https://tech.meituan.com/2026/11/02/Meituan-LongCat-2.5.html",
+          "title": "美团正式发布 LongCat-2.5：面向智能体任务的原生多模态模型",
+          "published_at": "2026-11-13T22:13:59.9397175+08:00",
+          "published_from": "fallback_first_seen",
+          "summary": "美团发布 LongCat-2.5，一个面向长程智能体任务的原生多模态模型。模型总参数量为 1.6 万亿，每个 token 激活约 480 亿参数，在 LongCat-2.0 的基础上进一步强化原生视觉理解与智能体编程能力。",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://tech.meituan.com/2026/10/29/AI-Coding-IN-Distributed-Storage-System.html",
+          "url": "https://tech.meituan.com/2026/10/29/AI-Coding-IN-Distributed-Storage-System.html",
+          "normalized_url": "https://tech.meituan.com/2026/10/29/AI-Coding-IN-Distributed-Storage-System.html",
+          "title": "如何在“不能出错”的系统里使用 AI Coding？分布式存储实践与边界",
+          "published_at": "2026-11-13T22:13:59.9397175+08:00",
+          "published_from": "fallback_first_seen",
+          "summary": "本文结合美团基础技术部在 AI 评审、问题排查和自动化开发中的真实实践，分享 AI 能帮上什么忙、容易在哪些地方犯错，以及哪些地方仍需要人来把关。比「多写代码」更重要的，是让代码和结论经得起验证。",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://tech.meituan.com/2026/10/22/LOOP-AutoResearch.html",
+          "url": "https://tech.meituan.com/2026/10/22/LOOP-AutoResearch.html",
+          "normalized_url": "https://tech.meituan.com/2026/10/22/LOOP-AutoResearch.html",
+          "title": "从 LOOP 到图探索 —— 算法模型的 AutoResearch 自进化系统架构演进之路",
+          "published_at": "2026-11-13T22:13:59.9397175+08:00",
+          "published_from": "fallback_first_seen",
+          "summary": "本文分享这套系统的设计理念、架构演进与可信度设计，希望对大家有所帮助或启发。",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://tech.meituan.com/2026/10/15/Small-Language-Model-in-meituan.html",
+          "url": "https://tech.meituan.com/2026/10/15/Small-Language-Model-in-meituan.html",
+          "normalized_url": "https://tech.meituan.com/2026/10/15/Small-Language-Model-in-meituan.html",
+          "title": "SLM 生成式高并发推理引擎：延迟约束下的有效吞吐优化",
+          "published_at": "2026-11-13T22:13:59.9397175+08:00",
+          "published_from": "fallback_first_seen",
+          "summary": "本文为SLM（Small Language Model， 小参数量语言模型0.5~1B）在搜推场景的大规模落地提供了一套高性能、可复用的工程实践。",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://tech.meituan.com/2026/09/22/Meituan-Foundation-Model-for-Recommendation.html",
+          "url": "https://tech.meituan.com/2026/09/22/Meituan-Foundation-Model-for-Recommendation.html",
+          "normalized_url": "https://tech.meituan.com/2026/09/22/Meituan-Foundation-Model-for-Recommendation.html",
+          "title": "MTFM：美团统一推荐基座大模型在外卖多业务场景的落地实践",
+          "published_at": "2026-11-13T22:13:59.9397175+08:00",
+          "published_from": "fallback_first_seen",
+          "summary": "美团在 MTGR 基础上提出统一推荐基座大模型 MTFM，首次实现外卖多个主要业务的统一精排模型。",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://tech.meituan.com/2026/09/10/Agent-Evaluation-White-Paper-01.html",
+          "url": "https://tech.meituan.com/2026/09/10/Agent-Evaluation-White-Paper-01.html",
+          "normalized_url": "https://tech.meituan.com/2026/09/10/Agent-Evaluation-White-Paper-01.html",
+          "title": "《Agent 评测白皮书》系列01：Agent 评测全览",
+          "published_at": "2026-11-13T22:13:59.9397175+08:00",
+          "published_from": "fallback_first_seen",
+          "summary": "我们推出了《Agent评测白皮书》系列博客，体系化地为大家讲解评测的落地指南，分为《评测全览》、《冷启动篇》、《扩量篇》、《自进化篇》等共4篇，本文为系列的第一篇。",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://tech.meituan.com/2026/09/03/meituan-Digital-Human-practice.html",
+          "url": "https://tech.meituan.com/2026/09/03/meituan-Digital-Human-practice.html",
+          "normalized_url": "https://tech.meituan.com/2026/09/03/meituan-Digital-Human-practice.html",
+          "title": "美团智播——数字人直播技术创新与实践",
+          "published_at": "2026-11-13T22:13:59.9397175+08:00",
+          "published_from": "fallback_first_seen",
+          "summary": "美团智播围绕 AI 主播「长得真→动得准→演得活→卖得好」构建了完整技术闭环：真人 1:1 复刻、换装换背景身份不跑偏；动作自然流畅，告别「木偶戏」；边说边动、音画一致；背后还有推理加速技术支撑万路并发开播，让普惠落地成为可能。",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://tech.meituan.com/2026/08/27/ACL-Outstanding-Paper-GeoRA.html",
+          "url": "https://tech.meituan.com/2026/08/27/ACL-Outstanding-Paper-GeoRA.html",
+          "normalized_url": "https://tech.meituan.com/2026/08/27/ACL-Outstanding-Paper-GeoRA.html",
+          "title": "GeoRA: 为RLVR设计的LoRA——ACL 2026杰出论文解析",
+          "published_at": "2026-11-13T22:13:59.9397175+08:00",
+          "published_from": "fallback_first_seen",
+          "summary": "ACL 2026杰出论文奖（Outstanding Paper）揭晓，全球共 18 篇入选，其中包含美团履约技术团队的1篇论文。本文介绍了一种专为 RLVR 设计的低秩训练方法，以及它在业务 Agentic RL 中的落地经验。",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://tech.meituan.com/2026/08/20/01-meituan-Query-3.0.html",
+          "url": "https://tech.meituan.com/2026/08/20/01-meituan-Query-3.0.html",
+          "normalized_url": "https://tech.meituan.com/2026/08/20/01-meituan-Query-3.0.html",
+          "title": "美团搜索3.0：LLM 语义表征在排序模型的探索与应用",
+          "published_at": "2026-11-13T22:13:59.9397175+08:00",
+          "published_from": "fallback_first_seen",
+          "summary": "美团搜索团队正依托团垂融合新架构与生成式大模型新技术，全面重构本地生活搜索底座。本系列技术博客将持续介绍美团搜索 3.0 的技术探索，本文聚焦 LLM 语义表征在服务零售排序场景上的三期实践——从单点特征验证到系统性表征体系构建，再到跨场景迁移复用，探索语义匹配信号在搜索排序中的应用路径。",
+          "day_group": "2026-11-13"
+        }
+      ],
+      "second_pass": {
+        "status": 200,
+        "not_modified": false
+      }
+    },
+    {
+      "name": "Hacker News",
+      "url": "https://hnrss.org/frontpage",
+      "ok": true,
+      "format": "rss",
+      "fetch": {
+        "status": 200,
+        "bytes_read": 15944,
+        "redirects": 0,
+        "duration_ms": 7813,
+        "content_type": "application/xml; charset=utf-8",
+        "last_modified": "Fri, 13 Nov 2026 13:51:27 GMT",
+        "final_url": "https://hnrss.org/frontpage"
+      },
+      "parse": {
+        "articles": 20,
+        "dropped": 0,
+        "feed_title": "Hacker News: Front Page",
+        "site_url": "https://news.ycombinator.com/"
+      },
+      "articles": [
+        {
+          "guid": "https://news.ycombinator.com/item?id=50483480",
+          "url": "https://garymarcus.substack.com/p/breaking-eli-lilly-ceo-becomes-latest",
+          "normalized_url": "https://garymarcus.substack.com/p/breaking-eli-lilly-ceo-becomes-latest",
+          "title": "Eli Lilly CEO pushes back on Dario Amodei's ludicrous medical claims",
+          "author": "Noaidi",
+          "published_at": "2026-11-13T21:51:27+08:00",
+          "summary": "Article URL: https://garymarcus.substack.com/p/breaking-eli-lilly-ceo-becomes-latest Comments URL: https://news.ycombinator.com/item?id=50483480 Points: 10 # Comments: 0",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://news.ycombinator.com/item?id=50482455",
+          "url": "https://github.com/Christ10-8/reflota",
+          "normalized_url": "https://github.com/Christ10-8/reflota",
+          "title": "Show HN: Reflota – Open-source data recovery for NTFS/FAT disks with phased copy",
+          "author": "christ_dev",
+          "published_at": "2026-11-13T20:17:52+08:00",
+          "summary": "Article URL: https://github.com/Christ10-8/reflota Comments URL: https://news.ycombinator.com/item?id=50482455 Points: 3 # Comments: 0",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://news.ycombinator.com/item?id=50482379",
+          "url": "https://www.science.org/doi/10.1126/science.132.3436.1291",
+          "normalized_url": "https://www.science.org/doi/10.1126/science.132.3436.1291",
+          "title": "Doomsday: Friday, 13 November, A.D. 2026 (1960)",
+          "author": "voxleone",
+          "published_at": "2026-11-13T20:10:24+08:00",
+          "summary": "Article URL: https://www.science.org/doi/10.1126/science.132.3436.1291 Comments URL: https://news.ycombinator.com/item?id=50482379 Points: 157 # Comments: 95",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://news.ycombinator.com/item?id=50481220",
+          "url": "https://status.claude.com/history",
+          "normalized_url": "https://status.claude.com/history",
+          "title": "Claude Is Down",
+          "author": "cornfieldlabs",
+          "published_at": "2026-11-13T18:20:09+08:00",
+          "summary": "Article URL: https://status.claude.com/history Comments URL: https://news.ycombinator.com/item?id=50481220 Points: 159 # Comments: 131",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://news.ycombinator.com/item?id=50481187",
+          "url": "https://status.claude.com/incidents/nn11wk485zfn",
+          "normalized_url": "https://status.claude.com/incidents/nn11wk485zfn",
+          "title": "Elevated errors on claude.ai, Claude Code, and platform.claude.com",
+          "author": "__vivek",
+          "published_at": "2026-11-13T18:18:13+08:00",
+          "summary": "Article URL: https://status.claude.com/incidents/nn11wk485zfn Comments URL: https://news.ycombinator.com/item?id=50481187 Points: 321 # Comments: 272",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://news.ycombinator.com/item?id=50480659",
+          "url": "https://coyotetracks.org/blog/right-amount-of-ai/",
+          "normalized_url": "https://coyotetracks.org/blog/right-amount-of-ai/",
+          "title": "Is there a 'right amount' of AI?",
+          "author": "milali",
+          "published_at": "2026-11-13T17:27:05+08:00",
+          "summary": "Article URL: https://coyotetracks.org/blog/right-amount-of-ai/ Comments URL: https://news.ycombinator.com/item?id=50480659 Points: 29 # Comments: 37",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://news.ycombinator.com/item?id=50480480",
+          "url": "https://motherduck.com/blog/the-data-intelligence-engineer/",
+          "normalized_url": "https://motherduck.com/blog/the-data-intelligence-engineer/",
+          "title": "The Dawn of the Data Intelligence Engineer",
+          "author": "jonbaer",
+          "published_at": "2026-11-13T17:08:18+08:00",
+          "summary": "Article URL: https://motherduck.com/blog/the-data-intelligence-engineer/ Comments URL: https://news.ycombinator.com/item?id=50480480 Points: 77 # Comments: 57",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://news.ycombinator.com/item?id=50479098",
+          "url": "https://www.cnn.com/2026/11/12/business/live-news/microsoft-global-outage-intl-hnk",
+          "normalized_url": "https://www.cnn.com/2026/11/12/business/live-news/microsoft-global-outage-intl-hnk",
+          "title": "Global Microsoft Outage",
+          "author": "TechTechTech",
+          "published_at": "2026-11-13T14:18:23+08:00",
+          "summary": "Article URL: https://www.cnn.com/2026/11/12/business/live-news/microsoft-global-outage-intl-hnk Comments URL: https://news.ycombinator.com/item?id=50479098 Points: 215 # Comments: 127",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://news.ycombinator.com/item?id=50478609",
+          "url": "https://twitter.com/MSFT365Status/status/2121079061774491735",
+          "normalized_url": "https://twitter.com/MSFT365Status/status/2121079061774491735",
+          "title": "Microsoft Outlook/365 still down after 12 hours",
+          "author": "player85",
+          "published_at": "2026-11-13T13:08:23+08:00",
+          "summary": "Article URL: https://twitter.com/MSFT365Status/status/2121079061774491735 Comments URL: https://news.ycombinator.com/item?id=50478609 Points: 404 # Comments: 283",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://news.ycombinator.com/item?id=50478515",
+          "url": "https://ice-wm.org/",
+          "normalized_url": "https://ice-wm.org/",
+          "title": "IceWM",
+          "author": "inatreecrown2",
+          "published_at": "2026-11-13T12:54:53+08:00",
+          "summary": "Article URL: https://ice-wm.org/ Comments URL: https://news.ycombinator.com/item?id=50478515 Points: 264 # Comments: 132",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://news.ycombinator.com/item?id=50477714",
+          "url": "https://folklore.org/Switcher.html",
+          "normalized_url": "https://folklore.org/Switcher.html",
+          "title": "Switcher (2004)",
+          "author": "sammatilda",
+          "published_at": "2026-11-13T11:14:59+08:00",
+          "summary": "Article URL: https://folklore.org/Switcher.html Comments URL: https://news.ycombinator.com/item?id=50477714 Points: 112 # Comments: 35",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://news.ycombinator.com/item?id=50477649",
+          "url": "https://brave.com/blog/search-api-agentic-payments/",
+          "normalized_url": "https://brave.com/blog/search-api-agentic-payments/",
+          "title": "Brave Search API now accepts agentic payments via the x402 protocol",
+          "author": "sjdh76",
+          "published_at": "2026-11-13T11:08:08+08:00",
+          "summary": "Article URL: https://brave.com/blog/search-api-agentic-payments/ Comments URL: https://news.ycombinator.com/item?id=50477649 Points: 170 # Comments: 95",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://news.ycombinator.com/item?id=50477231",
+          "url": "https://www.wired.com/story/nvidia-employees-petition-for-jensen-huangs-return/",
+          "normalized_url": "https://www.wired.com/story/nvidia-employees-petition-for-jensen-huangs-return/",
+          "title": "Nvidia employees petition to bring back Jensen Huang",
+          "author": "lavendermon",
+          "published_at": "2026-11-13T10:16:24+08:00",
+          "summary": "Article URL: https://www.wired.com/story/nvidia-employees-petition-for-jensen-huangs-return/ Comments URL: https://news.ycombinator.com/item?id=50477231 Points: 704 # Comments: 557",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://news.ycombinator.com/item?id=50475713",
+          "url": "https://edge0.ai/blog/introducing-edge0-145b-frontier-ai-capabilities-on-your-own-computer",
+          "normalized_url": "https://edge0.ai/blog/introducing-edge0-145b-frontier-ai-capabilities-on-your-own-computer",
+          "title": "Edge0-145B: Frontier AI Capabilities on Your Own Computer",
+          "author": "sroussey",
+          "published_at": "2026-11-13T07:06:17+08:00",
+          "summary": "Article URL: https://edge0.ai/blog/introducing-edge0-145b-frontier-ai-capabilities-on-your-own-computer Comments URL: https://news.ycombinator.com/item?id=50475713 Points: 290 # Comments: 85",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://news.ycombinator.com/item?id=50474361",
+          "url": "https://developer.apple.com/foundation-models-framework/",
+          "normalized_url": "https://developer.apple.com/foundation-models-framework/",
+          "title": "Foundation Models framework",
+          "author": "kermatt",
+          "published_at": "2026-11-13T05:13:26+08:00",
+          "summary": "Article URL: https://developer.apple.com/foundation-models-framework/ Comments URL: https://news.ycombinator.com/item?id=50474361 Points: 232 # Comments: 33",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://news.ycombinator.com/item?id=50473190",
+          "url": "https://www.reuters.com/technology/former-nvidia-ceo-huang-had-relationship-with-second-employee-sources-say-2026-11-12/",
+          "normalized_url": "https://www.reuters.com/technology/former-nvidia-ceo-huang-had-relationship-with-second-employee-sources-say-2026-11-12/",
+          "title": "Former Nvidia CEO Huang had a relationship with a second employee, sources say",
+          "author": "jbredeche",
+          "published_at": "2026-11-13T03:51:33+08:00",
+          "summary": "https://www.forbes.com/sites/alisondurkee/2026/11/12/jensen-... Comments URL: https://news.ycombinator.com/item?id=50473190 Points: 339 # Comments: 373",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://news.ycombinator.com/item?id=50472490",
+          "url": "https://www.smithsonianmag.com/smart-news/astronomers-found-a-mysterious-object-orbiting-far-beyond-pluto-it-could-be-a-new-dwarf-planet-hidden-in-our-solar-system-180989857/",
+          "normalized_url": "https://www.smithsonianmag.com/smart-news/astronomers-found-a-mysterious-object-orbiting-far-beyond-pluto-it-could-be-a-new-dwarf-planet-hidden-in-our-solar-system-180989857/",
+          "title": "Dwarf planet candidate appears which takes roughly 280 years to orbit our sun",
+          "author": "cybermango",
+          "published_at": "2026-11-13T03:05:33+08:00",
+          "summary": "Article URL: https://www.smithsonianmag.com/smart-news/astronomers-found-a-mysterious-object-orbiting-far-beyond-pluto-it-could-be-a-new-dwarf-planet-hidden-in-our-solar-system-180989857/ Comments URL",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://news.ycombinator.com/item?id=50472260",
+          "url": "https://antigravity.google/blog/gemini-4-hydrogen-in-google-antigravity/",
+          "normalized_url": "https://antigravity.google/blog/gemini-4-hydrogen-in-google-antigravity/",
+          "title": "Gemini 4 Hydrogen and Orchestrator",
+          "author": "jonbaer",
+          "published_at": "2026-11-13T02:52:01+08:00",
+          "summary": "Article URL: https://antigravity.google/blog/gemini-4-hydrogen-in-google-antigravity/ Comments URL: https://news.ycombinator.com/item?id=50472260 Points: 451 # Comments: 137",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://news.ycombinator.com/item?id=50472038",
+          "url": "https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/",
+          "normalized_url": "https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/",
+          "title": "Rust 1.100",
+          "author": "mbStavola",
+          "published_at": "2026-11-13T02:39:05+08:00",
+          "summary": "Article URL: https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/ Comments URL: https://news.ycombinator.com/item?id=50472038 Points: 762 # Comments: 280",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://news.ycombinator.com/item?id=50471761",
+          "url": "https://mehmetince.net/part-3-6-how-i-ended-up-turning-a-22-year-old-postgresql-type-confusion-primitive-into-rce-cve-2026-6460/",
+          "normalized_url": "https://mehmetince.net/part-3-6-how-i-ended-up-turning-a-22-year-old-postgresql-type-confusion-primitive-into-rce-cve-2026-6460/",
+          "title": "Turning a 22-year-old Postgres type-confusion primitive into RCE",
+          "author": "ozirus",
+          "published_at": "2026-11-13T02:22:22+08:00",
+          "summary": "Article URL: https://mehmetince.net/part-3-6-how-i-ended-up-turning-a-22-year-old-postgresql-type-confusion-primitive-into-rce-cve-2026-6460/ Comments URL: https://news.ycombinator.com/item?id=5047176",
+          "day_group": "2026-11-13"
+        }
+      ],
+      "second_pass": {
+        "status": 304,
+        "not_modified": true
+      }
+    },
+    {
+      "name": "The GitHub Blog",
+      "url": "https://github.blog/feed/",
+      "ok": true,
+      "format": "rss",
+      "fetch": {
+        "status": 200,
+        "bytes_read": 61511,
+        "redirects": 0,
+        "duration_ms": 6091,
+        "content_type": "application/rss+xml; charset=UTF-8",
+        "etag": "W/\"ab53435c95acf734646ea417ebc7b2e0\"",
+        "last_modified": "Fri, 13 Nov 2026 12:26:36 GMT",
+        "final_url": "https://github.blog/feed/"
+      },
+      "parse": {
+        "articles": 10,
+        "dropped": 0,
+        "feed_title": "The GitHub Blog",
+        "site_url": "https://github.blog/"
+      },
+      "articles": [
+        {
+          "guid": "https://github.blog/?p=100130",
+          "url": "https://github.blog/news-insights/company-news/github-availability-report-october-2026/",
+          "normalized_url": "https://github.blog/news-insights/company-news/github-availability-report-october-2026/",
+          "title": "GitHub availability report: October 2026",
+          "author": "Jakub Oleksy",
+          "published_at": "2026-11-13T08:20:16+08:00",
+          "summary": "In October, we experienced eight incidents that resulted in degraded performance across GitHub services. The post GitHub availability report: October 2026 appeared first on The GitHub Blog.",
+          "tags": [
+            "Company news",
+            "News \u0026 insights",
+            "GitHub Availability Report"
+          ],
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://github.blog/?p=100122",
+          "url": "https://github.blog/ai-and-ml/github-copilot/build-once-run-on-any-agent-a-practical-guide-to-agent-skills/",
+          "normalized_url": "https://github.blog/ai-and-ml/github-copilot/build-once-run-on-any-agent-a-practical-guide-to-agent-skills/",
+          "title": "Build once, run on any agent: A practical guide to agent skills",
+          "author": "Andrea Griffiths",
+          "published_at": "2026-11-13T06:54:52+08:00",
+          "summary": "Agent skills capture repeatable engineering work in files teams can review and reuse, while tools, project context, and permissions remain specific to the host that runs them. The post Build once, run",
+          "tags": [
+            "AI \u0026 ML",
+            "GitHub Copilot",
+            "GitHub Universe"
+          ],
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://github.blog/?p=100077",
+          "url": "https://github.blog/open-source/git/git-security-vulnerabilities-announced-7/",
+          "normalized_url": "https://github.blog/open-source/git/git-security-vulnerabilities-announced-7/",
+          "title": "Git security vulnerabilities announced",
+          "author": "Elijah Newren",
+          "published_at": "2026-11-11T02:00:00+08:00",
+          "summary": "Git is releasing updates addressing six security vulnerabilities affecting recursive clones, reference handling, merges, binary patches, and imports. Here is what users need to know. The post Git secu",
+          "tags": [
+            "Git",
+            "Open Source",
+            "Security"
+          ],
+          "day_group": "2026-11-11"
+        },
+        {
+          "guid": "https://github.blog/?p=100047",
+          "url": "https://github.blog/ai-and-ml/github-copilot/beyond-code-generation-a-developers-guide-to-agentic-engineering/",
+          "normalized_url": "https://github.blog/ai-and-ml/github-copilot/beyond-code-generation-a-developers-guide-to-agentic-engineering/",
+          "title": "Beyond code generation: A developer’s guide to agentic engineering",
+          "author": "Nick Liffen",
+          "published_at": "2026-11-07T06:15:59+08:00",
+          "summary": "Writing code got faster. The work around it didn't. See how you can plan, write code, review changes, and investigate production issues with GitHub Copilot, and what work still needs your judgment. Th",
+          "tags": [
+            "AI \u0026 ML",
+            "GitHub Copilot",
+            "GitHub Universe"
+          ],
+          "day_group": "2026-11-07"
+        },
+        {
+          "guid": "https://github.blog/?p=100002",
+          "url": "https://github.blog/engineering/architecture-optimization/inside-githubs-new-git-storage-architecture/",
+          "normalized_url": "https://github.blog/engineering/architecture-optimization/inside-githubs-new-git-storage-architecture/",
+          "title": "Inside GitHub’s new Git storage architecture",
+          "author": "Karthik Raman",
+          "published_at": "2026-11-06T04:23:21+08:00",
+          "summary": "GitHub's new Git storage architecture is built so thousands of agents can push to a single repository at once. Here's how it works. The post Inside GitHub’s new Git storage architecture appeared first",
+          "tags": [
+            "Architecture \u0026 optimization",
+            "Engineering",
+            "Git",
+            "Infrastructure",
+            "technical deep dive"
+          ],
+          "day_group": "2026-11-06"
+        },
+        {
+          "guid": "https://github.blog/?p=99949",
+          "url": "https://github.blog/open-source/maintainers/accessibility-statements-now-have-a-home-on-github/",
+          "normalized_url": "https://github.blog/open-source/maintainers/accessibility-statements-now-have-a-home-on-github/",
+          "title": "Accessibility statements now have a home on GitHub",
+          "author": "Jan Maarten",
+          "published_at": "2026-11-06T00:00:00+08:00",
+          "summary": "GitHub now highlights ACCESSIBILITY.md files and helps maintainers document accessibility goals, known barriers, supported environments, contributor expectations, and reporting processes. The post Acc",
+          "tags": [
+            "Maintainers",
+            "Open Source",
+            "accessibility",
+            "community health files",
+            "maintainers",
+            "open source",
+            "repositories"
+          ],
+          "day_group": "2026-11-06"
+        },
+        {
+          "guid": "https://github.blog/?p=99955",
+          "url": "https://github.blog/open-source/maintainers/arnis-turns-any-place-on-earth-into-a-minecraft-world/",
+          "normalized_url": "https://github.blog/open-source/maintainers/arnis-turns-any-place-on-earth-into-a-minecraft-world/",
+          "title": "Arnis turns any place on Earth into a Minecraft world",
+          "author": "Alex Perrault",
+          "published_at": "2026-11-04T00:00:00+08:00",
+          "summary": "Louis Erbkamm built the first prototype in his free time. Now GitHub Copilot helps him maintain it alone. The post Arnis turns any place on Earth into a Minecraft world appeared first on The GitHub Bl",
+          "tags": [
+            "Maintainers",
+            "Open Source",
+            "GitHub Copilot",
+            "GitHub Copilot app",
+            "open source",
+            "open source community"
+          ],
+          "day_group": "2026-11-04"
+        },
+        {
+          "guid": "https://github.blog/?p=99918",
+          "url": "https://github.blog/open-source/gaming/game-off-2026-the-theme-is-shift/",
+          "normalized_url": "https://github.blog/open-source/gaming/game-off-2026-the-theme-is-shift/",
+          "title": "Game Off 2026: The theme is SHIFT",
+          "author": "Lee Reilly",
+          "published_at": "2026-11-02T05:36:00+08:00",
+          "summary": "GitHub’s annual month-long game jam is back for its 14th year! This November, make a game inspired by the theme SHIFT. Change gears, swap perspectives, bend reality, or just press a certain key. The p",
+          "tags": [
+            "Gaming",
+            "Open Source",
+            "GitHub Game Off"
+          ],
+          "day_group": "2026-11-02"
+        },
+        {
+          "guid": "https://github.blog/?p=99788",
+          "url": "https://github.blog/news-insights/company-news/github-universe-2026-evolving-every-layer-of-the-stack/",
+          "normalized_url": "https://github.blog/news-insights/company-news/github-universe-2026-evolving-every-layer-of-the-stack/",
+          "title": "GitHub Universe 2026: Evolving every layer of the stack",
+          "author": "Jay Parikh",
+          "published_at": "2026-10-29T00:09:28+08:00",
+          "summary": "Today, we laid out our vision for GitHub as the most comprehensive, end-to-end software delivery system in the world. The post GitHub Universe 2026: Evolving every layer of the stack appeared first on",
+          "tags": [
+            "Company news",
+            "News \u0026 insights",
+            "GitHub Copilot",
+            "GitHub Copilot app",
+            "GitHub Universe"
+          ],
+          "day_group": "2026-10-29"
+        },
+        {
+          "guid": "https://github.blog/?p=99742",
+          "url": "https://github.blog/news-insights/octoverse/octoverse-commits-pushes-reach-new-highs-in-2026-as-developers-build-with-agents/",
+          "normalized_url": "https://github.blog/news-insights/octoverse/octoverse-commits-pushes-reach-new-highs-in-2026-as-developers-build-with-agents/",
+          "title": "Octoverse: Commits, pushes, reach new highs in 2026 as developers build with agents",
+          "author": "GitHub Staff",
+          "published_at": "2026-10-29T00:07:40+08:00",
+          "summary": "See how a record year of growth reached every industry, every field, and every kind of builder in the 2026 Octoverse report. The post Octoverse: Commits, pushes, reach new highs in 2026 as developers ",
+          "tags": [
+            "News \u0026 insights",
+            "Octoverse"
+          ],
+          "day_group": "2026-10-29"
+        }
+      ],
+      "second_pass": {
+        "status": 304,
+        "not_modified": true
+      }
+    },
+    {
+      "name": "Julia Evans",
+      "url": "https://jvns.ca/atom.xml",
+      "ok": true,
+      "format": "atom",
+      "fetch": {
+        "status": 200,
+        "bytes_read": 78630,
+        "redirects": 0,
+        "duration_ms": 3419,
+        "content_type": "application/xml",
+        "etag": "W/\"7bea057597c116806f9f509cea1e1fdb-ssl\"",
+        "final_url": "https://jvns.ca/atom.xml"
+      },
+      "parse": {
+        "articles": 20,
+        "dropped": 0,
+        "feed_title": "Julia Evans",
+        "site_url": "https://jvns.ca"
+      },
+      "articles": [
+        {
+          "guid": "https://jvns.ca/blog/2026/09/27/replacing-the-old-battery-on-rechargeable-bike-lights/",
+          "url": "https://jvns.ca/blog/2026/09/27/replacing-the-old-battery-on-rechargeable-bike-lights/",
+          "normalized_url": "https://jvns.ca/blog/2026/09/27/replacing-the-old-battery-on-rechargeable-bike-lights/",
+          "title": "Replacing the old battery on rechargeable bike lights",
+          "author": "Julia Evans",
+          "published_at": "2026-09-27T08:00:00+08:00",
+          "published_from": "fallback_updated",
+          "day_group": "2026-09-27"
+        },
+        {
+          "guid": "https://jvns.ca/blog/2026/07/21/more-nice-django-things/",
+          "url": "https://jvns.ca/blog/2026/07/21/more-nice-django-things/",
+          "normalized_url": "https://jvns.ca/blog/2026/07/21/more-nice-django-things/",
+          "title": "Some more things about Django I've been enjoying",
+          "author": "Julia Evans",
+          "published_at": "2026-07-21T08:00:00+08:00",
+          "published_from": "fallback_updated",
+          "day_group": "2026-07-21"
+        },
+        {
+          "guid": "https://jvns.ca/blog/2026/07/17/learning-about-running-sqlite/",
+          "url": "https://jvns.ca/blog/2026/07/17/learning-about-running-sqlite/",
+          "normalized_url": "https://jvns.ca/blog/2026/07/17/learning-about-running-sqlite/",
+          "title": "Learning a few things about running SQLite",
+          "author": "Julia Evans",
+          "published_at": "2026-07-17T08:00:00+08:00",
+          "published_from": "fallback_updated",
+          "day_group": "2026-07-17"
+        },
+        {
+          "guid": "https://jvns.ca/blog/2026/05/15/moving-away-from-tailwind--and-learning-to-structure-my-css-/",
+          "url": "https://jvns.ca/blog/2026/05/15/moving-away-from-tailwind--and-learning-to-structure-my-css-/",
+          "normalized_url": "https://jvns.ca/blog/2026/05/15/moving-away-from-tailwind--and-learning-to-structure-my-css-/",
+          "title": "Moving away from Tailwind, and learning to structure my CSS",
+          "author": "Julia Evans",
+          "published_at": "2026-05-15T08:00:00+08:00",
+          "published_from": "fallback_updated",
+          "day_group": "2026-05-15"
+        },
+        {
+          "guid": "https://jvns.ca/blog/2026/05/04/css-colour-palettes/",
+          "url": "https://jvns.ca/blog/2026/05/04/css-colour-palettes/",
+          "normalized_url": "https://jvns.ca/blog/2026/05/04/css-colour-palettes/",
+          "title": "Links to CSS colour palettes",
+          "author": "Julia Evans",
+          "published_at": "2026-05-04T08:00:00+08:00",
+          "published_from": "fallback_updated",
+          "day_group": "2026-05-04"
+        },
+        {
+          "guid": "https://jvns.ca/blog/2026/05/02/testing-vue-components-in-the-browser/",
+          "url": "https://jvns.ca/blog/2026/05/02/testing-vue-components-in-the-browser/",
+          "normalized_url": "https://jvns.ca/blog/2026/05/02/testing-vue-components-in-the-browser/",
+          "title": "Testing Vue components in the browser",
+          "author": "Julia Evans",
+          "published_at": "2026-05-02T08:00:00+08:00",
+          "published_from": "fallback_updated",
+          "day_group": "2026-05-02"
+        },
+        {
+          "guid": "https://jvns.ca/blog/2026/03/10/examples-for-the-tcpdump-and-dig-man-pages/",
+          "url": "https://jvns.ca/blog/2026/03/10/examples-for-the-tcpdump-and-dig-man-pages/",
+          "normalized_url": "https://jvns.ca/blog/2026/03/10/examples-for-the-tcpdump-and-dig-man-pages/",
+          "title": "Examples for the tcpdump and dig man pages",
+          "author": "Julia Evans",
+          "published_at": "2026-03-10T08:00:00+08:00",
+          "published_from": "fallback_updated",
+          "day_group": "2026-03-10"
+        },
+        {
+          "guid": "https://jvns.ca/blog/2026/02/18/man-pages/",
+          "url": "https://jvns.ca/blog/2026/02/18/man-pages/",
+          "normalized_url": "https://jvns.ca/blog/2026/02/18/man-pages/",
+          "title": "Notes on clarifying man pages",
+          "author": "Julia Evans",
+          "published_at": "2026-02-18T08:00:00+08:00",
+          "published_from": "fallback_updated",
+          "day_group": "2026-02-18"
+        },
+        {
+          "guid": "https://jvns.ca/blog/2026/01/27/some-notes-on-starting-to-use-django/",
+          "url": "https://jvns.ca/blog/2026/01/27/some-notes-on-starting-to-use-django/",
+          "normalized_url": "https://jvns.ca/blog/2026/01/27/some-notes-on-starting-to-use-django/",
+          "title": "Some notes on starting to use Django",
+          "author": "Julia Evans",
+          "published_at": "2026-01-27T08:00:00+08:00",
+          "published_from": "fallback_updated",
+          "day_group": "2026-01-27"
+        },
+        {
+          "guid": "https://jvns.ca/blog/2026/01/08/a-data-model-for-git/",
+          "url": "https://jvns.ca/blog/2026/01/08/a-data-model-for-git/",
+          "normalized_url": "https://jvns.ca/blog/2026/01/08/a-data-model-for-git/",
+          "title": "A data model for Git (and other docs updates)",
+          "author": "Julia Evans",
+          "published_at": "2026-01-08T08:00:00+08:00",
+          "published_from": "fallback_updated",
+          "day_group": "2026-01-08"
+        },
+        {
+          "guid": "https://jvns.ca/blog/2025/10/10/notes-on-switching-to-helix-from-vim/",
+          "url": "https://jvns.ca/blog/2025/10/10/notes-on-switching-to-helix-from-vim/",
+          "normalized_url": "https://jvns.ca/blog/2025/10/10/notes-on-switching-to-helix-from-vim/",
+          "title": "Notes on switching to Helix from vim",
+          "author": "Julia Evans",
+          "published_at": "2025-10-10T08:00:00+08:00",
+          "published_from": "fallback_updated",
+          "day_group": "2025-10-10"
+        },
+        {
+          "guid": "https://jvns.ca/blog/2025/06/24/new-zine--the-secret-rules-of-the-terminal/",
+          "url": "https://jvns.ca/blog/2025/06/24/new-zine--the-secret-rules-of-the-terminal/",
+          "normalized_url": "https://jvns.ca/blog/2025/06/24/new-zine--the-secret-rules-of-the-terminal/",
+          "title": "New zine: The Secret Rules of the Terminal",
+          "author": "Julia Evans",
+          "published_at": "2025-06-26T08:00:00+08:00",
+          "published_from": "fallback_updated",
+          "day_group": "2025-06-26"
+        },
+        {
+          "guid": "https://jvns.ca/blog/2025/06/10/how-to-compile-a-c-program/",
+          "url": "https://jvns.ca/blog/2025/06/10/how-to-compile-a-c-program/",
+          "normalized_url": "https://jvns.ca/blog/2025/06/10/how-to-compile-a-c-program/",
+          "title": "Using `make` to compile C programs (for non-C-programmers)",
+          "author": "Julia Evans",
+          "published_at": "2025-06-10T08:00:00+08:00",
+          "published_from": "fallback_updated",
+          "day_group": "2025-06-10"
+        },
+        {
+          "guid": "https://jvns.ca/blog/2025/03/07/escape-code-standards/",
+          "url": "https://jvns.ca/blog/2025/03/07/escape-code-standards/",
+          "normalized_url": "https://jvns.ca/blog/2025/03/07/escape-code-standards/",
+          "title": "Standards for ANSI escape codes",
+          "author": "Julia Evans",
+          "published_at": "2025-03-07T08:00:00+08:00",
+          "published_from": "fallback_updated",
+          "day_group": "2025-03-07"
+        },
+        {
+          "guid": "https://jvns.ca/blog/2025/02/13/how-to-add-a-directory-to-your-path/",
+          "url": "https://jvns.ca/blog/2025/02/13/how-to-add-a-directory-to-your-path/",
+          "normalized_url": "https://jvns.ca/blog/2025/02/13/how-to-add-a-directory-to-your-path/",
+          "title": "How to add a directory to your PATH",
+          "author": "Julia Evans",
+          "published_at": "2025-02-13T20:27:56+08:00",
+          "published_from": "fallback_updated",
+          "day_group": "2025-02-13"
+        },
+        {
+          "guid": "https://jvns.ca/blog/2025/02/05/some-terminal-frustrations/",
+          "url": "https://jvns.ca/blog/2025/02/05/some-terminal-frustrations/",
+          "normalized_url": "https://jvns.ca/blog/2025/02/05/some-terminal-frustrations/",
+          "title": "Some terminal frustrations",
+          "author": "Julia Evans",
+          "published_at": "2025-02-06T00:57:00+08:00",
+          "published_from": "fallback_updated",
+          "day_group": "2025-02-06"
+        },
+        {
+          "guid": "https://jvns.ca/blog/2025/01/11/getting-a-modern-terminal-setup/",
+          "url": "https://jvns.ca/blog/2025/01/11/getting-a-modern-terminal-setup/",
+          "normalized_url": "https://jvns.ca/blog/2025/01/11/getting-a-modern-terminal-setup/",
+          "title": "What's involved in getting a \"modern\" terminal setup?",
+          "author": "Julia Evans",
+          "published_at": "2025-01-11T17:46:01+08:00",
+          "published_from": "fallback_updated",
+          "day_group": "2025-01-11"
+        },
+        {
+          "guid": "https://jvns.ca/blog/2024/11/26/terminal-rules/",
+          "url": "https://jvns.ca/blog/2024/11/26/terminal-rules/",
+          "normalized_url": "https://jvns.ca/blog/2024/11/26/terminal-rules/",
+          "title": "\"Rules\" that terminal programs follow",
+          "author": "Julia Evans",
+          "published_at": "2024-12-12T17:28:22+08:00",
+          "published_from": "fallback_updated",
+          "day_group": "2024-12-12"
+        },
+        {
+          "guid": "https://jvns.ca/blog/2024/11/29/why-pipes-get-stuck-buffering/",
+          "url": "https://jvns.ca/blog/2024/11/29/why-pipes-get-stuck-buffering/",
+          "normalized_url": "https://jvns.ca/blog/2024/11/29/why-pipes-get-stuck-buffering/",
+          "title": "Why pipes sometimes get \"stuck\": buffering",
+          "author": "Julia Evans",
+          "published_at": "2024-11-29T16:23:31+08:00",
+          "published_from": "fallback_updated",
+          "day_group": "2024-11-29"
+        },
+        {
+          "guid": "https://jvns.ca/blog/2024/11/18/how-to-import-a-javascript-library/",
+          "url": "https://jvns.ca/blog/2024/11/18/how-to-import-a-javascript-library/",
+          "normalized_url": "https://jvns.ca/blog/2024/11/18/how-to-import-a-javascript-library/",
+          "title": "Importing a frontend Javascript library without a build system",
+          "author": "Julia Evans",
+          "published_at": "2024-11-18T17:35:42+08:00",
+          "published_from": "fallback_updated",
+          "day_group": "2024-11-18"
+        }
+      ],
+      "second_pass": {
+        "status": 304,
+        "not_modified": true
+      }
+    },
+    {
+      "name": "The Rust Blog",
+      "url": "https://blog.rust-lang.org/feed.xml",
+      "ok": true,
+      "format": "atom",
+      "fetch": {
+        "status": 200,
+        "bytes_read": 36366,
+        "redirects": 0,
+        "duration_ms": 3165,
+        "content_type": "application/xml",
+        "etag": "W/\"6af6d203-27e05\"",
+        "last_modified": "Fri, 13 Nov 2026 09:01:55 GMT",
+        "final_url": "https://blog.rust-lang.org/feed.xml"
+      },
+      "parse": {
+        "articles": 10,
+        "dropped": 0,
+        "feed_title": "Rust Blog",
+        "site_url": "https://blog.rust-lang.org/"
+      },
+      "articles": [
+        {
+          "guid": "https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/",
+          "url": "https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/",
+          "normalized_url": "https://blog.rust-lang.org/2026/11/12/Rust-1.100.0/",
+          "title": "Announcing Rust 1.100.0",
+          "author": "The Rust Release Team",
+          "published_at": "2026-11-12T08:00:00+08:00",
+          "day_group": "2026-11-12"
+        },
+        {
+          "guid": "https://blog.rust-lang.org/2026/11/11/gsoc-2026-results/",
+          "url": "https://blog.rust-lang.org/2026/11/11/gsoc-2026-results/",
+          "normalized_url": "https://blog.rust-lang.org/2026/11/11/gsoc-2026-results/",
+          "title": "Google Summer of Code 2026 results",
+          "author": "Jakub Beránek",
+          "published_at": "2026-11-11T08:00:00+08:00",
+          "day_group": "2026-11-11"
+        },
+        {
+          "guid": "https://blog.rust-lang.org/2026/11/03/Rustup-1.29.3/",
+          "url": "https://blog.rust-lang.org/2026/11/03/Rustup-1.29.3/",
+          "normalized_url": "https://blog.rust-lang.org/2026/11/03/Rustup-1.29.3/",
+          "title": "Announcing rustup 1.29.3",
+          "author": "The Rustup Team",
+          "published_at": "2026-11-03T08:00:00+08:00",
+          "day_group": "2026-11-03"
+        },
+        {
+          "guid": "https://blog.rust-lang.org/2026/10/26/how-to-fund-rust-contributors/",
+          "url": "https://blog.rust-lang.org/2026/10/26/how-to-fund-rust-contributors/",
+          "normalized_url": "https://blog.rust-lang.org/2026/10/26/how-to-fund-rust-contributors/",
+          "title": "How to fund Rust contributors",
+          "author": "Jakub Beránek",
+          "published_at": "2026-10-26T08:00:00+08:00",
+          "day_group": "2026-10-26"
+        },
+        {
+          "guid": "https://blog.rust-lang.org/2026/10/20/Rustup-1.29.2/",
+          "url": "https://blog.rust-lang.org/2026/10/20/Rustup-1.29.2/",
+          "normalized_url": "https://blog.rust-lang.org/2026/10/20/Rustup-1.29.2/",
+          "title": "Announcing rustup 1.29.2",
+          "author": "The Rustup Team",
+          "published_at": "2026-10-20T08:00:00+08:00",
+          "day_group": "2026-10-20"
+        },
+        {
+          "guid": "https://blog.rust-lang.org/2026/10/15/Rust-1.99.1/",
+          "url": "https://blog.rust-lang.org/2026/10/15/Rust-1.99.1/",
+          "normalized_url": "https://blog.rust-lang.org/2026/10/15/Rust-1.99.1/",
+          "title": "Announcing Rust 1.99.1",
+          "author": "The Rust Release Team",
+          "published_at": "2026-10-15T08:00:00+08:00",
+          "day_group": "2026-10-15"
+        },
+        {
+          "guid": "https://blog.rust-lang.org/2026/10/02/demoting-i686-windows-targets-to-std-only/",
+          "url": "https://blog.rust-lang.org/2026/10/02/demoting-i686-windows-targets-to-std-only/",
+          "normalized_url": "https://blog.rust-lang.org/2026/10/02/demoting-i686-windows-targets-to-std-only/",
+          "title": "Demoting i686 Windows targets to std-only",
+          "author": "Mateusz Mikuła, Ralf Jung",
+          "published_at": "2026-10-02T08:00:00+08:00",
+          "day_group": "2026-10-02"
+        },
+        {
+          "guid": "https://blog.rust-lang.org/2026/10/01/Rust-1.99.0/",
+          "url": "https://blog.rust-lang.org/2026/10/01/Rust-1.99.0/",
+          "normalized_url": "https://blog.rust-lang.org/2026/10/01/Rust-1.99.0/",
+          "title": "Announcing Rust 1.99.0",
+          "author": "The Rust Release Team",
+          "published_at": "2026-10-01T08:00:00+08:00",
+          "day_group": "2026-10-01"
+        },
+        {
+          "guid": "https://blog.rust-lang.org/2026/09/22/announcing-a-maintainer-in-residence-scott-schafer-for-the-cargo-team/",
+          "url": "https://blog.rust-lang.org/2026/09/22/announcing-a-maintainer-in-residence-scott-schafer-for-the-cargo-team/",
+          "normalized_url": "https://blog.rust-lang.org/2026/09/22/announcing-a-maintainer-in-residence-scott-schafer-for-the-cargo-team/",
+          "title": "Announcing a Maintainer in Residence: Scott Schafer for the Cargo team",
+          "author": "Jakub Beránek",
+          "published_at": "2026-09-22T08:00:00+08:00",
+          "day_group": "2026-09-22"
+        },
+        {
+          "guid": "https://blog.rust-lang.org/2026/09/21/github-actions-leaking-secrets-when-miri-output-is-cached/",
+          "url": "https://blog.rust-lang.org/2026/09/21/github-actions-leaking-secrets-when-miri-output-is-cached/",
+          "normalized_url": "https://blog.rust-lang.org/2026/09/21/github-actions-leaking-secrets-when-miri-output-is-cached/",
+          "title": "GitHub Actions leaking secrets when Miri output is cached",
+          "author": "Manish Goregaokar",
+          "published_at": "2026-09-21T08:00:00+08:00",
+          "day_group": "2026-09-21"
+        }
+      ],
+      "second_pass": {
+        "status": 304,
+        "not_modified": true
+      }
+    },
+    {
+      "name": "inessential（JSON Feed）",
+      "url": "https://inessential.com/feed.json",
+      "ok": true,
+      "format": "json",
+      "fetch": {
+        "status": 200,
+        "bytes_read": 27068,
+        "redirects": 0,
+        "duration_ms": 3971,
+        "content_type": "application/json",
+        "etag": "\"6acbc072-69bc\"",
+        "last_modified": "Sun, 11 Oct 2026 16:59:30 GMT",
+        "final_url": "https://inessential.com/feed.json"
+      },
+      "parse": {
+        "articles": 9,
+        "dropped": 0,
+        "feed_title": "inessential",
+        "site_url": "https://inessential.com/"
+      },
+      "articles": [
+        {
+          "guid": "https://inessential.com/2026/09/22/that-about-wraps-it-up-for.html",
+          "url": "https://inessential.com/2026/09/22/that-about-wraps-it-up-for.html",
+          "normalized_url": "https://inessential.com/2026/09/22/that-about-wraps-it-up-for.html",
+          "title": "That About Wraps It Up for Stock Mac UI",
+          "author": "Brent Simmons",
+          "published_at": "2026-09-23T02:35:22+08:00",
+          "day_group": "2026-09-23"
+        },
+        {
+          "guid": "https://inessential.com/2026/08/26/after-fixin-the-bugs.html",
+          "url": "https://inessential.com/2026/08/26/after-fixin-the-bugs.html",
+          "normalized_url": "https://inessential.com/2026/08/26/after-fixin-the-bugs.html",
+          "title": "After Fixin’ the Bugs",
+          "author": "Brent Simmons",
+          "published_at": "2026-08-27T03:07:54+08:00",
+          "day_group": "2026-08-27"
+        },
+        {
+          "guid": "https://inessential.com/2026/08/24/tech-choices.html",
+          "url": "https://inessential.com/2026/08/24/tech-choices.html",
+          "normalized_url": "https://inessential.com/2026/08/24/tech-choices.html",
+          "title": "Tech Choices",
+          "author": "Brent Simmons",
+          "published_at": "2026-08-25T06:00:58+08:00",
+          "day_group": "2026-08-25"
+        },
+        {
+          "guid": "https://inessential.com/2026/08/14/james-dempseys-breakpoints-jam.html",
+          "url": "https://inessential.com/2026/08/14/james-dempseys-breakpoints-jam.html",
+          "normalized_url": "https://inessential.com/2026/08/14/james-dempseys-breakpoints-jam.html",
+          "title": "James Dempsey’s Breakpoints Jam in Seattle Aug. 20",
+          "author": "Brent Simmons",
+          "published_at": "2026-08-15T02:47:08+08:00",
+          "day_group": "2026-08-15"
+        },
+        {
+          "guid": "https://inessential.com/2026/07/23/ios-27-nnw-crash.html",
+          "url": "https://inessential.com/2026/07/23/ios-27-nnw-crash.html",
+          "normalized_url": "https://inessential.com/2026/07/23/ios-27-nnw-crash.html",
+          "title": "New NetNewsWire Crash in iOS 27 Beta Has Made Me a Bit Salty",
+          "author": "Brent Simmons",
+          "published_at": "2026-07-24T01:52:45+08:00",
+          "day_group": "2026-07-24"
+        },
+        {
+          "guid": "https://inessential.com/2026/06/15/netnewswire-status.html",
+          "url": "https://inessential.com/2026/06/15/netnewswire-status.html",
+          "normalized_url": "https://inessential.com/2026/06/15/netnewswire-status.html",
+          "title": "NetNewsWire Status",
+          "author": "Brent Simmons",
+          "published_at": "2026-06-16T03:12:24+08:00",
+          "day_group": "2026-06-16"
+        },
+        {
+          "guid": "https://inessential.com/2026/06/04/xcoders-justin-miller.html",
+          "url": "https://inessential.com/2026/06/04/xcoders-justin-miller.html",
+          "normalized_url": "https://inessential.com/2026/06/04/xcoders-justin-miller.html",
+          "title": "Seattle Xcoders Presentation by Justin Miller Tonight",
+          "author": "Brent Simmons",
+          "published_at": "2026-06-05T00:23:00+08:00",
+          "day_group": "2026-06-05"
+        },
+        {
+          "guid": "https://inessential.com/2026/03/03/i-tried-to-explain-what-i-do.html",
+          "url": "https://inessential.com/2026/03/03/i-tried-to-explain-what-i-do.html",
+          "normalized_url": "https://inessential.com/2026/03/03/i-tried-to-explain-what-i-do.html",
+          "title": "I Tried to Explain What I Do",
+          "author": "Brent Simmons",
+          "published_at": "2026-03-04T01:15:08+08:00",
+          "day_group": "2026-03-04"
+        },
+        {
+          "guid": "https://inessential.com/2026/03/02/seattle-xcoders-talks.html",
+          "url": "https://inessential.com/2026/03/02/seattle-xcoders-talks.html",
+          "normalized_url": "https://inessential.com/2026/03/02/seattle-xcoders-talks.html",
+          "title": "Seattle Xcoders Talks This Week Considered Unmissable",
+          "author": "Brent Simmons",
+          "published_at": "2026-03-03T03:09:01+08:00",
+          "day_group": "2026-03-03"
+        }
+      ],
+      "second_pass": {
+        "status": 304,
+        "not_modified": true
+      }
+    },
+    {
+      "name": "Daring Fireball（JSON Feed）",
+      "url": "https://daringfireball.net/feeds/json",
+      "ok": true,
+      "format": "json",
+      "fetch": {
+        "status": 200,
+        "bytes_read": 78061,
+        "redirects": 0,
+        "duration_ms": 10298,
+        "content_type": "application/json; charset=utf-8",
+        "etag": "W/\"892808ab6269cdda430fae03ab97ca2f\"",
+        "last_modified": "Fri, 13 Nov 2026 14:14:05 GMT",
+        "final_url": "https://daringfireball.net/feeds/json"
+      },
+      "parse": {
+        "articles": 48,
+        "dropped": 0,
+        "feed_title": "Daring Fireball",
+        "site_url": "https://daringfireball.net/"
+      },
+      "articles": [
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/12/huang-testimony",
+          "url": "https://daringfireball.net/linked/2026/11/12/huang-testimony",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/12/huang-testimony",
+          "title": "Jensen Huang Agrees to Testify Before Congress, But Not Publicly (Yet)",
+          "author": "John Gruber",
+          "published_at": "2026-11-13T05:32:07+08:00",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/12/scott-colom-flips-mississippi",
+          "url": "https://daringfireball.net/linked/2026/11/12/scott-colom-flips-mississippi",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/12/scott-colom-flips-mississippi",
+          "title": "Scott Colom Flips Mississippi",
+          "author": "John Gruber",
+          "published_at": "2026-11-13T05:20:29+08:00",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/12/the-dream-of-quibi-lives-on",
+          "url": "https://daringfireball.net/linked/2026/11/12/the-dream-of-quibi-lives-on",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/12/the-dream-of-quibi-lives-on",
+          "title": "The Dream of Quibi Lives On",
+          "author": "John Gruber",
+          "published_at": "2026-11-13T04:54:43+08:00",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/12/my-best-friends-girl",
+          "url": "https://daringfireball.net/linked/2026/11/12/my-best-friends-girl",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/12/my-best-friends-girl",
+          "title": "And Every New Boy That You Meet / He Doesn’t Know the Real Surprise",
+          "author": "John Gruber",
+          "published_at": "2026-11-13T04:41:35+08:00",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/12/reuters-third-woman",
+          "url": "https://daringfireball.net/linked/2026/11/12/reuters-third-woman",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/12/reuters-third-woman",
+          "title": "Reuters Raises the Jensen Huang Affair Tally to Three",
+          "author": "John Gruber",
+          "published_at": "2026-11-13T04:12:11+08:00",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/12/trump-weighs-in",
+          "url": "https://daringfireball.net/linked/2026/11/12/trump-weighs-in",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/12/trump-weighs-in",
+          "title": "Trump Weighs in on Huang’s Successor",
+          "author": "John Gruber",
+          "published_at": "2026-11-13T01:32:42+08:00",
+          "day_group": "2026-11-13"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/12/huang-figure-it-out",
+          "url": "https://daringfireball.net/linked/2026/11/12/huang-figure-it-out",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/12/huang-figure-it-out",
+          "title": "Jensen Huang’s Advice to His Successor: ‘They’ll Just Have to Reshape the Company’",
+          "author": "John Gruber",
+          "published_at": "2026-11-12T23:55:12+08:00",
+          "day_group": "2026-11-12"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/12/huang-resigns",
+          "url": "https://daringfireball.net/linked/2026/11/12/huang-resigns",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/12/huang-resigns",
+          "title": "Jensen Huang Resigns From Nvidia",
+          "author": "John Gruber",
+          "published_at": "2026-11-12T23:19:07+08:00",
+          "day_group": "2026-11-12"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/11/semafor-srouji",
+          "url": "https://daringfireball.net/linked/2026/11/11/semafor-srouji",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/11/semafor-srouji",
+          "title": "Semafor: ‘Nvidia Board Preparing to Oust CEO Jensen Huang, Name Interim CEO’",
+          "author": "John Gruber",
+          "published_at": "2026-11-12T12:59:59+08:00",
+          "day_group": "2026-11-12"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/11/nvidia-board-looking-to-hire-new-ceo",
+          "url": "https://daringfireball.net/linked/2026/11/11/nvidia-board-looking-to-hire-new-ceo",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/11/nvidia-board-looking-to-hire-new-ceo",
+          "title": "Nvidia Working With Outside Firm to Identify CEO Candidates",
+          "author": "John Gruber",
+          "published_at": "2026-11-12T11:57:43+08:00",
+          "day_group": "2026-11-12"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/11/wsj-nvidia-to-oust-huang",
+          "url": "https://daringfireball.net/linked/2026/11/11/wsj-nvidia-to-oust-huang",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/11/wsj-nvidia-to-oust-huang",
+          "title": "WSJ: ‘Nvidia Is Preparing to Oust CEO Jensen Huang’",
+          "author": "John Gruber",
+          "published_at": "2026-11-12T11:42:05+08:00",
+          "day_group": "2026-11-12"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/11/jensen-huang-nvidia-vp-affair",
+          "url": "https://daringfireball.net/linked/2026/11/11/jensen-huang-nvidia-vp-affair",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/11/jensen-huang-nvidia-vp-affair",
+          "title": "Jensen Huang Was Banging an Nvidia Vice President Too",
+          "author": "John Gruber",
+          "published_at": "2026-11-12T11:35:21+08:00",
+          "day_group": "2026-11-12"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/11/apple-support-community-ding-dong",
+          "url": "https://daringfireball.net/linked/2026/11/11/apple-support-community-ding-dong",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/11/apple-support-community-ding-dong",
+          "title": "Apple Shutters Their Longstanding ‘Apple Support Community’",
+          "author": "John Gruber",
+          "published_at": "2026-11-12T03:17:32+08:00",
+          "day_group": "2026-11-12"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/11/mann-duo",
+          "url": "https://daringfireball.net/linked/2026/11/11/mann-duo",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/11/mann-duo",
+          "title": "Austin Mann’s iPhone Duo Review",
+          "author": "John Gruber",
+          "published_at": "2026-11-12T03:02:58+08:00",
+          "day_group": "2026-11-12"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/11/snazzy-labs-iphone-duo",
+          "url": "https://daringfireball.net/linked/2026/11/11/snazzy-labs-iphone-duo",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/11/snazzy-labs-iphone-duo",
+          "title": "Quinn Nelson: ‘The iPhone Duo Doesn’t Feel Like an iPhone’",
+          "author": "John Gruber",
+          "published_at": "2026-11-12T02:36:34+08:00",
+          "day_group": "2026-11-12"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/11/dangerous-or-unusual",
+          "url": "https://daringfireball.net/linked/2026/11/11/dangerous-or-unusual",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/11/dangerous-or-unusual",
+          "title": "‘Dangerous or Unusual’",
+          "author": "John Gruber",
+          "published_at": "2026-11-12T02:29:17+08:00",
+          "day_group": "2026-11-12"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/10/marcus-anthropic-ipo",
+          "url": "https://daringfireball.net/linked/2026/11/10/marcus-anthropic-ipo",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/10/marcus-anthropic-ipo",
+          "title": "Gary Marcus: ‘Just Say No to Anthropic’s IPO’",
+          "author": "John Gruber",
+          "published_at": "2026-11-11T06:16:25+08:00",
+          "day_group": "2026-11-11"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/10/altar-ii-kickstarter",
+          "url": "https://daringfireball.net/linked/2026/11/10/altar-ii-kickstarter",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/10/altar-ii-kickstarter",
+          "title": "Altar II Keyboard on Kickstarter",
+          "author": "John Gruber",
+          "published_at": "2026-11-11T04:59:25+08:00",
+          "day_group": "2026-11-11"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/10/bloomberg-megaspeed-nvidia-smuggling",
+          "url": "https://daringfireball.net/linked/2026/11/10/bloomberg-megaspeed-nvidia-smuggling",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/10/bloomberg-megaspeed-nvidia-smuggling",
+          "title": "Bloomberg: ‘Nvidia Intervened in U.S. Probe of Megaspeed Chip Smuggling’",
+          "author": "John Gruber",
+          "published_at": "2026-11-11T01:06:01+08:00",
+          "day_group": "2026-11-11"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/10/regarding-graveyards-and-indispensable-men",
+          "url": "https://daringfireball.net/linked/2026/11/10/regarding-graveyards-and-indispensable-men",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/10/regarding-graveyards-and-indispensable-men",
+          "title": "Regarding Graveyards and Indispensable Men",
+          "author": "John Gruber",
+          "published_at": "2026-11-11T01:01:06+08:00",
+          "day_group": "2026-11-11"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/10/levy-on-ternus",
+          "url": "https://daringfireball.net/linked/2026/11/10/levy-on-ternus",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/10/levy-on-ternus",
+          "title": "Steven Levy on John Ternus",
+          "author": "John Gruber",
+          "published_at": "2026-11-11T00:32:26+08:00",
+          "day_group": "2026-11-11"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/10/ourcal",
+          "url": "https://daringfireball.net/linked/2026/11/10/ourcal",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/10/ourcal",
+          "title": "OurCal",
+          "author": "John Gruber",
+          "published_at": "2026-11-10T23:15:17+08:00",
+          "day_group": "2026-11-10"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/10/safari-global-privacy-control",
+          "url": "https://daringfireball.net/linked/2026/11/10/safari-global-privacy-control",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/10/safari-global-privacy-control",
+          "title": "Safari 27.3 Adds Support for Global Privacy Control",
+          "author": "John Gruber",
+          "published_at": "2026-11-10T22:47:10+08:00",
+          "day_group": "2026-11-10"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/10/scandal-at-the-center-of-the-economy",
+          "url": "https://daringfireball.net/linked/2026/11/10/scandal-at-the-center-of-the-economy",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/10/scandal-at-the-center-of-the-economy",
+          "title": "‘A Scandal at the Center of the Economy’",
+          "author": "John Gruber",
+          "published_at": "2026-11-10T22:36:18+08:00",
+          "day_group": "2026-11-10"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/10/commerce-dept-investigation",
+          "url": "https://daringfireball.net/linked/2026/11/10/commerce-dept-investigation",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/10/commerce-dept-investigation",
+          "title": "U.S. Commerce Dept. Inquiry Into Megaspeed Was Halted After Nvidia Name-Dropped Trump Appointee",
+          "author": "John Gruber",
+          "published_at": "2026-11-10T22:35:38+08:00",
+          "day_group": "2026-11-10"
+        },
+        {
+          "guid": "https://daringfireball.net/feeds/sponsors/2026/11/workos_let_agents_use_your_too",
+          "url": "https://daringfireball.net/feeds/sponsors/2026/11/workos_let_agents_use_your_too",
+          "normalized_url": "https://daringfireball.net/feeds/sponsors/2026/11/workos_let_agents_use_your_too",
+          "title": "[Sponsor] WorkOS: Let Agents Use Your Tools Without Giving Them Free Rein",
+          "author": "Daring Fireball Department of Commerce",
+          "published_at": "2026-11-10T12:14:31+08:00",
+          "day_group": "2026-11-10"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/09/bloomberg-megaspeed-year-ago",
+          "url": "https://daringfireball.net/linked/2026/11/09/bloomberg-megaspeed-year-ago",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/09/bloomberg-megaspeed-year-ago",
+          "title": "Bloomberg Was Onto Megaspeed’s Game a Year Ago",
+          "author": "John Gruber",
+          "published_at": "2026-11-10T07:46:17+08:00",
+          "day_group": "2026-11-10"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/09/culper-research-huang-huang-report",
+          "url": "https://daringfireball.net/linked/2026/11/09/culper-research-huang-huang-report",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/09/culper-research-huang-huang-report",
+          "title": "Short-Seller Culper Research Published Information on Jensen Huang’s Affair Back in May",
+          "author": "John Gruber",
+          "published_at": "2026-11-10T04:57:04+08:00",
+          "day_group": "2026-11-10"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/09/tesla-brain-drain",
+          "url": "https://daringfireball.net/linked/2026/11/09/tesla-brain-drain",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/09/tesla-brain-drain",
+          "title": "Tesla Brain Drain",
+          "author": "John Gruber",
+          "published_at": "2026-11-10T04:32:27+08:00",
+          "day_group": "2026-11-10"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/09/rubio-huang-trump",
+          "url": "https://daringfireball.net/linked/2026/11/09/rubio-huang-trump",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/09/rubio-huang-trump",
+          "title": "Rubio Warned Officials About Jensen Huang’s Affair With a Chinese Spy",
+          "author": "John Gruber",
+          "published_at": "2026-11-10T01:47:22+08:00",
+          "day_group": "2026-11-10"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/08/huang-betrayed-nvidia",
+          "url": "https://daringfireball.net/linked/2026/11/08/huang-betrayed-nvidia",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/08/huang-betrayed-nvidia",
+          "title": "Jensen Huang Betrayed Nvidia, Not Just His Family",
+          "author": "John Gruber",
+          "published_at": "2026-11-09T07:56:32+08:00",
+          "day_group": "2026-11-09"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/08/huang-chinese-honeypot",
+          "url": "https://daringfireball.net/linked/2026/11/08/huang-chinese-honeypot",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/08/huang-chinese-honeypot",
+          "title": "Nvidia CEO Jensen Huang Was Banging a Chinese Spy, Who Was Feeding Information Back to Beijing",
+          "author": "John Gruber",
+          "published_at": "2026-11-09T05:50:31+08:00",
+          "day_group": "2026-11-09"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/07/full-stack-creator-macbook-pro-proled-xdr",
+          "url": "https://daringfireball.net/linked/2026/11/07/full-stack-creator-macbook-pro-proled-xdr",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/07/full-stack-creator-macbook-pro-proled-xdr",
+          "title": "Yours Truly on Full Stack Creator, Talking About the New MacBook Pros With PROLED XDR Displays",
+          "author": "John Gruber",
+          "published_at": "2026-11-08T05:14:09+08:00",
+          "day_group": "2026-11-08"
+        },
+        {
+          "guid": "https://daringfireball.net/2026/11/touch_and_glow",
+          "url": "https://daringfireball.net/2026/11/touch_and_glow",
+          "normalized_url": "https://daringfireball.net/2026/11/touch_and_glow",
+          "title": "★ Touch and Glow",
+          "author": "John Gruber",
+          "published_at": "2026-11-07T03:50:46+08:00",
+          "day_group": "2026-11-07"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/06/apple-support-illuminated-apple-logo",
+          "url": "https://daringfireball.net/linked/2026/11/06/apple-support-illuminated-apple-logo",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/06/apple-support-illuminated-apple-logo",
+          "title": "Apple Support: ‘About the Illuminated Apple Logo on MacBook Pro With PROLED XDR Display’",
+          "author": "John Gruber",
+          "published_at": "2026-11-06T23:03:51+08:00",
+          "day_group": "2026-11-06"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/06/the-president-is-coping-well",
+          "url": "https://daringfireball.net/linked/2026/11/06/the-president-is-coping-well",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/06/the-president-is-coping-well",
+          "title": "The President is Coping Well",
+          "author": "John Gruber",
+          "published_at": "2026-11-06T23:00:22+08:00",
+          "day_group": "2026-11-06"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/05/salon-rip",
+          "url": "https://daringfireball.net/linked/2026/11/05/salon-rip",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/05/salon-rip",
+          "title": "Salon Ceases Publication",
+          "author": "John Gruber",
+          "published_at": "2026-11-06T05:31:04+08:00",
+          "day_group": "2026-11-06"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/05/meta-mac-edits",
+          "url": "https://daringfireball.net/linked/2026/11/05/meta-mac-edits",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/05/meta-mac-edits",
+          "title": "Meta Releases Mac Version of Edits",
+          "author": "John Gruber",
+          "published_at": "2026-11-06T04:27:05+08:00",
+          "day_group": "2026-11-06"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/04/this-election-will-not-look-surprising-in-history",
+          "url": "https://daringfireball.net/linked/2026/11/04/this-election-will-not-look-surprising-in-history",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/04/this-election-will-not-look-surprising-in-history",
+          "title": "This Election Will Not Look Surprising in History",
+          "author": "John Gruber",
+          "published_at": "2026-11-04T23:15:51+08:00",
+          "day_group": "2026-11-04"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/04/political-reckoning",
+          "url": "https://daringfireball.net/linked/2026/11/04/political-reckoning",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/04/political-reckoning",
+          "title": "‘Political Reckoning Shatters Trump’s Grip on Washington’",
+          "author": "John Gruber",
+          "published_at": "2026-11-04T22:56:47+08:00",
+          "day_group": "2026-11-04"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/03/apple-begins-opening-siri-ai-to-developers",
+          "url": "https://daringfireball.net/linked/2026/11/03/apple-begins-opening-siri-ai-to-developers",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/03/apple-begins-opening-siri-ai-to-developers",
+          "title": "Apple Begins Opening Siri AI to Developers",
+          "author": "John Gruber",
+          "published_at": "2026-11-04T07:58:49+08:00",
+          "day_group": "2026-11-04"
+        },
+        {
+          "guid": "https://daringfireball.net/linked/2026/11/03/ipad-mini-review-roundup",
+          "url": "https://daringfireball.net/linked/2026/11/03/ipad-mini-review-roundup",
+          "normalized_url": "https://daringfireball.net/linked/2026/11/03/ipad-mini-review-roundup",
+          "title": "iPad Mini (A20 Pro) Review Roundup",
+          "author": "John Gruber",
+          "published_at": "2026-11-04T07:45:18+08:00",
+          "day_group": "2026-11-04"
+        },
+        {
+          "guid": "https://daringfireball.net/feeds/sponsors/2026/11/ourcal",
+          "url": "https://daringfireball.net/feeds/sponsors/2026/11/ourcal",
+          "normalized_url": "https://daringfireball.net/feeds/sponsors/2026/11/ourcal",
+          "title": "[Sponsor] OurCal",
+          "author": "Daring Fireball Department of Commerce",
+          "published_at": "2026-11-03T06:43:59+08:00",
+          "day_group": "2026-11-03"
+        },
+        {
+          "guid": "https://daringfireball.net/2026/10/macbook_pro_pricing_and_configurations_for_m6_m5_pro_and_m5_max",
+          "url": "https://daringfireball.net/2026/10/macbook_pro_pricing_and_configurations_for_m6_m5_pro_and_m5_max",
+          "normalized_url": "https://daringfireball.net/2026/10/macbook_pro_pricing_and_configurations_for_m6_m5_pro_and_m5_max",
+          "title": "★ MacBook Pro Pricing and Configurations for M6, M5 Pro, and M5 Max",
+          "author": "John Gruber",
+          "published_at": "2026-10-31T06:56:10+08:00",
+          "day_group": "2026-10-31"
+        },
+        {
+          "guid": "https://daringfireball.net/2026/10/prestructured_wysiwyg",
+          "url": "https://daringfireball.net/2026/10/prestructured_wysiwyg",
+          "normalized_url": "https://daringfireball.net/2026/10/prestructured_wysiwyg",
+          "title": "★ Prestructured WYSIWYG",
+          "author": "John Gruber",
+          "published_at": "2026-10-28T06:24:20+08:00",
+          "day_group": "2026-10-28"
+        },
+        {
+          "guid": "https://daringfireball.net/2026/10/apple_announces_new_a20_pro_ipad_mini",
+          "url": "https://daringfireball.net/2026/10/apple_announces_new_a20_pro_ipad_mini",
+          "normalized_url": "https://daringfireball.net/2026/10/apple_announces_new_a20_pro_ipad_mini",
+          "title": "★ Apple Announces New A20 Pro iPad Mini",
+          "author": "John Gruber",
+          "published_at": "2026-10-27T03:04:34+08:00",
+          "day_group": "2026-10-27"
+        },
+        {
+          "guid": "https://daringfireball.net/2026/10/the_iphone_duo",
+          "url": "https://daringfireball.net/2026/10/the_iphone_duo",
+          "normalized_url": "https://daringfireball.net/2026/10/the_iphone_duo",
+          "title": "★ The iPhone Duo",
+          "author": "John Gruber",
+          "published_at": "2026-10-22T07:59:14+08:00",
+          "day_group": "2026-10-22"
+        },
+        {
+          "guid": "https://daringfireball.net/2026/10/estimated_arrival_dates_for_preordered_iphone_duos",
+          "url": "https://daringfireball.net/2026/10/estimated_arrival_dates_for_preordered_iphone_duos",
+          "normalized_url": "https://daringfireball.net/2026/10/estimated_arrival_dates_for_preordered_iphone_duos",
+          "title": "★ Estimated Arrival Dates for DF Readers’ Pre-Ordered iPhone Duos",
+          "author": "John Gruber",
+          "published_at": "2026-10-20T07:04:04+08:00",
+          "day_group": "2026-10-20"
+        }
+      ],
+      "second_pass": {
+        "status": 200,
+        "not_modified": false
+      }
+    }
+  ]
+}

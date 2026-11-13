@@ -1,0 +1,10 @@
+---
+import Layout from '../../layouts/Layout.astro';
+import BlogDetailIsland from '../../components/BlogDetailIsland.astro';
+
+const { id } = Astro.params;
+---
+
+<Layout title="博客详情 | BlogRoam">
+  {id ? <BlogDetailIsland id={id} /> : <p class="empty">博客 ID 缺失</p>}
+</Layout>

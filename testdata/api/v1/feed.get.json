@@ -1,0 +1,42 @@
+{
+  "items": [
+    {
+      "id": "01JDYG7W3NPMQ8Z1A2B3C4D5E6",
+      "title": "用 Go 写一个 RSS 聚合器：并发抓取与幂等入库",
+      "blog_id": "01JDYFZK2MABC9X7Y6Z5W4V3U2",
+      "blog_name": "岛上书斋",
+      "author": "岛主",
+      "published_at": "2026-11-13T18:30:00+08:00",
+      "url": "https://example-blog.dev/posts/go-rss-aggregator.html",
+      "tags": ["Go", "RSS"],
+      "summary": "记录这周用 Go 重写 RSS 聚合器的过程：worker pool 的大小怎么定、SQLite WAL 下两个写者如何共存，以及 GUID 优先去重踩到的坑。全文只抓元数据，摘要截断 200 字。",
+      "day_group": "2026-11-13"
+    },
+    {
+      "id": "01JDYG6R8TMNP7Y0Z9A8B7C6D5",
+      "title": "十一月的一点读书笔记",
+      "blog_id": "01JDYFZK2MABC9X7Y6Z5W4V3U2",
+      "blog_name": "岛上书斋",
+      "author": null,
+      "published_at": "2026-11-13T09:12:00+08:00",
+      "url": "https://example-blog.dev/posts/reading-notes-nov.html",
+      "tags": ["读书"],
+      "summary": null,
+      "day_group": "2026-11-13"
+    },
+    {
+      "id": "01JDYF5Q4RLMN6X9Y8Z7A6B5C4",
+      "title": "为什么我又回到了静态博客",
+      "blog_id": "01JDYFZM3NBVDE8F7G6H5J4K3L",
+      "blog_name": "手写笔记",
+      "author": "墨白",
+      "published_at": "2026-11-12T21:05:00+08:00",
+      "url": "https://handwritten.example.org/why-static-again/",
+      "tags": [],
+      "summary": "折腾了三年动态站，最后还是回到了纯静态。原因说起来很朴素：写得少的时候，服务器是负担。",
+      "day_group": "2026-11-12"
+    }
+  ],
+  "next_cursor": "b2Zmc2V0PTMwdD0wJmlkPTAxSkRZRjVRNFJMTU42WDlZOFo3QTZCNUM0",
+  "day_groups": ["2026-11-13", "2026-11-12"]
+}

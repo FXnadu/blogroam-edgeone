@@ -1,0 +1,2 @@
+-- 0002_seed_dev_sources.down.sql · 移除开发种子源
+DELETE FROM blogs WHERE id IN ('01JDYSEED000000000000000A1', '01JDYSEED000000000000000B2');
