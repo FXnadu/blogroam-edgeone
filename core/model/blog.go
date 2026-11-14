@@ -4,9 +4,9 @@ package model
 type BlogStatus string
 
 const (
-	BlogStatusNormal    BlogStatus = "normal"
-	BlogStatusAbnormal  BlogStatus = "abnormal"
-	BlogStatusOffline   BlogStatus = "offline"
+	BlogStatusNormal   BlogStatus = "normal"
+	BlogStatusAbnormal BlogStatus = "abnormal"
+	BlogStatusOffline  BlogStatus = "offline"
 )
 
 // Blog 是博客实体的目录 / 详情 / 认领侧视图（F-03 / F-05 / F-06 / F-08 共用，§4.1）。

@@ -117,8 +117,9 @@ func TestMigrateDownAndUpAgain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("migrate down: %v", err)
 	}
-	if len(ran) != 2 {
-		t.Fatalf("down rolled back %v, want [2 1]", ran)
+	// 0003（验证器列）加入后，全量回滚应包含 [3 2 1]。
+	if len(ran) != 3 || ran[0] != 3 || ran[1] != 2 || ran[2] != 1 {
+		t.Fatalf("down rolled back %v, want [3 2 1]", ran)
 	}
 	var n int
 	_ = db.Read().QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='articles'").Scan(&n)
@@ -207,17 +208,20 @@ func TestFeedNormalOnlyDescAndCursor(t *testing.T) {
 	_ = repo.Save(ctx, mustSource("s2", model.BlogStatusAbnormal)) // 异常源不入信息流（F-1.6）
 	_ = repo.Save(ctx, mustSource("s3", model.BlogStatusNormal))
 
+	// T-3.1 落地后信息流带 30 天窗口（F-1.1）：时间戳改为相对 clk 的近期值。
+	base := clk.t.Unix()
 	ins, err := repo.UpsertBatch(ctx, []*model.Article{
-		mustArticle("s1", "g1", "https://a/1", 300, model.Tag("Go")),
-		mustArticle("s1", "g2", "https://a/2", 200),
-		mustArticle("s3", "g3", "https://a/3", 200), // 与 a/2 同秒：复合 cursor 防重漏
-		mustArticle("s2", "g4", "https://a/4", 100), // abnormal 源
+		mustArticle("s1", "g1", "https://a/1", base-100, model.Tag("Go")),
+		mustArticle("s1", "g2", "https://a/2", base-200),
+		mustArticle("s3", "g3", "https://a/3", base-200),        // 与 a/2 同秒：复合 cursor 防重漏
+		mustArticle("s2", "g4", "https://a/4", base-300),        // abnormal 源
+		mustArticle("s1", "g5", "https://a/5", base-45*24*3600), // 窗口外：不入信息流（F-1.1）
 	})
-	if err != nil || len(ins) != 4 {
+	if err != nil || len(ins) != 5 {
 		t.Fatalf("seed articles: %v (inserted %d)", err, len(ins))
 	}
 
-	// 第一页 2 条：时间倒序、同秒按 id 倒序，不含 s2
+	// 第一页 2 条：时间倒序、同秒按 id 倒序，不含 s2 与窗口外文章
 	p1, err := repo.Feed(ctx, port.FeedQuery{Limit: 2})
 	if err != nil {
 		t.Fatalf("feed page1: %v", err)
@@ -225,11 +229,11 @@ func TestFeedNormalOnlyDescAndCursor(t *testing.T) {
 	if len(p1) != 2 {
 		t.Fatalf("page1 len = %d, want 2", len(p1))
 	}
-	if p1[0].PublishedAt != 300 || p1[0].BlogID != "s1" {
-		t.Fatalf("page1[0] = %+v, want published=300 blog=s1", p1[0])
+	if p1[0].PublishedAt != base-100 || p1[0].BlogID != "s1" {
+		t.Fatalf("page1[0] = %+v, want published=%d blog=s1", p1[0], base-100)
 	}
-	if p1[1].PublishedAt != 200 {
-		t.Fatalf("page1[1].PublishedAt = %d, want 200", p1[1].PublishedAt)
+	if p1[1].PublishedAt != base-200 {
+		t.Fatalf("page1[1].PublishedAt = %d, want %d", p1[1].PublishedAt, base-200)
 	}
 	if p1[0].Tags == nil || p1[0].Tags[0] != model.Tag("Go") {
 		t.Fatalf("tags not attached: %v", p1[0].Tags)
@@ -243,8 +247,8 @@ func TestFeedNormalOnlyDescAndCursor(t *testing.T) {
 	if err != nil {
 		t.Fatalf("feed page2: %v", err)
 	}
-	if len(p2) != 1 || p2[0].PublishedAt != 200 {
-		t.Fatalf("page2 = %d 条（published=%d），want 1 条（published=200）", len(p2), p2[len(p2)-1].PublishedAt)
+	if len(p2) != 1 || p2[0].PublishedAt != base-200 {
+		t.Fatalf("page2 = %d 条（published=%d），want 1 条（published=%d）", len(p2), p2[len(p2)-1].PublishedAt, base-200)
 	}
 	if p2[0].ID == p1[1].ID {
 		t.Fatal("cursor returned duplicate of page1's last item")
@@ -264,7 +268,7 @@ func TestFeedNormalOnlyDescAndCursor(t *testing.T) {
 
 	// 非法 cursor：回落第一页（E-01-02 语义）
 	pFallback, err := repo.Feed(ctx, port.FeedQuery{Cursor: "!!!", Limit: 1})
-	if err != nil || len(pFallback) != 1 || pFallback[0].PublishedAt != 300 {
+	if err != nil || len(pFallback) != 1 || pFallback[0].PublishedAt != base-100 {
 		t.Fatalf("invalid cursor should fall back to page 1: %v / %v", pFallback, err)
 	}
 }

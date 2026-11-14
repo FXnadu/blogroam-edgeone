@@ -1,0 +1,204 @@
+package sqlite
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"testing"
+
+	"blogroam/core/usecase/account"
+)
+
+// T-2.1~T-2.3 持久化侧：真实迁移 + 临时 SQLite，验证 token 只存哈希、
+// 条件更新只命中一次、session revoke 只影响当前会话。复用 sqlite_test.go
+// 的 openTestDB / clk（同一包）。
+
+func testHash(plain string) string {
+	sum := sha256.Sum256([]byte(plain))
+	return hex.EncodeToString(sum[:])
+}
+
+func TestAccountStoreMagicLinkStoresOnlyTokenHash(t *testing.T) {
+	ctx := context.Background()
+	db, _ := openTestDB(t)
+	store := NewAccountStore(db)
+	now := clk.t.Unix()
+
+	plain := "magic-plaintext-token-never-store-me"
+	h := testHash(plain)
+	if err := store.CreateMagicLink(ctx, &account.MagicLink{
+		TokenHash: h, Email: "user@example.com", RedirectTo: "/dashboard",
+		CreatedAt: now, ExpiresAt: now + 900,
+	}); err != nil {
+		t.Fatalf("CreateMagicLink: %v", err)
+	}
+	var stored string
+	if err := db.Read().QueryRow(`SELECT token_hash FROM magic_links`).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	if stored != h {
+		t.Fatalf("token_hash = %q, want sha256 hex %q", stored, h)
+	}
+	var plaintextRows int
+	if err := db.Read().QueryRow(`SELECT count(*) FROM magic_links WHERE token_hash = ?`, plain).Scan(&plaintextRows); err != nil {
+		t.Fatal(err)
+	}
+	if plaintextRows != 0 {
+		t.Fatal("plaintext magic-link token must never be persisted")
+	}
+}
+
+func TestAccountStoreMagicLinkConditionalUpdateHitsOnce(t *testing.T) {
+	ctx := context.Background()
+	db, _ := openTestDB(t)
+	store := NewAccountStore(db)
+	now := clk.t.Unix()
+	h := testHash("token-replay-1")
+	if err := store.CreateMagicLink(ctx, &account.MagicLink{
+		TokenHash: h, Email: "a@example.com", RedirectTo: "/blogs",
+		CreatedAt: now, ExpiresAt: now + 900,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	first, res1, err := store.ConsumeMagicLink(ctx, h, now)
+	if err != nil || res1 != account.ConsumeOK || first == nil {
+		t.Fatalf("first consume: res=%v err=%v", res1, err)
+	}
+	if first.Email != "a@example.com" || first.RedirectTo != "/blogs" {
+		t.Fatalf("consumed link = %+v", first)
+	}
+	// 第二次消费（重放）必须未命中，且 used_at 非空。
+	second, res2, err := store.ConsumeMagicLink(ctx, h, now)
+	if err != nil || res2 != account.ConsumeReplayed || second != nil {
+		t.Fatalf("second consume: res=%v err=%v link=%+v", res2, err, second)
+	}
+	var used int64
+	if err := db.Read().QueryRow(`SELECT COALESCE(used_at, 0) FROM magic_links WHERE token_hash = ?`, h).Scan(&used); err != nil {
+		t.Fatal(err)
+	}
+	if used != now {
+		t.Fatalf("used_at = %d, want %d", used, now)
+	}
+	// 伪造 token → 不存在
+	_, res3, err := store.ConsumeMagicLink(ctx, testHash("forged"), now)
+	if err != nil || res3 != account.ConsumeNotFound {
+		t.Fatalf("forged token: res=%v err=%v", res3, err)
+	}
+	// 过期 token（expires_at <= now）→ 过期
+	expiredHash := testHash("expired-token")
+	if err := store.CreateMagicLink(ctx, &account.MagicLink{
+		TokenHash: expiredHash, Email: "b@example.com", RedirectTo: "/",
+		CreatedAt: now - 1000, ExpiresAt: now - 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, res4, err := store.ConsumeMagicLink(ctx, expiredHash, now)
+	if err != nil || res4 != account.ConsumeExpired {
+		t.Fatalf("expired token: res=%v err=%v", res4, err)
+	}
+}
+
+func TestAccountStoreOAuthStateConditionalUpdateHitsOnce(t *testing.T) {
+	ctx := context.Background()
+	db, _ := openTestDB(t)
+	store := NewAccountStore(db)
+	now := clk.t.Unix()
+	h := testHash("oauth-state-1")
+	if err := store.CreateOAuthState(ctx, &account.OAuthState{
+		StateHash: h, Verifier: "pkce-verifier-plaintext", RedirectTo: "/admin",
+		CreatedAt: now, ExpiresAt: now + 600,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// state 只存哈希；PKCE verifier 按规格明文存（短 TTL、一次性、不进日志）。
+	var stateHash, verifier string
+	if err := db.Read().QueryRow(`SELECT state_hash, pkce_verifier FROM oauth_states`).
+		Scan(&stateHash, &verifier); err != nil {
+		t.Fatal(err)
+	}
+	if stateHash != h {
+		t.Fatalf("state_hash = %q, want %q", stateHash, h)
+	}
+	if verifier != "pkce-verifier-plaintext" {
+		t.Fatalf("pkce_verifier = %q (must be replayable to GitHub)", verifier)
+	}
+
+	st, res1, err := store.ConsumeOAuthState(ctx, h, now)
+	if err != nil || res1 != account.ConsumeOK || st == nil {
+		t.Fatalf("first consume: res=%v err=%v", res1, err)
+	}
+	if st.Verifier != "pkce-verifier-plaintext" || st.RedirectTo != "/admin" {
+		t.Fatalf("consumed state = %+v", st)
+	}
+	_, res2, err := store.ConsumeOAuthState(ctx, h, now)
+	if err != nil || res2 != account.ConsumeReplayed {
+		t.Fatalf("replayed state: res=%v err=%v", res2, err)
+	}
+	var consumed int64
+	if err := db.Read().QueryRow(`SELECT COALESCE(consumed_at, 0) FROM oauth_states WHERE state_hash = ?`, h).Scan(&consumed); err != nil {
+		t.Fatal(err)
+	}
+	if consumed != now {
+		t.Fatalf("consumed_at = %d, want %d", consumed, now)
+	}
+}
+
+func TestAccountStoreSessionRevokeOnlyCurrentSession(t *testing.T) {
+	ctx := context.Background()
+	db, _ := openTestDB(t)
+	store := NewAccountStore(db)
+	now := clk.t.Unix()
+
+	user, err := store.EnsureUserByEmail(ctx, "owner@example.com", "owner", now)
+	if err != nil {
+		t.Fatalf("EnsureUserByEmail: %v", err)
+	}
+	if user.Role != "blogger" || user.Status != "active" {
+		t.Fatalf("first login should create active blogger: %+v", user)
+	}
+	// 再次登录同一邮箱：仍是同一账号（E-04-14 幂等）。
+	user2, err := store.EnsureUserByEmail(ctx, "owner@example.com", "owner", now+1)
+	if err != nil || user2.ID != user.ID {
+		t.Fatalf("repeat login must reuse account: %v / %+v", err, user2)
+	}
+
+	tokA, tokB := "session-token-A", "session-token-B"
+	hashA, hashB := testHash(tokA), testHash(tokB)
+	expires := now + 30*24*3600
+	for _, h := range []string{hashA, hashB} {
+		if err := store.CreateSession(ctx, &account.Session{
+			UserID: user.ID, TokenHash: h, CreatedAt: now, ExpiresAt: expires,
+		}); err != nil {
+			t.Fatalf("CreateSession: %v", err)
+		}
+	}
+	// sessions 表只存哈希，明文绝不落库。
+	var plaintextRows int
+	if err := db.Read().QueryRow(`SELECT count(*) FROM sessions WHERE token_hash = ?`, tokA).Scan(&plaintextRows); err != nil {
+		t.Fatal(err)
+	}
+	if plaintextRows != 0 {
+		t.Fatal("plaintext session token must never be persisted")
+	}
+
+	ok, err := store.RevokeSession(ctx, hashA, now+2)
+	if err != nil || !ok {
+		t.Fatalf("RevokeSession: ok=%v err=%v", ok, err)
+	}
+	if p, err := store.PrincipalByToken(ctx, hashA, now+2); err != nil || p != nil {
+		t.Fatalf("revoked session must not authenticate: p=%+v err=%v", p, err)
+	}
+	p, err := store.PrincipalByToken(ctx, hashB, now+2)
+	if err != nil || p == nil || p.ID != user.ID || p.Role != "blogger" {
+		t.Fatalf("other session must survive: p=%+v err=%v", p, err)
+	}
+	// 重复 revoke 返回 false（终态）。
+	if ok, err := store.RevokeSession(ctx, hashA, now+3); err != nil || ok {
+		t.Fatalf("second revoke: ok=%v err=%v", ok, err)
+	}
+	// 过期会话不认。
+	if p, err := store.PrincipalByToken(ctx, hashB, expires); err != nil || p != nil {
+		t.Fatalf("expired session must not authenticate: p=%+v err=%v", p, err)
+	}
+}

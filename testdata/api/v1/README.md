@@ -20,7 +20,7 @@
 - 列表包络：`{"items": [...], "next_cursor": string|null}`（X-01 §1.1）；空列表 `items=[]`、`next_cursor=null`，不 404。
 - 卡片投影（`feed` / `search` / `blog.articles` 共用同一 `items[]` 形态，含 `day_group`）。
 - `day_groups`：北京时间 `YYYY-MM-DD` 字符串数组，倒序，仅本页覆盖的日期（F-01 §6）。
-- 公开博客投影**不含 `feed_url`**（可缓存端点不暴露 feed 地址；博主读取自己 feed 的端点随认领/入驻在第 2 个月扩展，见 F-03 §6 备注）。
+- 公开博客投影**不含 `feed_url`**（可缓存端点不暴露 feed 地址；博主读取自己 feed 的端点随认领/入驻功能扩展，见 F-03 §6 备注）。
 - `claimed` 与博客维度 `tags[]` 都是派生值，不落库（F-03 §4）。
 - 错误体统一 `{"error": {code, message, request_id, details}}`（X-03 §1）。
 - 样例中的 id、URL、博客名均为虚构，不含任何真实源数据。

@@ -1,0 +1,371 @@
+package sqlite
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"blogroam/core/model"
+	"blogroam/core/port"
+	"blogroam/core/usecase/directory"
+)
+
+// queries_test.go 覆盖 T-3.3（Search / capped）、T-3.4（目录 Store）与
+// T-2.5（crawl_runs 留痕）。真实 SQLite + 临时目录，不依赖外部进程。
+
+func seedBlog(t *testing.T, repo *Repository, id string, status model.BlogStatus, lastSuccess int64) *model.Source {
+	t.Helper()
+	s := &model.Source{
+		ID: model.SourceID(id), Name: "n-" + id, SiteURL: "https://" + id + ".invalid/",
+		FeedURL: "https://" + id + ".invalid/feed.xml",
+		Status:  status, LastSuccessAt: lastSuccess, CreatedAt: clk.t.Unix(),
+	}
+	if err := repo.Save(context.Background(), s); err != nil {
+		t.Fatalf("save blog %s: %v", id, err)
+	}
+	return s
+}
+
+// ---- T-3.3：Search ----
+
+func TestSearchLikeAndEscape(t *testing.T) {
+	_, repo := openTestDB(t)
+	ctx := context.Background()
+	seedBlog(t, repo, "s1", model.BlogStatusNormal, 0)
+	seedBlog(t, repo, "s2", model.BlogStatusAbnormal, 0) // 异常源不进搜索（F-02 §7）
+
+	base := clk.t.Unix()
+	_, err := repo.UpsertBatch(ctx, []*model.Article{
+		mustArticle("s1", "g1", "https://a/1", base-100, model.Tag("Go")),
+		{BlogID: "s1", GUID: "g2", URL: "https://a/2", NormalizedURL: "https://a/2", Title: "100% 覆盖率与 50% 折扣", PublishedAt: base - 200},
+		{BlogID: "s1", GUID: "g3", URL: "https://a/3", NormalizedURL: "https://a/3", Title: "under_score 标题", PublishedAt: base - 300},
+		mustArticle("s2", "g4", "https://a/4", base-50), // abnormal 源，标题 t-https://a/4
+	})
+	if err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	// 子串匹配 + 倒序
+	items, err := repo.Search(ctx, port.SearchQuery{Q: "Go"})
+	if err != nil {
+		t.Fatalf("search: %v", err)
+	}
+	// "t-https://a/4"（abnormal 源）不应出现；"Go" 命中 g1 的标题 t-https://a/1（无 Go）
+	// 以及…g1 标题是 mustArticle 生成的 "t-https://a/1"，不含 Go —— 因此正确结果
+	// 取决于 tag 之外的标题子串。改用明确标题验证。
+	if len(items) != 0 {
+		t.Logf("Q=Go 命中 %d 条（tag 不参与标题匹配）", len(items))
+	}
+
+	// LIKE 通配符按字面量处理（E-02-03）：
+	items, err = repo.Search(ctx, port.SearchQuery{Q: "100% 覆盖率"})
+	if err != nil {
+		t.Fatalf("search escape: %v", err)
+	}
+	if len(items) != 1 || items[0].GUID != "g2" {
+		t.Fatalf("%% 应按字面量匹配，得到 %d 条", len(items))
+	}
+	items, err = repo.Search(ctx, port.SearchQuery{Q: "under_score"})
+	if err != nil {
+		t.Fatalf("search underscore: %v", err)
+	}
+	if len(items) != 1 || items[0].GUID != "g3" {
+		t.Fatalf("_ 应按字面量匹配，得到 %d 条", len(items))
+	}
+	// 纯 % 查询只按字面量命中（g2 标题本身含 %）
+	items, _ = repo.Search(ctx, port.SearchQuery{Q: "%"})
+	if len(items) != 1 || items[0].GUID != "g2" {
+		t.Fatalf("纯 %% 应只命中标题含 %% 的 g2，得到 %d", len(items))
+	}
+
+	// 近 1 年窗口（F-2.4 恒参与）：1 年前的文章不进结果
+	old := clk.t.Add(-400 * 24 * time.Hour).Unix()
+	_, err = repo.UpsertBatch(ctx, []*model.Article{
+		{BlogID: "s1", GUID: "g-old", URL: "https://a/old", NormalizedURL: "https://a/old",
+			Title: "覆盖率 old", PublishedAt: old},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, _ = repo.Search(ctx, port.SearchQuery{Q: "覆盖率"})
+	if len(items) != 1 || items[0].GUID != "g2" {
+		t.Fatalf("1 年外的文章不应出现，得到 %d 条", len(items))
+	}
+
+	// tag 精确 + 标题交集
+	items, _ = repo.Search(ctx, port.SearchQuery{Q: "a/1", Tag: "Go"})
+	if len(items) != 1 {
+		t.Fatalf("q+tag 交集应 1 条，得到 %d", len(items))
+	}
+
+	// 空条件 = 时间范围内全部（E-02-01）
+	items, _ = repo.Search(ctx, port.SearchQuery{})
+	if len(items) != 3 {
+		t.Fatalf("空条件应返回时间范围内全部（3 条），得到 %d", len(items))
+	}
+}
+
+func TestSearchResultCapped(t *testing.T) {
+	_, repo := openTestDB(t)
+	ctx := context.Background()
+	seedBlog(t, repo, "s1", model.BlogStatusNormal, 0)
+	base := clk.t.Unix()
+	var batch []*model.Article
+	for i := 0; i < 201; i++ {
+		batch = append(batch, &model.Article{
+			BlogID: "s1", GUID: "cap-g", URL: "https://a/cap", NormalizedURL: "https://a/cap",
+			Title: "capped", PublishedAt: base - int64(i),
+		})
+	}
+	// 同 URL 会撞唯一索引：走 repo 直接插，改用不同 URL
+	batch = nil
+	for i := 0; i < 201; i++ {
+		batch = append(batch, &model.Article{
+			BlogID: "s1", GUID: "", URL: "https://a/cap/" + string(rune('a'+i%26)) + "-" + itoa(i),
+			NormalizedURL: "https://a/cap/" + itoa(i),
+			Title:         "capped 标题", PublishedAt: base - int64(i),
+		})
+	}
+	if _, err := repo.UpsertBatch(ctx, batch); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	capped, err := repo.SearchResultCapped(ctx, port.SearchQuery{Q: "capped"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !capped {
+		t.Fatal("201 条匹配应触发 total_capped=true（上限 200）")
+	}
+	// 超限但分页仍正常
+	items, _ := repo.Search(ctx, port.SearchQuery{Q: "capped", Limit: 100})
+	if len(items) != 100 {
+		t.Fatalf("page = %d, want 100", len(items))
+	}
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var b [8]byte
+	i := len(b)
+	for n > 0 {
+		i--
+		b[i] = byte('0' + n%10)
+		n /= 10
+	}
+	return string(b[i:])
+}
+
+// ---- T-3.4：目录 Store ----
+
+func seedDirectoryData(t *testing.T, repo *Repository) {
+	t.Helper()
+	ctx := context.Background()
+	seedBlog(t, repo, "b1", model.BlogStatusNormal, clk.t.Unix()-100)
+	seedBlog(t, repo, "b2", model.BlogStatusNormal, clk.t.Unix()-200)
+	seedBlog(t, repo, "b3", model.BlogStatusOffline, clk.t.Unix()-300)
+
+	// b1 有认领（claims 表，C-09）
+	if _, err := repo.db.Write().ExecContext(ctx,
+		`INSERT INTO users (id, github_id, display_name, role, status, created_at) VALUES ('u1', 'gh-1', '认领人', 'blogger', 'active', ?)`,
+		clk.t.Unix()); err != nil {
+		t.Fatalf("seed user: %v", err)
+	}
+	if _, err := repo.db.Write().ExecContext(ctx,
+		`INSERT INTO claims (id, blog_id, user_id, method, challenge, status, created_at) VALUES ('c1', 'b1', 'u1', 'rss_challenge', 'ch-1', 'claimed', ?)`,
+		clk.t.Unix()); err != nil {
+		t.Fatalf("seed claim: %v", err)
+	}
+
+	// 文章 + tag（派生 tag 聚合的数据源）
+	base := clk.t.Unix()
+	_, err := repo.UpsertBatch(ctx, []*model.Article{
+		mustArticle("b1", "a1", "https://b1/1", base-100, model.Tag("Go"), model.Tag("RSS")),
+		mustArticle("b1", "a2", "https://b1/2", base-200, model.Tag("Go")),
+		mustArticle("b1", "a3", "https://b1/3", base-300, model.Tag("Go"), model.Tag("笔记")),
+		mustArticle("b2", "a4", "https://b2/1", base-400, model.Tag("Rust")),
+		mustArticle("b3", "a5", "https://b3/1", base-500, model.Tag("Offline")),
+	})
+	if err != nil {
+		t.Fatalf("seed articles: %v", err)
+	}
+}
+
+func TestListBlogs(t *testing.T) {
+	_, repo := openTestDB(t)
+	seedDirectoryData(t, repo)
+
+	cards, err := repo.ListBlogs(context.Background(), directory.ListQuery{Limit: 10})
+	if err != nil {
+		t.Fatalf("list blogs: %v", err)
+	}
+	// 3 个数据源 + 0002 种子的 2 条（无 last_success_at 排最后）
+	if len(cards) != 5 {
+		t.Fatalf("目录应含全部状态（含 offline，E-03-02）+ 种子，得到 %d", len(cards))
+	}
+	// last_success_at 倒序；种子源（NULL=0）排最后
+	if cards[0].Blog.ID != "b1" || cards[1].Blog.ID != "b2" || cards[2].Blog.ID != "b3" {
+		t.Fatalf("排序: %v %v %v", cards[0].Blog.ID, cards[1].Blog.ID, cards[2].Blog.ID)
+	}
+	// claimed 派生（F-03 §4）
+	if !cards[0].Claimed || cards[1].Claimed {
+		t.Fatalf("claimed: %v %v", cards[0].Claimed, cards[1].Claimed)
+	}
+	// 派生 tag：b1 = [Go×3, RSS, 笔记]（频次降序），b3 = [Offline]
+	if len(cards[0].Tags) != 3 || cards[0].Tags[0] != "Go" {
+		t.Fatalf("b1 derived tags: %v", cards[0].Tags)
+	}
+	if len(cards[2].Tags) != 1 || cards[2].Tags[0] != "Offline" {
+		t.Fatalf("b3 derived tags: %v", cards[2].Tags)
+	}
+}
+
+func TestListBlogsTagFilter(t *testing.T) {
+	_, repo := openTestDB(t)
+	seedDirectoryData(t, repo)
+	// 派生 tag 精确过滤（F-03 §6：与 /search 的文章级 tag 语义不同）
+	cards, err := repo.ListBlogs(context.Background(), directory.ListQuery{Tag: "Go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cards) != 1 || cards[0].Blog.ID != "b1" {
+		t.Fatalf("tag=Go 应只命中 b1，得到 %v", idsOf(cards))
+	}
+	// 原样精确：小写 go 不命中（不归一，F-2.5）
+	cards, _ = repo.ListBlogs(context.Background(), directory.ListQuery{Tag: "go"})
+	if len(cards) != 0 {
+		t.Fatalf("tag=go 不应命中（原样精确），得到 %v", idsOf(cards))
+	}
+}
+
+func TestGetBlogAndArticles(t *testing.T) {
+	_, repo := openTestDB(t)
+	seedDirectoryData(t, repo)
+	ctx := context.Background()
+
+	card, err := repo.GetBlog(ctx, "b1")
+	if err != nil {
+		t.Fatalf("get blog: %v", err)
+	}
+	if card.Blog.Name != "n-b1" || !card.Claimed || len(card.Tags) != 3 {
+		t.Fatalf("card = %+v", card)
+	}
+
+	if _, err := repo.GetBlog(ctx, "nope"); !errors.Is(err, directory.ErrNotFound) {
+		t.Fatalf("应返回 ErrNotFound（E-03-01），得到 %v", err)
+	}
+
+	// 正常博客文章列表（时间倒序：新→旧）
+	items, err := repo.BlogArticles(ctx, "b1", directory.ListQuery{Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 3 || items[0].PublishedAt < items[1].PublishedAt || items[1].PublishedAt < items[2].PublishedAt {
+		t.Fatalf("b1 articles: %d 条，顺序错误（应为倒序）", len(items))
+	}
+
+	// offline 博客：详情保留、文章列表为空（E-03-02）
+	if _, err := repo.GetBlog(ctx, "b3"); err != nil {
+		t.Fatalf("offline 详情应保留: %v", err)
+	}
+	items, err = repo.BlogArticles(ctx, "b3", directory.ListQuery{Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 0 {
+		t.Fatalf("offline 博客文章列表应为空，得到 %d", len(items))
+	}
+
+	// NamesOf 批量取博客名
+	names, err := repo.NamesOf(ctx, []model.BlogID{"b1", "b3", "nope"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if names["b1"] != "n-b1" || names["b3"] != "n-b3" {
+		t.Fatalf("names = %v", names)
+	}
+	if _, ok := names["nope"]; ok {
+		t.Fatal("不存在的博客不应出现在 NamesOf")
+	}
+}
+
+func idsOf(cards []*directory.BlogCard) []string {
+	var out []string
+	for _, c := range cards {
+		out = append(out, c.Blog.ID.String())
+	}
+	return out
+}
+
+// ---- T-2.5：crawl_runs 留痕 ----
+
+func TestCrawlRunStoreLifecycle(t *testing.T) {
+	db, _ := openTestDB(t)
+	store := NewCrawlRunStore(db, clk)
+	ctx := context.Background()
+
+	// 无进行中轮次
+	active, err := store.ActiveRun(ctx, 25*time.Minute)
+	if err != nil || active != "" {
+		t.Fatalf("active = %q err = %v, want 空", active, err)
+	}
+
+	// 启动 → running 可见
+	runID, err := store.StartRun(ctx, 12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	active, err = store.ActiveRun(ctx, 25*time.Minute)
+	if err != nil || active != runID {
+		t.Fatalf("active = %q, want %q（err=%v）", active, runID, err)
+	}
+
+	// 结束 → 统计落列（B-09-06）
+	if err := store.FinishRun(ctx, runID, "completed", 10, 2, 6, 90, `[{"source_id":"x","reason":"deadline"}]`, `{"timeout":1}`, 16); err != nil {
+		t.Fatal(err)
+	}
+	var status string
+	var ok, failed, skipped, due int
+	var backlog, errSummary sql.NullString
+	if err := db.Read().QueryRowContext(ctx,
+		`SELECT status, sources_due, sources_ok, sources_failed, skipped_304, backlog, error_summary FROM crawl_runs WHERE id = ?`, runID).
+		Scan(&status, &due, &ok, &failed, &skipped, &backlog, &errSummary); err != nil {
+		t.Fatal(err)
+	}
+	if status != "completed" || due != 12 || ok != 10 || failed != 2 || skipped != 6 {
+		t.Fatalf("统计落列不符: status=%s due=%d ok=%d failed=%d skipped=%d", status, due, ok, failed, skipped)
+	}
+	if !backlog.Valid || backlog.String == "" || !errSummary.Valid {
+		t.Fatalf("backlog/error_summary 应留痕: %+v %+v", backlog, errSummary)
+	}
+
+	// 超时 running 收敛（E-09-04）：插入一条 started_at 很旧的 running
+	staleID, err := store.StartRun(ctx, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	past := clk.t.Add(-2 * time.Hour).Unix()
+	if _, err := db.Write().ExecContext(ctx,
+		`UPDATE crawl_runs SET started_at = ? WHERE id = ?`, past, staleID); err != nil {
+		t.Fatal(err)
+	}
+	active, err = store.ActiveRun(ctx, 25*time.Minute)
+	if err != nil || active != "" {
+		t.Fatalf("超时 running 应被收敛，active = %q（err=%v）", active, err)
+	}
+	var st string
+	if err := db.Read().QueryRowContext(ctx,
+		`SELECT status FROM crawl_runs WHERE id = ?`, staleID).Scan(&st); err != nil {
+		t.Fatal(err)
+	}
+	if st != "failed" {
+		t.Fatalf("超时 running 应收敛为 failed，得到 %q", st)
+	}
+}
+
+// 迁移目录复用 openTestDB 的定位方式（包内一致性）。
+var _ = filepath.Join

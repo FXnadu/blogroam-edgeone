@@ -1,0 +1,46 @@
+{
+  "version": "https://jsonfeed.org/version/1.1",
+  "title": "JSON 测试源",
+  "home_page_url": "https://json.example.com/",
+  "feed_url": "https://json.example.com/feed.json",
+  "description": "用于 F-10 §4 映射表验证的 JSON Feed 1.1 fixture",
+  "authors": [{ "name": "feed级json作者", "url": "https://json.example.com/about" }],
+  "items": [
+    {
+      "id": "https://json.example.com/2026/11/1",
+      "url": "https://json.example.com/2026/11/1?utm_source=feed",
+      "title": "JSON 正常条目",
+      "summary": "JSON Feed 自带的 summary 摘要。",
+      "date_published": "2026-11-08T18:00:00+08:00",
+      "tags": ["JSON", "Feed", "JSON"],
+      "authors": [{ "name": "条目作者乙" }]
+    },
+    {
+      "id": "https://json.example.com/2026/11/2",
+      "url": "https://json.example.com/2026/11/2",
+      "title": "只有 content_text 的条目",
+      "content_text": "content_text 是纯文本摘要来源（F-10 §4）。",
+      "date_published": "2026-11-07T18:00:00+08:00"
+    },
+    {
+      "id": "https://json.example.com/2026/11/3",
+      "url": "https://json.example.com/2026/11/3",
+      "title": "只有 content_html 的条目",
+      "content_html": "<p>html 全文不入摘要（需求 4.5）。</p>",
+      "date_published": "2026-11-06T18:00:00+08:00"
+    },
+    {
+      "id": "json-no-url-4",
+      "title": "没有 url 的条目",
+      "content_text": "会被丢弃（E-10-03）。",
+      "date_published": "2026-11-05T18:00:00+08:00"
+    },
+    {
+      "id": "https://json.example.com/2026/11/5",
+      "title": "只有 external_url 的条目",
+      "external_url": "https://elsewhere.example.com/5",
+      "content_text": "url 缺失时回退 external_url（F-10 §4）。",
+      "date_published": "2026-11-05T10:00:00+08:00"
+    }
+  ]
+}

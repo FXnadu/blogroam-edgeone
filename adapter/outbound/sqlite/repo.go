@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"blogroam/core/model"
@@ -17,6 +18,14 @@ import (
 type Repository struct {
 	db    *DB
 	clock port.Clock
+
+	// 读路径窗口参数（T-3.1 / T-3.3 / T-3.4，B 落地；默认值见下方常量，
+	// 组合根从 platform/config 注入覆盖）。
+	feedWindowDays    int // F-1.1：信息流近 30 天（FEED_WINDOW_DAYS）
+	searchSinceDays   int // F-2.4：搜索近 1 年（SEARCH_SINCE）
+	blogTagWindowDays int // F-03 §4：目录派生 tag 聚合窗口（BLOG_TAG_WINDOW_DAYS）
+	blogTagLimit      int // F-03 §4：派生 tag 展示个数（BLOG_TAG_LIMIT）
+	blogTagAggSample  int // F-03 §4：单次聚合参与计算的最大文章数（BLOG_TAG_AGG_SAMPLE）
 }
 
 var (
@@ -25,9 +34,58 @@ var (
 	_ port.ArticleReader    = (*Repository)(nil)
 )
 
+// 读路径窗口默认值（X-05 §1.1 / §1.2；改默认值先改 X-05）。
+const (
+	defaultFeedWindowDays    = 30
+	defaultSearchSinceDays   = 365
+	defaultBlogTagWindowDays = 90
+	defaultBlogTagLimit      = 8
+	defaultBlogTagAggSample  = 500
+)
+
+// RepositoryOption 是 NewRepository 的可选参数（变长参数保持既有调用兼容）。
+type RepositoryOption func(*Repository)
+
+// WithFeedWindowDays 覆盖信息流时间窗（≤0 = 不设窗，仅测试用）。
+func WithFeedWindowDays(days int) RepositoryOption {
+	return func(r *Repository) { r.feedWindowDays = days }
+}
+
+// WithSearchSinceDays 覆盖搜索时间范围（≤0 = 不设范围，仅测试用）。
+func WithSearchSinceDays(days int) RepositoryOption {
+	return func(r *Repository) { r.searchSinceDays = days }
+}
+
+// WithBlogTagParams 覆盖目录派生 tag 聚合参数（窗口天数 / 展示个数 / 采样上限）。
+func WithBlogTagParams(windowDays, limit, aggSample int) RepositoryOption {
+	return func(r *Repository) {
+		if windowDays > 0 {
+			r.blogTagWindowDays = windowDays
+		}
+		if limit > 0 {
+			r.blogTagLimit = limit
+		}
+		if aggSample > 0 {
+			r.blogTagAggSample = aggSample
+		}
+	}
+}
+
 // NewRepository 构造 repository。
-func NewRepository(db *DB, clock port.Clock) *Repository {
-	return &Repository{db: db, clock: clock}
+func NewRepository(db *DB, clock port.Clock, opts ...RepositoryOption) *Repository {
+	r := &Repository{
+		db:                db,
+		clock:             clock,
+		feedWindowDays:    defaultFeedWindowDays,
+		searchSinceDays:   defaultSearchSinceDays,
+		blogTagWindowDays: defaultBlogTagWindowDays,
+		blogTagLimit:      defaultBlogTagLimit,
+		blogTagAggSample:  defaultBlogTagAggSample,
+	}
+	for _, opt := range opts {
+		opt(r)
+	}
+	return r
 }
 
 // ---- 通用 ----
@@ -51,21 +109,23 @@ func nullIfZero(t int64) any {
 
 const sourceCols = `id, name, site_url, feed_url, pending_feed_url, status, description,
 	consecutive_failures, last_success_at, last_checked_at, last_failure_reason,
-	discovered_from, created_at`
+	discovered_from, created_at, etag, last_modified`
 
 func scanSource(s scanner) (*model.Source, error) {
 	var (
-		src           model.Source
-		pendingFeed   sql.NullString
-		description   sql.NullString
-		lastSuccess   sql.NullInt64
-		lastChecked   sql.NullInt64
+		src            model.Source
+		pendingFeed    sql.NullString
+		description    sql.NullString
+		lastSuccess    sql.NullInt64
+		lastChecked    sql.NullInt64
 		lastFailReason sql.NullString
 		discoveredFrom sql.NullString
+		etag           sql.NullString
+		lastModified   sql.NullString
 	)
 	if err := s.Scan(&src.ID, &src.Name, &src.SiteURL, &src.FeedURL, &pendingFeed, &src.Status,
 		&description, &src.ConsecutiveFailures, &lastSuccess, &lastChecked, &lastFailReason,
-		&discoveredFrom, &src.CreatedAt); err != nil {
+		&discoveredFrom, &src.CreatedAt, &etag, &lastModified); err != nil {
 		return nil, err
 	}
 	src.PendingFeedURL = pendingFeed.String
@@ -74,6 +134,8 @@ func scanSource(s scanner) (*model.Source, error) {
 	src.LastCheckedAt = lastChecked.Int64
 	src.LastFailureReason = lastFailReason.String
 	src.DiscoveredFrom = discoveredFrom.String
+	src.ETag = etag.String
+	src.LastModified = lastModified.String
 	return &src, nil
 }
 
@@ -111,25 +173,41 @@ LIMIT ?`, limit)
 func (r *Repository) Save(ctx context.Context, s *model.Source) error {
 	_, err := r.db.Write().ExecContext(ctx, `
 INSERT INTO blogs (`+sourceCols+`)
-VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT (id) DO UPDATE SET
 	name = excluded.name, site_url = excluded.site_url, feed_url = excluded.feed_url,
 	pending_feed_url = excluded.pending_feed_url, status = excluded.status,
 	description = excluded.description, consecutive_failures = excluded.consecutive_failures,
 	last_success_at = excluded.last_success_at, last_checked_at = excluded.last_checked_at,
-	last_failure_reason = excluded.last_failure_reason, discovered_from = excluded.discovered_from`,
+	last_failure_reason = excluded.last_failure_reason, discovered_from = excluded.discovered_from,
+	etag = excluded.etag, last_modified = excluded.last_modified`,
 		s.ID, s.Name, s.SiteURL, s.FeedURL, nullIfEmpty(s.PendingFeedURL), s.Status,
 		nullIfEmpty(s.Description), s.ConsecutiveFailures, nullIfZero(s.LastSuccessAt),
 		nullIfZero(s.LastCheckedAt), nullIfEmpty(s.LastFailureReason), nullIfEmpty(s.DiscoveredFrom),
-		s.CreatedAt)
+		s.CreatedAt, nullIfEmpty(s.ETag), nullIfEmpty(s.LastModified))
 	if err != nil {
 		return fmt.Errorf("save source %s: %w", s.ID, err)
 	}
 	return nil
 }
 
+// SaveValidators 持久化条件请求验证器（T-2.9 剩余 / 迁移 0003）。
+// 200 后回填本轮 ETag / Last-Modified；304 时 rss.Client 沿用上一轮传入值，
+// 因此同样安全。空串写 NULL（与「无验证器」语义一致）；短 UPDATE 不碰其他列，
+// 避免与 feed 自改 / 状态机并发写互相覆盖（F-07 E-07-08）。
+func (r *Repository) SaveValidators(ctx context.Context, id model.SourceID, etag, lastModified string) error {
+	_, err := r.db.Write().ExecContext(ctx, `
+UPDATE blogs SET etag = ?, last_modified = ? WHERE id = ?`,
+		nullIfEmpty(etag), nullIfEmpty(lastModified), id)
+	if err != nil {
+		return fmt.Errorf("save validators for %s: %w", id, err)
+	}
+	return nil
+}
+
 // MarkFailure 记一次失败：计数 +1、记录原因与检查时间。
-// 状态机（连续达阈值转 abnormal）属 F-07 / T-2.12，此处只落数据。
+// 达阈值转 abnormal / 成功清零由 core/usecase/health 的状态机决定
+// （T-2.12，经 crawlround.WithHealth 挂载）；此处只落数据。
 func (r *Repository) MarkFailure(ctx context.Context, id model.SourceID, reason error) error {
 	now := r.clock.Now().Unix()
 	_, err := r.db.Write().ExecContext(ctx, `
@@ -142,6 +220,21 @@ WHERE id = ?`, now, reason.Error(), id)
 		return fmt.Errorf("mark failure for %s: %w", id, err)
 	}
 	return nil
+}
+
+// IDByFeedURL 按规范化 feed_url 查重（C-05：唯一索引的读侧）。
+// 返回已收录博客的 id；found=false 表示未收录。admin 加源用（T-5.5）。
+func (r *Repository) IDByFeedURL(ctx context.Context, feedURL string) (string, bool, error) {
+	var id string
+	err := r.db.Read().QueryRowContext(ctx,
+		`SELECT id FROM blogs WHERE feed_url = ?`, feedURL).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("lookup by feed_url: %w", err)
+	}
+	return id, true, nil
 }
 
 // ---- port.ArticleWriter ----
@@ -210,9 +303,9 @@ const (
 	maxFeedLimit     = 100
 )
 
-// Feed 返回信息流一页：只含正常源（F-1.6）、发布时间倒序、复合 cursor 翻页（X-01 §1）。
-// 最小纵切口径：30 天窗口、按天分组、tag 语义细化随 T-3.1（B）落地；此处保证
-// 分页契约（不重不漏）与可见性口径可用。
+// Feed 返回信息流一页：只含正常源（F-1.6）、发布时间倒序、近 30 天窗口
+// （F-1.1 / FEED_WINDOW_DAYS，T-3.1 落地）、复合 cursor 翻页（X-01 §1）。
+// 按天分组（day_group）是展示层投影，由 inbound/http 完成。
 func (r *Repository) Feed(ctx context.Context, q port.FeedQuery) ([]*model.Article, error) {
 	limit := q.Limit
 	if limit <= 0 {
@@ -226,7 +319,12 @@ func (r *Repository) Feed(ctx context.Context, q port.FeedQuery) ([]*model.Artic
 FROM articles a
 JOIN blogs b ON b.id = a.blog_id
 WHERE b.status = 'normal'`
-	args := make([]any, 0, 4)
+	args := make([]any, 0, 5)
+	if r.feedWindowDays > 0 {
+		since := r.clock.Now().Add(-time.Duration(r.feedWindowDays) * 24 * time.Hour).Unix()
+		sqlBuf += ` AND a.published_at >= ?`
+		args = append(args, since)
+	}
 	if q.Tag != "" {
 		sqlBuf += ` AND a.id IN (SELECT article_id FROM article_tags WHERE tag = ?)`
 		args = append(args, q.Tag)
@@ -250,19 +348,99 @@ WHERE b.status = 'normal'`
 	return attachTags(ctx, r, articles)
 }
 
-// Search 属 T-3.3（后端 B）：范围裁剪 + 结果上限 + LIKE 转义在彼处落地。
-func (r *Repository) Search(context.Context, port.SearchQuery) ([]*model.Article, error) {
-	return nil, errors.New("sqlite: Search 未实现（T-3.3，后端 B）")
+// maxSearchResults 是搜索结果上限（X-01 §3：200 条，超出置 total_capped）。
+const maxSearchResults = 200
+
+// likeEscape 是 LIKE 通配符转义用的声明字符（SQL 内写作 ESCAPE '\'）。
+const likeEscape = `\`
+
+// escapeLike 把用户输入按字面量处理：转义 %、_ 与转义符本身（F-02 E-02-03）。
+func escapeLike(s string) string {
+	return strings.NewReplacer(likeEscape, likeEscape+likeEscape, "%", likeEscape+"%", "_", likeEscape+"_").Replace(s)
+}
+
+// searchWhere 组装搜索的公共 WHERE（正常源 + 近 1 年 + 可选标题/tag 条件）。
+// 前导通配符 LIKE 用不上索引（选型 2.7），P95 靠时间范围裁剪 + 上限 + 限流。
+func (r *Repository) searchWhere(q port.SearchQuery) (string, []any) {
+	where := `
+FROM articles a
+JOIN blogs b ON b.id = a.blog_id
+WHERE b.status = 'normal'`
+	args := make([]any, 0, 4)
+	if r.searchSinceDays > 0 {
+		since := r.clock.Now().Add(-time.Duration(r.searchSinceDays) * 24 * time.Hour).Unix()
+		where += ` AND a.published_at >= ?`
+		args = append(args, since)
+	}
+	if q.Q != "" {
+		where += ` AND a.title LIKE ? ESCAPE '\'`
+		args = append(args, "%"+escapeLike(q.Q)+"%")
+	}
+	if q.Tag != "" {
+		where += ` AND a.id IN (SELECT article_id FROM article_tags WHERE tag = ?)`
+		args = append(args, q.Tag)
+	}
+	return where, args
+}
+
+// Search 返回搜索结果一页（T-3.3）：标题子串 + tag 精确、时间倒序、复合 cursor。
+func (r *Repository) Search(ctx context.Context, q port.SearchQuery) ([]*model.Article, error) {
+	limit := q.Limit
+	if limit <= 0 {
+		limit = defaultFeedLimit
+	}
+	if limit > maxFeedLimit {
+		limit = maxFeedLimit
+	}
+	where, args := r.searchWhere(q)
+	if at, id, ok := port.DecodeCursor(q.Cursor); ok {
+		where += ` AND (a.published_at < ? OR (a.published_at = ? AND a.id < ?))`
+		args = append(args, at, at, id)
+	}
+	sqlBuf := `SELECT ` + articleCols + where + ` ORDER BY a.published_at DESC, a.id DESC LIMIT ?`
+	args = append(args, limit)
+
+	rows, err := r.db.Read().QueryContext(ctx, sqlBuf, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query search: %w", err)
+	}
+	defer rows.Close()
+	articles, err := scanArticles(rows)
+	if err != nil {
+		return nil, err
+	}
+	return attachTags(ctx, r, articles)
+}
+
+// SearchResultCapped 报告该查询是否触及结果上限（F-02 §6：total_capped，
+// 不返回精确总数，避免 COUNT 全表扫描；探测本身受 201 行上限约束）。
+// sqlite.Repository 同时满足 search 用例的 Store 接口（结构性实现）。
+func (r *Repository) SearchResultCapped(ctx context.Context, q port.SearchQuery) (bool, error) {
+	where, args := r.searchWhere(q)
+	rows, err := r.db.Read().QueryContext(ctx,
+		`SELECT 1 `+where+` LIMIT ?`, append(args, maxSearchResults+1)...)
+	if err != nil {
+		return false, fmt.Errorf("query search cap: %w", err)
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		n++
+	}
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	return n > maxSearchResults, nil
 }
 
 func scanArticles(rows *sql.Rows) ([]*model.Article, error) {
 	var out []*model.Article
 	for rows.Next() {
 		var (
-			a        model.Article
-			guid     sql.NullString
-			author   sql.NullString
-			summary  sql.NullString
+			a       model.Article
+			guid    sql.NullString
+			author  sql.NullString
+			summary sql.NullString
 		)
 		if err := rows.Scan(&a.ID, &a.BlogID, &guid, &a.URL, &a.NormalizedURL, &a.Title,
 			&author, &a.PublishedAt, &summary, &a.FirstSeenAt); err != nil {

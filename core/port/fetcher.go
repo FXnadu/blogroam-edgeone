@@ -10,9 +10,9 @@ import (
 // RSS / Atom / JSON Feed 的格式差异在 adapter/outbound/rss 内消化（gofeed universal
 // parser，T-2.6），进入 core 后只有这一种形态；时间兜底规则见 F-10 / T-2.7。
 type FetchedItem struct {
-	GUID          string      // feed 条目 GUID；可空（去重键优先级见 X-02 C-06）
-	URL           string      // 源原样值，展示与跳转用
-	NormalizedURL string      // 适配层规范化后的去重回退键（C-06）
+	GUID          string // feed 条目 GUID；可空（去重键优先级见 X-02 C-06）
+	URL           string // 源原样值，展示与跳转用
+	NormalizedURL string // 适配层规范化后的去重回退键（C-06）
 	Title         string
 	Author        string
 	PublishedAt   int64       // unix 秒；兜底后必有值

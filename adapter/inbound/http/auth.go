@@ -1,0 +1,259 @@
+package httpapi
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"time"
+
+	"blogroam/core/model"
+	"blogroam/core/usecase/account"
+)
+
+// auth.go 实现 F-04 的 6 个认证端点（X-01 §2）。错误体沿用 writeError，
+// 错误码按 E-04-01..E-04-12 映射；两个回调端点成功返回 302 + Set-Cookie。
+
+const sessionCookieName = "blogroam_session"
+
+// ---- request context 中的 Principal（供后续受保护端点复用）----
+
+// principalKey 是已认证身份在 request context 中的键（不导出，避免外部误用）。
+type principalKey struct{}
+
+// WithPrincipal 把已认证身份注入 request context（认证成功后调用）。
+func WithPrincipal(ctx context.Context, p *model.Principal) context.Context {
+	return context.WithValue(ctx, principalKey{}, p)
+}
+
+// PrincipalFrom 取出 request context 中的身份；未认证返回 (nil, false)。
+// 供后续受保护端点（claims / submissions / admin）读取，避免各自重复解析 cookie。
+func PrincipalFrom(ctx context.Context) (*model.Principal, bool) {
+	p, ok := ctx.Value(principalKey{}).(*model.Principal)
+	return p, ok && p != nil
+}
+
+// Authenticate 是可选的认证中间件：从 session cookie 解析身份并注入 request
+// context，后续端点用 PrincipalFrom(ctx) 读取。骨架 New() 不自动注册（限流 /
+// CSRF 由主代理统一装配），由组合根按路由组决定挂在哪条链上。
+func Authenticate(uc *account.UseCase) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if uc != nil {
+				if c, err := r.Cookie(sessionCookieName); err == nil {
+					if p, err := uc.Me(r.Context(), c.Value); err == nil {
+						r = r.WithContext(WithPrincipal(r.Context(), p))
+					}
+				}
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// ---- 骨架占位（保持既有 server_test.go 的 501 + task=T-2.1 契约）----
+
+// authUC 在 Deps 未注入 Account（骨架 / crawl 侧）时返回 501 占位；生产组合根
+// 注入用例后走真实逻辑。这样认证能力未装配的进程仍给出明确的「谁在做」提示。
+func (s *server) authUC(w http.ResponseWriter, r *http.Request) (*account.UseCase, bool) {
+	if s.deps.Account == nil {
+		writeError(w, r, http.StatusNotImplemented, "E-90-01",
+			"端点尚未实现：契约见 X-01 v1.0，本响应为骨架占位",
+			map[string]any{"task": "T-2.1", "contract": "docs/横切/X-01-API契约.md"})
+		return nil, false
+	}
+	return s.deps.Account, true
+}
+
+// ---- E-04-xx 错误映射 ----
+
+func authError(err error) (status int, code, message string) {
+	switch {
+	case errors.Is(err, account.ErrInvalidEmail):
+		return http.StatusBadRequest, "E-04-05", "请输入有效的邮箱地址"
+	case errors.Is(err, account.ErrOAuthStateInvalid):
+		return http.StatusBadRequest, "E-04-01", "登录校验失败，请重新登录"
+	case errors.Is(err, account.ErrOAuthStateReplay):
+		return http.StatusBadRequest, "E-04-02", "登录校验失败，请重新登录"
+	case errors.Is(err, account.ErrOAuthRejected):
+		return http.StatusBadRequest, "E-04-03", "授权已失效，请重新登录"
+	case errors.Is(err, account.ErrOAuthUnavailable):
+		return http.StatusServiceUnavailable, "E-04-04", "GitHub 暂时不可用，请稍后或用邮箱登录"
+	case errors.Is(err, account.ErrOAuthNotConfigured):
+		return http.StatusServiceUnavailable, "E-04-04", "GitHub 登录尚未配置，请稍后或用邮箱登录"
+	case errors.Is(err, account.ErrMagicTokenReplay), errors.Is(err, account.ErrMagicTokenInvalid):
+		return http.StatusBadRequest, "E-04-08", "该链接已被使用，请重新申请"
+	case errors.Is(err, account.ErrMagicTokenExpired):
+		return http.StatusBadRequest, "E-04-09", "链接已过期，请重新申请"
+	case errors.Is(err, account.ErrUnauthenticated):
+		return http.StatusUnauthorized, "E-04-10", "请先登录"
+	default:
+		return http.StatusInternalServerError, "E-90-02", "服务内部错误，请稍后重试"
+	}
+}
+
+func (s *server) writeAuthError(w http.ResponseWriter, r *http.Request, err error) {
+	status, code, msg := authError(err)
+	if status >= http.StatusInternalServerError {
+		// 只记内部错误类别，不记 token / 邮箱 / 请求体（X-03 §5 / X-04 S-07）。
+		logger().Error("auth_failed", "request_id", requestIDOf(r),
+			"feature", "F-04", "error_code", code)
+	}
+	writeError(w, r, status, code, msg, nil)
+}
+
+// ---- cookie（X-04 S-03）----
+
+func (s *server) setSessionCookie(w http.ResponseWriter, uc *account.UseCase, res *account.LoginResult) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    res.Token,
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   uc.CookieSecure(),
+		SameSite: http.SameSiteLaxMode,
+		Expires:  time.Unix(res.ExpiresAt, 0),
+		MaxAge:   uc.SessionMaxAge(),
+	})
+}
+
+func (s *server) clearSessionCookie(w http.ResponseWriter, uc *account.UseCase) {
+	http.SetCookie(w, &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    "",
+		Path:     "/",
+		HttpOnly: true,
+		Secure:   uc.CookieSecure(),
+		SameSite: http.SameSiteLaxMode,
+		MaxAge:   -1,
+		Expires:  time.Unix(0, 0),
+	})
+}
+
+// currentPrincipal 优先用 context 中已注入的身份，否则回落到 cookie 解析。
+func (s *server) currentPrincipal(r *http.Request, uc *account.UseCase) (*model.Principal, error) {
+	if p, ok := PrincipalFrom(r.Context()); ok {
+		return p, nil
+	}
+	c, err := r.Cookie(sessionCookieName)
+	if err != nil {
+		return nil, account.ErrUnauthenticated
+	}
+	return uc.Me(r.Context(), c.Value)
+}
+
+// ---- GET /api/v1/auth/github/start ----
+
+func (s *server) handleGitHubStart(w http.ResponseWriter, r *http.Request) {
+	uc, ok := s.authUC(w, r)
+	if !ok {
+		return
+	}
+	authURL, err := uc.GitHubStart(r.Context(), r.URL.Query().Get("redirect_to"))
+	if err != nil {
+		s.writeAuthError(w, r, err)
+		return
+	}
+	http.Redirect(w, r, authURL, http.StatusFound)
+}
+
+// ---- GET /api/v1/auth/github/callback ----
+
+func (s *server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
+	uc, ok := s.authUC(w, r)
+	if !ok {
+		return
+	}
+	q := r.URL.Query()
+	if q.Get("error") != "" {
+		// B-04-03：用户在 GitHub 页取消授权，不建会话。
+		s.writeAuthError(w, r, account.ErrOAuthRejected)
+		return
+	}
+	res, err := uc.GitHubCallback(r.Context(), q.Get("code"), q.Get("state"))
+	if err != nil {
+		s.writeAuthError(w, r, err)
+		return
+	}
+	s.setSessionCookie(w, uc, res)
+	r = r.WithContext(WithPrincipal(r.Context(), res.Principal))
+	http.Redirect(w, r, res.RedirectTo, http.StatusFound)
+}
+
+// ---- POST /api/v1/auth/magic-link ----
+
+func (s *server) handleMagicLink(w http.ResponseWriter, r *http.Request) {
+	uc, ok := s.authUC(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Email      string `json:"email"`
+		RedirectTo string `json:"redirect_to"`
+	}
+	// 非法 / 空 body 统一落到邮箱格式校验（E-04-05），不泄露解析细节。
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	if err := uc.RequestMagicLink(r.Context(), req.Email, req.RedirectTo); err != nil {
+		s.writeAuthError(w, r, err)
+		return
+	}
+	// 防枚举：无论邮箱是否存在，返回体、状态码完全一致（E-04-06 / UC-04-04）。
+	writeJSON(w, r, http.StatusOK, map[string]any{"sent": true})
+}
+
+// ---- GET /api/v1/auth/magic-link/verify ----
+
+func (s *server) handleMagicLinkVerify(w http.ResponseWriter, r *http.Request) {
+	uc, ok := s.authUC(w, r)
+	if !ok {
+		return
+	}
+	res, err := uc.VerifyMagicLink(r.Context(), r.URL.Query().Get("token"))
+	if err != nil {
+		s.writeAuthError(w, r, err)
+		return
+	}
+	s.setSessionCookie(w, uc, res)
+	r = r.WithContext(WithPrincipal(r.Context(), res.Principal))
+	http.Redirect(w, r, res.RedirectTo, http.StatusFound)
+}
+
+// ---- GET /api/v1/auth/me ----
+
+func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
+	uc, ok := s.authUC(w, r)
+	if !ok {
+		return
+	}
+	p, err := s.currentPrincipal(r, uc)
+	if err != nil {
+		s.writeAuthError(w, r, err)
+		return
+	}
+	r = r.WithContext(WithPrincipal(r.Context(), p))
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"id":           p.ID.String(),
+		"display_name": p.DisplayName,
+		"role":         string(p.Role),
+	})
+}
+
+// ---- POST /api/v1/auth/logout ----
+
+func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	uc, ok := s.authUC(w, r)
+	if !ok {
+		return
+	}
+	c, err := r.Cookie(sessionCookieName)
+	if err != nil {
+		s.writeAuthError(w, r, account.ErrUnauthenticated)
+		return
+	}
+	if err := uc.Logout(r.Context(), c.Value); err != nil {
+		s.writeAuthError(w, r, err)
+		return
+	}
+	s.clearSessionCookie(w, uc)
+	writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})
+}

@@ -1,0 +1,559 @@
+package httpapi
+
+// admin.go 实现 F-08 / T-5.1 的管理端端点与 F-03/F-07 的博主改资料 / feed 自改，
+// 以及被各 handler 共用的窄端口与鉴权 / 输出辅助。
+//
+// 装配约定（保持既有骨架契约，不改任何既有测试口径）：
+//   - 新端点只在对应 Deps 字段注入时注册（见 server.go）；New(Deps{}) 仍走
+//     /api/v1/* 占位返回 501 + taskHints，server_test.go / auth_test.go 不变。
+//   - httpapi 只依赖 core/* 里定义的窄接口，绝不 import adapter/outbound/sqlite，
+//     具体实现由 cmd/serve 组合根注入（结构 §5 依赖方向）。
+//   - 所有 /admin/* 在服务端校验 role=admin（X-04），不靠前端隐藏按钮。
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"blogroam/core/model"
+	"blogroam/core/port"
+	"blogroam/core/usecase/claim"
+	"blogroam/core/usecase/health"
+	"blogroam/core/usecase/notify"
+	"blogroam/core/usecase/submission"
+	"blogroam/platform/idgen"
+)
+
+// ---- 组合根注入的窄端口（httpapi 不依赖具体适配器）----
+
+// AdminStore 是管理端 / 改资料对持久化的窄视图（*sqlite.Repository 结构性满足）。
+type AdminStore interface {
+	Stats(ctx context.Context) (sources, articles, abnormal, claims int64, err error)
+	ListSourcesPaged(ctx context.Context, status, cursor string, limit int) ([]*model.Source, error)
+	AddSource(ctx context.Context, id, name, siteURL, feedURL, description string, now int64) error
+	PatchSource(ctx context.Context, id string, patch map[string]any, now int64) (bool, error)
+	SourceByID(ctx context.Context, id model.SourceID) (*model.Source, bool, error)
+	OwnerOf(ctx context.Context, id model.SourceID) (string, bool, error)
+	IDByFeedURL(ctx context.Context, feedURL string) (string, bool, error)
+}
+
+// HealthOps 是 health.UseCase 对入口层的窄视图（*health.UseCase 结构性满足）。
+// feed 自改 / 重试 / 下架复用同一状态机，不在 handler 里重写验证逻辑。
+type HealthOps interface {
+	ChangeFeed(ctx context.Context, id model.SourceID, newFeedURL, discoveredFrom string) (model.BlogStatus, error)
+	Retry(ctx context.Context, id model.SourceID) (model.BlogStatus, error)
+	Offline(ctx context.Context, id model.SourceID) error
+}
+
+// Notifications 是 notify.UseCase 对入口层的窄视图（*notify.UseCase 结构性满足）。
+type Notifications interface {
+	List(ctx context.Context, userID model.UserID, limit int) ([]notify.Notification, int, error)
+	MarkRead(ctx context.Context, userID model.UserID, id string) (bool, error)
+}
+
+// ---- 共用辅助 ----
+
+// requireLogin：所有写端点从 PrincipalFrom 取身份；未登录 401 E-04-10。
+func (s *server) requireLogin(w http.ResponseWriter, r *http.Request) (*model.Principal, bool) {
+	p, ok := PrincipalFrom(r.Context())
+	if !ok {
+		writeError(w, r, http.StatusUnauthorized, "E-04-10", "请先登录", nil)
+		return nil, false
+	}
+	return p, true
+}
+
+// requireAdmin：管理端一律先登录、再校验 role=admin，否则 403 E-08-01。
+func (s *server) requireAdmin(w http.ResponseWriter, r *http.Request) (*model.Principal, bool) {
+	p, ok := s.requireLogin(w, r)
+	if !ok {
+		return nil, false
+	}
+	if p.Role != model.RoleAdmin {
+		writeError(w, r, http.StatusForbidden, "E-08-01", "无权访问", nil)
+		return nil, false
+	}
+	return p, true
+}
+
+// ownedBlog 校验「认领人本人 / 管理员」；返回 false 时已写好错误体。
+// 未认领或不存在 → 404 / 403，越权统一 403（E-07-01 / E-03-01）。
+func (s *server) ownedBlog(w http.ResponseWriter, r *http.Request, p *model.Principal, id string) bool {
+	if s.deps.Admin == nil {
+		s.queryFailed(w, r, "E-90-02", errors.New("admin store 未装配"))
+		return false
+	}
+	_, found, err := s.deps.Admin.SourceByID(r.Context(), model.SourceID(id))
+	if err != nil {
+		s.queryFailed(w, r, "E-90-02", err)
+		return false
+	}
+	if !found {
+		writeError(w, r, http.StatusNotFound, "E-03-01", "博客不存在", nil)
+		return false
+	}
+	owner, claimed, err := s.deps.Admin.OwnerOf(r.Context(), model.SourceID(id))
+	if err != nil {
+		s.queryFailed(w, r, "E-90-02", err)
+		return false
+	}
+	if !claimed && p.Role != model.RoleAdmin {
+		writeError(w, r, http.StatusForbidden, "E-07-01", "无权操作该博客", nil)
+		return false
+	}
+	if claimed && owner != p.ID.String() && p.Role != model.RoleAdmin {
+		writeError(w, r, http.StatusForbidden, "E-07-01", "无权操作该博客", nil)
+		return false
+	}
+	return true
+}
+
+func (s *server) nowUnix() int64 {
+	if s.deps.Clock != nil {
+		return s.deps.Clock.Now().Unix()
+	}
+	return time.Now().Unix()
+}
+
+// iso 把 unix 秒转 ISO 8601 + 北京时间偏移（X-02 §1.2，转换只在输出层）。
+func iso(ts int64) string {
+	if ts == 0 {
+		return ""
+	}
+	return time.Unix(ts, 0).In(cst).Format(time.RFC3339)
+}
+
+// decodeBody 解析 JSON 请求体；非法 / 空体返回零值结构（由字段校验兜底）。
+func decodeBody(r *http.Request, dst any) {
+	_ = json.NewDecoder(r.Body).Decode(dst)
+}
+
+// pageNext 依「页满才有下一页」生成复合 cursor（与 sqlite 各 Store 对齐）。
+func pageNext(n, limit int, at int64, id string) *string {
+	if n == 0 || n < limit || limit <= 0 {
+		return nil
+	}
+	c := port.EncodeCursor(at, id)
+	return &c
+}
+
+// ---- 响应投影（形状与 admin.ts / X-01 §1.1 冻结字段一致）----
+
+type submissionJSON struct {
+	ID              string          `json:"id"`
+	BlogName        string          `json:"blog_name"`
+	SiteURL         string          `json:"site_url"`
+	FeedURL         string          `json:"feed_url"`
+	Status          string          `json:"status"`
+	AutoCheckResult json.RawMessage `json:"auto_check_result,omitempty"`
+	RejectReason    string          `json:"reject_reason,omitempty"`
+	CreatedAt       string          `json:"created_at"`
+}
+
+func submissionToJSON(x *submission.Submission) submissionJSON {
+	j := submissionJSON{
+		ID: x.ID, BlogName: x.BlogName, SiteURL: x.SiteURL, FeedURL: x.FeedURL,
+		Status: string(x.Status), RejectReason: x.RejectReason, CreatedAt: iso(x.CreatedAt),
+	}
+	if x.AutoCheckResult != "" {
+		j.AutoCheckResult = json.RawMessage(x.AutoCheckResult)
+	}
+	return j
+}
+
+type claimJSON struct {
+	ID        string `json:"id"`
+	BlogID    string `json:"blog_id"`
+	UserID    string `json:"user_id"`
+	Method    string `json:"method"`
+	Status    string `json:"status"`
+	Challenge string `json:"challenge"`
+	CreatedAt string `json:"created_at"`
+}
+
+func claimToJSON(c *claim.Claim) claimJSON {
+	return claimJSON{
+		ID: c.ID, BlogID: c.BlogID, UserID: c.UserID, Method: string(c.Method),
+		Status: string(c.Status), Challenge: c.Challenge, CreatedAt: iso(c.CreatedAt),
+	}
+}
+
+type sourceJSON struct {
+	ID                  string `json:"id"`
+	Name                string `json:"name"`
+	SiteURL             string `json:"site_url"`
+	FeedURL             string `json:"feed_url"`
+	Status              string `json:"status"`
+	ConsecutiveFailures int    `json:"consecutive_failures"`
+	LastFailureReason   string `json:"last_failure_reason"`
+	LastCheckedAt       string `json:"last_checked_at"`
+}
+
+func sourceToJSON(x *model.Source) sourceJSON {
+	return sourceJSON{
+		ID: x.ID.String(), Name: x.Name, SiteURL: x.SiteURL, FeedURL: x.FeedURL,
+		Status: string(x.Status), ConsecutiveFailures: x.ConsecutiveFailures,
+		LastFailureReason: x.LastFailureReason, LastCheckedAt: iso(x.LastCheckedAt),
+	}
+}
+
+// ---- GET /api/v1/admin/stats（F-08 §4 四项口径）----
+
+func (s *server) handleAdminStats(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
+	if s.deps.Admin == nil {
+		s.queryFailed(w, r, "E-90-02", errors.New("admin store 未装配"))
+		return
+	}
+	sources, articles, abnormal, claims, err := s.deps.Admin.Stats(r.Context())
+	if err != nil {
+		s.queryFailed(w, r, "E-08-06", err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"sources": sources, "articles": articles, "abnormal": abnormal, "claims": claims,
+	})
+}
+
+// ---- GET /api/v1/admin/queues?type=submission|claim&cursor=&limit=（F-08 §6）----
+
+func (s *server) handleAdminQueues(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
+	q := r.URL.Query()
+	limit := s.parseLimit(q.Get("limit"))
+	cursor := q.Get("cursor")
+	switch q.Get("type") {
+	case "claim":
+		if s.deps.Claims == nil {
+			s.queryFailed(w, r, "E-90-02", errors.New("claim useCase 未装配"))
+			return
+		}
+		items, err := s.deps.Claims.ListQueue(r.Context(), cursor, limit)
+		if err != nil {
+			s.queryFailed(w, r, "E-08-01", err)
+			return
+		}
+		out := make([]claimJSON, 0, len(items))
+		for _, c := range items {
+			out = append(out, claimToJSON(c))
+		}
+		var next *string
+		if len(items) > 0 {
+			next = pageNext(len(items), limit, items[len(items)-1].CreatedAt, items[len(items)-1].ID)
+		}
+		writeJSON(w, r, http.StatusOK, map[string]any{"items": out, "next_cursor": next})
+	default: // 缺省 / type=submission
+		if s.deps.Submissions == nil {
+			s.queryFailed(w, r, "E-90-02", errors.New("submission useCase 未装配"))
+			return
+		}
+		items, err := s.deps.Submissions.ListQueue(r.Context(), cursor, limit)
+		if err != nil {
+			s.queryFailed(w, r, "E-08-01", err)
+			return
+		}
+		out := make([]submissionJSON, 0, len(items))
+		for _, x := range items {
+			out = append(out, submissionToJSON(x))
+		}
+		var next *string
+		if len(items) > 0 {
+			next = pageNext(len(items), limit, items[len(items)-1].CreatedAt, items[len(items)-1].ID)
+		}
+		writeJSON(w, r, http.StatusOK, map[string]any{"items": out, "next_cursor": next})
+	}
+}
+
+// ---- GET /api/v1/admin/sources?status=&cursor=&limit=（F-07 §6 / F-08 §6）----
+
+func (s *server) handleAdminListSources(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
+	if s.deps.Admin == nil {
+		s.queryFailed(w, r, "E-90-02", errors.New("admin store 未装配"))
+		return
+	}
+	q := r.URL.Query()
+	limit := s.parseLimit(q.Get("limit"))
+	status := strings.TrimSpace(q.Get("status"))
+	items, err := s.deps.Admin.ListSourcesPaged(r.Context(), status, q.Get("cursor"), limit)
+	if err != nil {
+		s.queryFailed(w, r, "E-07-07", err)
+		return
+	}
+	out := make([]sourceJSON, 0, len(items))
+	for _, x := range items {
+		out = append(out, sourceToJSON(x))
+	}
+	var next *string
+	if len(items) > 0 {
+		last := items[len(items)-1]
+		next = pageNext(len(items), limit, last.LastCheckedAt, last.ID.String())
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"items": out, "next_cursor": next})
+}
+
+// ---- POST /api/v1/admin/sources（F-08 B-08-03；表单无 tag）----
+
+type addSourceRequest struct {
+	BlogName    string `json:"blog_name"`
+	SiteURL     string `json:"site_url"`
+	FeedURL     string `json:"feed_url"`
+	AuthorName  string `json:"author_name"`
+	Description string `json:"description"`
+	Contact     string `json:"contact"`
+	Tags        any    `json:"tags"` // 出现即拒绝（E-08-04）
+}
+
+func (s *server) handleAdminAddSource(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
+	if s.deps.Admin == nil {
+		s.queryFailed(w, r, "E-90-02", errors.New("admin store 未装配"))
+		return
+	}
+	var body addSourceRequest
+	decodeBody(r, &body)
+	if body.Tags != nil {
+		writeError(w, r, http.StatusBadRequest, "E-08-04", "tag 由文章生成，不可编辑", nil)
+		return
+	}
+	body.BlogName = strings.TrimSpace(body.BlogName)
+	body.SiteURL = strings.TrimSpace(body.SiteURL)
+	body.FeedURL = strings.TrimSpace(body.FeedURL)
+	if body.BlogName == "" || !validHTTPURL(body.SiteURL) || !validHTTPURL(body.FeedURL) {
+		writeError(w, r, http.StatusBadRequest, "E-08-02", "请填写有效的博客名称 / 站点 / Feed 地址", nil)
+		return
+	}
+	// 加源与入驻共用同一套自动检查（F-08 §4 / E-08-02）。
+	if s.deps.FeedCheck != nil {
+		res, err := s.deps.FeedCheck.Check(r.Context(), body.SiteURL, body.FeedURL)
+		if err != nil || !feedCheckPassed(res) {
+			writeError(w, r, http.StatusBadRequest, "E-08-02", "Feed 无法解析："+feedCheckReason(res, err), nil)
+			return
+		}
+		if res.NormalizedFeed != "" {
+			body.FeedURL = res.NormalizedFeed
+		}
+	}
+	_, taken, err := s.deps.Admin.IDByFeedURL(r.Context(), body.FeedURL)
+	if err != nil {
+		s.queryFailed(w, r, "E-90-02", err)
+		return
+	}
+	if taken {
+		writeError(w, r, http.StatusConflict, "E-08-03", "该 Feed 已收录", nil)
+		return
+	}
+	id := idgen.New()
+	if err := s.deps.Admin.AddSource(r.Context(), id, body.BlogName, body.SiteURL,
+		body.FeedURL, strings.TrimSpace(body.Description), s.nowUnix()); err != nil {
+		writeError(w, r, http.StatusConflict, "E-08-03", "该 Feed 已收录", nil)
+		return
+	}
+	writeJSON(w, r, http.StatusCreated, map[string]any{"blog_id": id})
+}
+
+// ---- PATCH /api/v1/admin/sources/{id}（F-08 §6；不含 tags；feed_url 走验证）----
+
+func (s *server) handleAdminPatchSource(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
+	if s.deps.Admin == nil {
+		s.queryFailed(w, r, "E-90-02", errors.New("admin store 未装配"))
+		return
+	}
+	id := chi.URLParam(r, "id")
+	var raw map[string]any
+	decodeBody(r, &raw)
+	if _, has := raw["tags"]; has {
+		writeError(w, r, http.StatusBadRequest, "E-08-04", "tag 由文章生成，不可编辑", nil)
+		return
+	}
+	// feed_url 单独走 health.ChangeFeed 的即时验证（F-07 §6「同 feed 自改」），
+	// 失败不覆盖原值；其余字段按白名单短 UPDATE。
+	patch := map[string]any{}
+	for _, k := range []string{"name", "site_url", "description", "status"} {
+		if v, ok := raw[k]; ok {
+			patch[k] = v
+		}
+	}
+	if v, ok := raw["feed_url"]; ok {
+		feed, _ := v.(string)
+		if strings.TrimSpace(feed) == "" {
+			writeError(w, r, http.StatusBadRequest, "E-07-03", "新地址无法解析，原地址保持不变", nil)
+			return
+		}
+		if s.deps.Health == nil {
+			patch["feed_url"] = feed // 未装配验证器时按资料字段处理（测试降级）
+		} else {
+			if _, err := s.deps.Health.ChangeFeed(r.Context(), model.SourceID(id), feed, "manual"); err != nil {
+				if errors.Is(err, health.ErrFeedInvalid) {
+					writeError(w, r, http.StatusBadRequest, "E-07-03", "新地址无法解析，原地址保持不变", nil)
+					return
+				}
+				writeError(w, r, http.StatusNotFound, "E-07-07", "源不存在", nil)
+				return
+			}
+		}
+	}
+	changed, err := s.deps.Admin.PatchSource(r.Context(), id, patch, s.nowUnix())
+	if err != nil {
+		s.queryFailed(w, r, "E-90-02", err)
+		return
+	}
+	if !changed {
+		// 空 patch 时 PatchSource 仍回报源是否存在（E-07-07）。
+		writeError(w, r, http.StatusNotFound, "E-07-07", "源不存在", nil)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})
+}
+
+// ---- POST /api/v1/admin/sources/{id}/retry（F-07 §6）----
+
+func (s *server) handleAdminRetrySource(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
+	if s.deps.Health == nil {
+		s.queryFailed(w, r, "E-90-02", errors.New("health useCase 未装配"))
+		return
+	}
+	status, err := s.deps.Health.Retry(r.Context(), model.SourceID(chi.URLParam(r, "id")))
+	if err != nil {
+		writeError(w, r, http.StatusNotFound, "E-07-07", "源不存在", nil)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"status": string(status)})
+}
+
+// ---- POST /api/v1/admin/sources/{id}/offline（F-07 §6）----
+
+func (s *server) handleAdminOfflineSource(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
+	if s.deps.Health == nil {
+		s.queryFailed(w, r, "E-90-02", errors.New("health useCase 未装配"))
+		return
+	}
+	if err := s.deps.Health.Offline(r.Context(), model.SourceID(chi.URLParam(r, "id"))); err != nil {
+		writeError(w, r, http.StatusNotFound, "E-07-07", "源不存在", nil)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})
+}
+
+// ---- PATCH /api/v1/blogs/{id}（F-03；名称/站点/简介，不含 tag；仅认领人）----
+
+func (s *server) handlePatchBlog(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireLogin(w, r)
+	if !ok {
+		return
+	}
+	id := chi.URLParam(r, "id")
+	if !s.ownedBlog(w, r, p, id) {
+		return
+	}
+	var raw map[string]any
+	decodeBody(r, &raw)
+	if _, has := raw["tags"]; has {
+		writeError(w, r, http.StatusBadRequest, "E-08-04", "tag 由文章生成，不可编辑", nil)
+		return
+	}
+	patch := map[string]any{}
+	for _, k := range []string{"name", "site_url", "description"} {
+		if v, ok := raw[k]; ok {
+			patch[k] = v
+		}
+	}
+	changed, err := s.deps.Admin.PatchSource(r.Context(), id, patch, s.nowUnix())
+	if err != nil {
+		s.queryFailed(w, r, "E-90-02", err)
+		return
+	}
+	if !changed {
+		writeError(w, r, http.StatusNotFound, "E-03-01", "博客不存在", nil)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})
+}
+
+// ---- PATCH /api/v1/blogs/{id}/feed（T-4.5 / F-07；复用 health.ChangeFeed）----
+
+func (s *server) handleChangeFeed(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireLogin(w, r)
+	if !ok {
+		return
+	}
+	id := chi.URLParam(r, "id")
+	if !s.ownedBlog(w, r, p, id) {
+		return
+	}
+	if s.deps.Health == nil {
+		s.queryFailed(w, r, "E-90-02", errors.New("health useCase 未装配"))
+		return
+	}
+	var body struct {
+		FeedURL string `json:"feed_url"`
+	}
+	decodeBody(r, &body)
+	body.FeedURL = strings.TrimSpace(body.FeedURL)
+	if !validHTTPURL(body.FeedURL) {
+		writeError(w, r, http.StatusBadRequest, "E-07-02", "该地址不允许", nil)
+		return
+	}
+	status, err := s.deps.Health.ChangeFeed(r.Context(), model.SourceID(id), body.FeedURL, "self")
+	if err != nil {
+		if errors.Is(err, health.ErrFeedInvalid) {
+			writeError(w, r, http.StatusBadRequest, "E-07-03", "新地址无法解析，原地址保持不变", nil)
+			return
+		}
+		writeError(w, r, http.StatusNotFound, "E-07-07", "源不存在", nil)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"status": string(status), "verified": true})
+}
+
+// ---- 自动检查结果的辅助（与 submission.CheckResult.Passed 同口径）----
+
+func feedCheckPassed(res port.FeedCheckResult) bool {
+	return res.SiteReachable && res.FeedParseable && res.ArticleCount > 0
+}
+
+func feedCheckReason(res port.FeedCheckResult, err error) string {
+	if err != nil {
+		return "检查超时或服务不可用"
+	}
+	if !res.SiteReachable {
+		return "站点不可达"
+	}
+	if !res.FeedParseable {
+		return "Feed 无法解析"
+	}
+	if res.ArticleCount == 0 {
+		return "Feed 中无有效文章"
+	}
+	return res.Reason
+}
+
+// validHTTPURL 只做入口层格式校验（绝对 http(s)）；SSRF 白名单由外呼侧
+// rss.Client 负责（F-06 §6「不得单独实现一份」），这里不重复实现。
+func validHTTPURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}

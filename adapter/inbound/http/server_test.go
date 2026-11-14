@@ -8,7 +8,7 @@ import (
 )
 
 func TestHealthz(t *testing.T) {
-	srv := httptest.NewServer(New())
+	srv := httptest.NewServer(New(Deps{}))
 	defer srv.Close()
 
 	resp, err := http.Get(srv.URL + "/healthz")
@@ -32,16 +32,18 @@ func TestHealthz(t *testing.T) {
 }
 
 func TestAPIPlaceholderReturns501WithTaskHint(t *testing.T) {
-	srv := httptest.NewServer(New())
+	// T-3.1 / T-3.3 / T-3.4 已实现：读端点不再 501（见 handlers_test.go）；
+	// 这里只验证剩余冻结端点的占位。
+	srv := httptest.NewServer(New(Deps{}))
 	defer srv.Close()
 
 	for path, wantTask := range map[string]string{
-		"/api/v1/feed":         "T-3.1",
-		"/api/v1/search":       "T-3.3",
-		"/api/v1/blogs/x":      "T-3.4",
-		"/api/v1/claims/x":     "T-4.3",
-		"/api/v1/admin/stats":  "T-5.1",
-		"/api/v1/whatever/new": "T-3.x",
+		"/api/v1/claims/x":      "T-4.3",
+		"/api/v1/submissions":   "T-4.1",
+		"/api/v1/notifications": "T-2.4",
+		"/api/v1/auth/me":       "T-2.1",
+		"/api/v1/admin/stats":   "T-5.1",
+		"/api/v1/whatever/new":  "T-3.x",
 	} {
 		resp, err := http.Get(srv.URL + path)
 		if err != nil {

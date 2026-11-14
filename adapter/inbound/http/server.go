@@ -18,35 +18,107 @@ import (
 // requestIDKey 是 request_id 在 context 中的键（X-03 §3：每条请求日志必备）。
 type requestIDKey struct{}
 
-// taskHints 把占位端点映射到负责的实现任务，写进错误体 details.task，
-// 让前端 C 联调时能直接看到「谁在做、什么时候有」。
+// taskHints 把**尚未实现**的占位端点映射到负责的实现任务，写进错误体
+// details.task，让前端 C 联调时能直接看到「谁在做、什么时候有」。
+// T-3.1 / T-3.3 / T-3.4（B）已实现，从占位表移除。
 var taskHints = []struct {
 	prefix string
 	task   string
 }{
-	{"/api/v1/feed", "T-3.1"},
-	{"/api/v1/search", "T-3.3"},
-	{"/api/v1/blogs", "T-3.4"},
 	{"/api/v1/claims", "T-4.3"},
 	{"/api/v1/submissions", "T-4.1"},
 	{"/api/v1/notifications", "T-2.4"},
-	{"/api/v1/auth", "T-2.1"},
 	{"/api/v1/admin", "T-5.1"},
 }
 
-// New 返回装配好的 HTTP Handler。
-// 用例注入（feed/search/claims/...）随对应任务扩展签名；T-1.6 先提供
-// /healthz 与 /api/v1/* 占位（X-01 §2 端点已冻结，实现逐步填充）。
-func New() http.Handler {
+// New 返回装配好的 HTTP Handler（T-3.1 / T-3.3 / T-3.4 读端点已接入；
+// 其余 /api/v1/* 端点仍为 501 占位，X-01 §2 契约冻结、实现逐步填充）。
+func New(deps Deps) http.Handler {
+	s := &server{deps: deps}
+	if deps.Options.DefaultLimit == 0 {
+		s.deps.Options = DefaultOptions()
+	}
+	if deps.Security.Enabled {
+		deps.Security.normalize()
+		s.deps.Security = deps.Security
+	}
+
 	r := chi.NewRouter()
 
 	r.Use(requestID)
 	r.Use(slogRequest)
 	r.Use(recoverPanics)
+	r.Use(s.cacheMiddleware) // F-12 / T-3.6：Cache 为 nil 时零开销透传
+	// 安全基线（T-3.3 剩余 / X-04）：仅组合根显式启用时注册。
+	if s.deps.Security.Enabled {
+		r.Use(s.rateLimit)
+		r.Use(s.sameOrigin)
+	}
+	// 认证态注入 request context，受保护端点用 PrincipalFrom 读取。
+	if deps.Account != nil {
+		r.Use(Authenticate(deps.Account))
+	}
 
 	r.Get("/healthz", handleHealthz)
 
-	// 占位：X-01 §2 已冻结的全部 /api/v1/* 端点在实现合入前统一返回 501 + E-90-01。
+	// 公开读（X-01 §2；匿名可缓存）。
+	r.Get("/api/v1/feed", s.handleFeed)
+	r.Get("/api/v1/search", s.handleSearch)
+	r.Get("/api/v1/blogs", s.handleBlogs)
+	r.Get("/api/v1/blogs/{id}", s.handleBlogDetail)
+	r.Get("/api/v1/blogs/{id}/articles", s.handleBlogArticles)
+
+	// 认证（F-04 / T-2.1~T-2.3）：回调与申请匿名，/me、/logout 需登录。
+	r.Get("/api/v1/auth/github/start", s.handleGitHubStart)
+	r.Get("/api/v1/auth/github/callback", s.handleGitHubCallback)
+	r.Post("/api/v1/auth/magic-link", s.handleMagicLink)
+	r.Get("/api/v1/auth/magic-link/verify", s.handleMagicLinkVerify)
+	r.Post("/api/v1/auth/logout", s.handleLogout)
+	r.Get("/api/v1/auth/me", s.handleMe)
+
+	// ---- T-4.x / T-5.1：认领 / 入驻 / 通知 / 改资料 / 管理端 ----
+	// 关键：新端点只在对应用例注入时注册。骨架 New(Deps{})（server_test.go /
+	// auth_test.go 既有口径）不注册这些路由，其余 /api/v1/* 仍由下方占位
+	// 返回 501 + taskHints，因此 taskHints 表必须保留。组合根 cmd/serve
+	// 注入全部用例后，这些具体路由优先于 /api/v1/* 占位生效。
+	if deps.Claims != nil {
+		r.Post("/api/v1/blogs/{id}/claims", s.handleCreateClaim) // X-01 §2 / F-05 §6
+		r.Post("/api/v1/claims", s.handleCreateClaim)            // 任务别名：blog_id 在请求体
+		r.Get("/api/v1/claims/{id}", s.handleGetClaim)
+		r.Post("/api/v1/claims/{id}/verify", s.handleVerifyClaim) // 服务端抓取判定
+		r.Post("/api/v1/claims/{id}/abandon", s.handleAbandonClaim)
+		r.Post("/api/v1/claims/{id}/decide", s.handleDecideClaim)       // 别名（handler 内校验 admin）
+		r.Post("/api/v1/admin/claims/{id}/decide", s.handleDecideClaim) // X-01 §2
+	}
+	if deps.Submissions != nil {
+		r.Post("/api/v1/submissions", s.handleCreateSubmission)
+		r.Get("/api/v1/submissions/mine", s.handleListMineSubmissions)
+		r.Get("/api/v1/submissions/{id}", s.handleGetSubmission)
+		r.Patch("/api/v1/submissions/{id}", s.handlePatchSubmission)
+		r.Post("/api/v1/submissions/{id}/resubmit", s.handleResubmitSubmission)
+		r.Post("/api/v1/submissions/{id}/decide", s.handleDecideSubmission)       // 任务别名
+		r.Post("/api/v1/admin/submissions/{id}/decide", s.handleDecideSubmission) // X-01 §2
+	}
+	if deps.Notify != nil {
+		r.Get("/api/v1/notifications", s.handleListNotifications)
+		r.Post("/api/v1/notifications/{id}/read", s.handleMarkReadNotification)  // X-01 §2
+		r.Patch("/api/v1/notifications/{id}/read", s.handleMarkReadNotification) // 任务别名
+	}
+	if deps.Health != nil {
+		r.Patch("/api/v1/blogs/{id}/feed", s.handleChangeFeed)
+	}
+	if deps.Admin != nil {
+		r.Patch("/api/v1/blogs/{id}", s.handlePatchBlog)
+		r.Get("/api/v1/admin/stats", s.handleAdminStats)
+		r.Get("/api/v1/admin/queues", s.handleAdminQueues)
+		r.Get("/api/v1/admin/sources", s.handleAdminListSources)
+		r.Post("/api/v1/admin/sources", s.handleAdminAddSource)
+		r.Patch("/api/v1/admin/sources/{id}", s.handleAdminPatchSource)
+		r.Post("/api/v1/admin/sources/{id}/retry", s.handleAdminRetrySource)
+		r.Post("/api/v1/admin/sources/{id}/offline", s.handleAdminOfflineSource)
+	}
+
+	// 占位：其余冻结端点在实现合入前统一返回 501 + E-90-01。
 	r.HandleFunc("/api/v1/*", handlePlaceholder)
 
 	return r

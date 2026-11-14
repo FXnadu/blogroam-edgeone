@@ -22,11 +22,11 @@ type OutboxMessage struct {
 type OutboxKind string
 
 const (
-	OutboxKindMagicLink         OutboxKind = "magic_link"
-	OutboxKindClaimResult       OutboxKind = "claim_result"
-	OutboxKindSubmissionResult  OutboxKind = "submission_result"
-	OutboxKindSourceUnhealthy   OutboxKind = "source_unhealthy"
-	OutboxKindSourceRecovered   OutboxKind = "source_recovered"
+	OutboxKindMagicLink        OutboxKind = "magic_link"
+	OutboxKindClaimResult      OutboxKind = "claim_result"
+	OutboxKindSubmissionResult OutboxKind = "submission_result"
+	OutboxKindSourceUnhealthy  OutboxKind = "source_unhealthy"
+	OutboxKindSourceRecovered  OutboxKind = "source_recovered"
 )
 
 // OutboxChannel 枚举（需求第 8 节第 5 项：站内提示 + 关键节点邮件）。

@@ -1,6 +1,6 @@
 // Package event 只放领域事件类型：Event 接口与具体事件。
 // Publisher / Subscriber / EventBus 一律定义在 core/port/event.go，本包不重复定义
-//（结构 §6 要点）。载荷只放 ID 与基本字段，不引用任何 usecase 包类型（结构 §4.1）。
+// （结构 §6 要点）。载荷只放 ID 与基本字段，不引用任何 usecase 包类型（结构 §4.1）。
 package event
 
 import "time"
@@ -28,6 +28,16 @@ type SourceBecameUnhealthy struct {
 
 // Name 事件名。
 func (SourceBecameUnhealthy) Name() string { return "source_became_unhealthy" }
+
+// SourceRecovered：异常源恢复为正常（health 用例发布；F-07 E-07-09 / T-2.12）。
+// 载荷只放 ID 与基本字段（结构 §4.1），订阅者据此失效缓存或入队通知。
+type SourceRecovered struct {
+	SourceID       string
+	DiscoveredFrom string
+}
+
+// Name 事件名。
+func (SourceRecovered) Name() string { return "source_recovered" }
 
 // ClaimVerified：认领验证通过（claim 用例发布；F-05）。
 type ClaimVerified struct {

@@ -20,7 +20,7 @@ type ArticleID string
 type UserID string
 
 // String 转回裸字符串（用于日志、URL 路径参数等边界处）。
-func (id BlogID) String() string     { return string(id) }
-func (id SourceID) String() string   { return string(id) }
-func (id ArticleID) String() string  { return string(id) }
-func (id UserID) String() string     { return string(id) }
+func (id BlogID) String() string    { return string(id) }
+func (id SourceID) String() string  { return string(id) }
+func (id ArticleID) String() string { return string(id) }
+func (id UserID) String() string    { return string(id) }

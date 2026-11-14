@@ -9,6 +9,7 @@
 package sqlite
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"net/url"
@@ -92,6 +93,16 @@ func (db *DB) Close() error {
 		return errW
 	}
 	return errR
+}
+
+// Backup 生成 WAL 一致性快照（X-05 §4 / 需求 4.4：VACUUM INTO——
+// **禁止直接复制 .db 主文件**，会丢未 checkpoint 的事务或读到撕裂状态）。
+// target 不能已存在（SQLite 语义）；走读连接，不阻塞写者。
+func (db *DB) Backup(ctx context.Context, target string) error {
+	if _, err := db.read.ExecContext(ctx, `VACUUM INTO ?`, target); err != nil {
+		return fmt.Errorf("vacuum into %s: %w", target, err)
+	}
+	return nil
 }
 
 // Write 返回写连接池（内部供迁移与 repository 使用）。

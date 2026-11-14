@@ -11,11 +11,15 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 )
 
-// Config 是当前阶段的运行配置：只装载三个子命令用到的键。
-// 后续任务按需扩展（T-2.x 加 CRAWL_* / OAUTH_* / OUTBOX_*，T-3.6 加 API_CACHE_* 等）。
+// Config 是当前阶段的运行配置。
+// T-2.5/2.9 合入与 T-3.x 读 API（B）按 A 预留的「按需扩展」追加了
+// 抓取与读路径键；新增键名回溯 X-05 §1.1/§1.2（CRAWL_UA 为草稿提议键，
+// 尚待登记进 X-05，见验收报告）。
 type Config struct {
 	// DBPath SQLite 数据库文件路径（X-05：DB_PATH；单文件、三子命令共用）。
 	DBPath string
@@ -25,15 +29,139 @@ type Config struct {
 	HTTPPort string
 	// MigrationsDir 版本化迁移脚本目录（X-05：MIGRATIONS_DIR；X-02 §5）。
 	MigrationsDir string
+
+	// ---- 抓取（需求 4.2/4.3；X-05 §1.1 CRAWL_*）----
+	// CrawlConcurrency 并发 worker 数（需求 4.3 = 20，可配置 16–24）。
+	CrawlConcurrency int
+	// CrawlTimeout 单源超时（需求 4.3 = 10s）。
+	CrawlTimeout time.Duration
+	// CrawlRetries 失败重试次数（需求 4.3 = 1）。
+	CrawlRetries int
+	// CrawlDeadline 单轮全局 deadline（需求 4.2 = 25 分钟硬上限）。
+	CrawlDeadline time.Duration
+	// CrawlUA 外呼 User-Agent（X-04 S-01「明确 UA」；键待登记 X-05）。
+	CrawlUA string
+	// SourceFailureThreshold 连续失败多少次转 abnormal（F-07 F-6.2 = 5；
+	// X-05 SOURCE_FAILURE_THRESHOLD）。≤0 由 health 用例取默认值 5。
+	SourceFailureThreshold int
+
+	// ---- 解析与读路径（F-1.2 / F-1.1 / F-2.4 / X-01 §3）----
+	// SummaryMaxChars 摘要截断字数（需求 F-1.2 = 200；X-05 SUMMARY_MAX_CHARS）。
+	SummaryMaxChars int
+	// FeedWindowDays 信息流时间窗（需求 F-1.1 = 30 天；X-05 FEED_WINDOW_DAYS）。
+	FeedWindowDays int
+	// SearchSinceDays 搜索时间范围（需求 F-2.4 = 近 1 年；X-05 SEARCH_SINCE）。
+	SearchSinceDays int
+	// PageSize 列表默认每页条数（需求 F-1.4 = 30；X-05 PAGE_SIZE）。
+	PageSize int
+	// MaxPageSize 列表每页上限（X-05 MAX_PAGE_SIZE = 100）。
+	MaxPageSize int
+	// ---- 目录派生 tag（F-03 §4 / X-05 §1.2）----
+	BlogTagWindowDays int // BLOG_TAG_WINDOW_DAYS，默认 90
+	BlogTagLimit      int // BLOG_TAG_LIMIT，默认 8
+	BlogTagAggSample  int // BLOG_TAG_AGG_SAMPLE，默认 500
+
+	// ---- API 响应缓存（F-12 / T-3.6；X-05 §1.2）----
+	// APICacheTTL 缓存短 TTL（X-05 API_CACHE_TTL = 45s）。
+	APICacheTTL time.Duration
+	// APICacheMaxEntries LRU 条目上限（X-05 API_CACHE_MAX_ENTRIES = 2000）。
+	APICacheMaxEntries int
+	// APICacheMaxBytes LRU 总字节上限（X-05 API_CACHE_MAX_BYTES = 32MB）。
+	APICacheMaxBytes int64
+
+	// ---- 通知 outbox（F-11 / T-2.4；X-05 §1.2）----
+	// OutboxScanInterval 发信 worker 扫描间隔（X-05 OUTBOX_SCAN_INTERVAL = 10s）。
+	OutboxScanInterval time.Duration
+	// OutboxRetryMax 最大重试次数（X-05 OUTBOX_RETRY_MAX = 5）。
+	OutboxRetryMax int
+	// OutboxBackoffBase 退避基数，指数退避（X-05 OUTBOX_BACKOFF_BASE = 30s）。
+	OutboxBackoffBase time.Duration
+	// OutboxRetentionDays 发送成功后保留天数（X-05 OUTBOX_RETENTION_DAYS = 7）。
+	OutboxRetentionDays int
+
+	// ---- 备份（X-05 §4 / 需求 5；BACKUP_RETENTION_DAYS = 7 天）----
+	// BackupRetentionDays 快照保留天数。
+	BackupRetentionDays int
+
+	// ---- 认证（F-04 / T-2.1~T-2.3；X-05 §1.1/§1.2）----
+	// OAuthClientID / OAuthClientSecret / OAuthRedirectURI 是 GitHub OAuth App
+	// 凭据与固定回调地址；secret 只经环境变量 / 配置文件注入（X-04 S-07）。
+	OAuthClientID     string
+	OAuthClientSecret string
+	OAuthRedirectURI  string
+	// MagicLinkTTL / OAuthStateTTL 是一次性凭证短 TTL（X-05 §1.2）。
+	MagicLinkTTL  time.Duration
+	OAuthStateTTL time.Duration
+	// SessionTTLDays 会话过期天数（X-05 §1.1 / 需求 5）。
+	SessionTTLDays int
+	// CookieSecure 对应 X-04 S-03 的 Secure；生产默认 true，本地 http 可关。
+	CookieSecure bool
+	// PublicBaseURL 是魔法链接邮件里登录链接的绝对前缀（空 = 相对路径）。
+	PublicBaseURL string
+
+	// ---- 安全基线（X-01 §3 / X-04 S-04；T-3.3 剩余）----
+	// RateLimitStrict / Medium / Loose 是每分钟每 IP+端点阈值。
+	RateLimitStrict int
+	RateLimitMedium int
+	RateLimitLoose  int
+
+	// ---- 认领定期复查（F-05 / T-4.4）----
+	// ClaimMissThreshold 连续缺失解除阈值（X-05 CLAIM_MISS_THRESHOLD = 3）。
+	ClaimMissThreshold int
+	// ClaimReviewInterval 复查间隔（本文 2026-11-14 补登记，默认 24h 假定值）。
+	ClaimReviewInterval time.Duration
 }
 
-// 默认值与 X-05 第 1.2 节一致；改默认值先改 X-05。
+// 默认值与 X-05 第 1 节一致；改默认值先改 X-05。
 const (
-	DefaultDBPath       = "data/blogroam.db"
-	DefaultLogLevel     = "info"
-	DefaultHTTPPort     = "8090"
+	DefaultDBPath        = "data/blogroam.db"
+	DefaultLogLevel      = "info"
+	DefaultHTTPPort      = "8090"
 	DefaultMigrationsDir = "migrations"
+
+	DefaultCrawlConcurrency = 20
+	DefaultCrawlTimeout     = 10 * time.Second
+	DefaultCrawlRetries     = 1
+	DefaultCrawlDeadline    = 25 * time.Minute
+	// 需求 F-6.2 定稿 5 次（Q-04 提议 3 次未采纳）。
+	DefaultSourceFailureThreshold = 5
+
+	DefaultSummaryMaxChars   = 200
+	DefaultFeedWindowDays    = 30
+	DefaultSearchSinceDays   = 365
+	DefaultPageSize          = 30
+	DefaultMaxPageSize       = 100
+	DefaultBlogTagWindowDays = 90
+	DefaultBlogTagLimit      = 8
+	DefaultBlogTagAggSample  = 500
+
+	DefaultAPICacheTTL         = 45 * time.Second
+	DefaultAPICacheMaxEntries  = 2000
+	DefaultAPICacheMaxBytes    = 32 << 20 // 32MB
+	DefaultOutboxScanInterval  = 10 * time.Second
+	DefaultOutboxRetryMax      = 5
+	DefaultOutboxBackoffBase   = 30 * time.Second
+	DefaultOutboxRetentionDays = 7
+	DefaultBackupRetentionDays = 7
+
+	// 认证键默认值（X-05 §1.1/§1.2；OAUTH_* 无默认值，缺失即视为未配置）。
+	DefaultMagicLinkTTL   = 15 * time.Minute
+	DefaultOAuthStateTTL  = 10 * time.Minute
+	DefaultSessionTTLDays = 30
+	DefaultCookieSecure   = true
+	DefaultPublicBaseURL  = ""
+
+	// X-01 §3 冻结表：严格 10 / 中等 60 / 宽松 300 次每分钟。
+	DefaultRateLimitStrict     = 10
+	DefaultRateLimitMedium     = 60
+	DefaultRateLimitLoose      = 300
+	DefaultClaimMissThreshold  = 3
+	DefaultClaimReviewInterval = 24 * time.Hour
 )
+
+// DefaultCrawlUA 引用 rss 包的默认 UA（避免 platform 反向依赖 adapter，
+// 由 cmd 层把 rss.DefaultUserAgent 作为兜底传入）。
+const DefaultCrawlUA = ""
 
 // Load 装载配置：环境变量 > 配置文件 > 默认值。
 func Load() (*Config, error) {
@@ -52,11 +180,85 @@ func Load() (*Config, error) {
 		}
 		return def
 	}
+	getInt := func(key string, def int) int {
+		v := get(key, "")
+		if v == "" {
+			return def
+		}
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return def // 非数字收敛到默认值（与 X-01 limit 口径一致）
+		}
+		return n
+	}
+	getDuration := func(key string, def time.Duration) time.Duration {
+		v := get(key, "")
+		if v == "" {
+			return def
+		}
+		d, err := time.ParseDuration(v)
+		if err != nil {
+			return def
+		}
+		return d
+	}
+	getBool := func(key string, def bool) bool {
+		v := get(key, "")
+		if v == "" {
+			return def
+		}
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return def // 非布尔收敛到默认值
+		}
+		return b
+	}
 	return &Config{
-		DBPath:   get("DB_PATH", DefaultDBPath),
-		LogLevel: get("LOG_LEVEL", DefaultLogLevel),
-		HTTPPort: get("HTTP_PORT", DefaultHTTPPort),
+		DBPath:        get("DB_PATH", DefaultDBPath),
+		LogLevel:      get("LOG_LEVEL", DefaultLogLevel),
+		HTTPPort:      get("HTTP_PORT", DefaultHTTPPort),
 		MigrationsDir: get("MIGRATIONS_DIR", DefaultMigrationsDir),
+
+		CrawlConcurrency:       getInt("CRAWL_CONCURRENCY", DefaultCrawlConcurrency),
+		CrawlTimeout:           getDuration("CRAWL_TIMEOUT", DefaultCrawlTimeout),
+		CrawlRetries:           getInt("CRAWL_RETRIES", DefaultCrawlRetries),
+		CrawlDeadline:          getDuration("CRAWL_DEADLINE", DefaultCrawlDeadline),
+		CrawlUA:                get("CRAWL_UA", DefaultCrawlUA),
+		SourceFailureThreshold: getInt("SOURCE_FAILURE_THRESHOLD", DefaultSourceFailureThreshold),
+
+		SummaryMaxChars:   getInt("SUMMARY_MAX_CHARS", DefaultSummaryMaxChars),
+		FeedWindowDays:    getInt("FEED_WINDOW_DAYS", DefaultFeedWindowDays),
+		SearchSinceDays:   getInt("SEARCH_SINCE_DAYS", DefaultSearchSinceDays),
+		PageSize:          getInt("PAGE_SIZE", DefaultPageSize),
+		MaxPageSize:       getInt("MAX_PAGE_SIZE", DefaultMaxPageSize),
+		BlogTagWindowDays: getInt("BLOG_TAG_WINDOW_DAYS", DefaultBlogTagWindowDays),
+		BlogTagLimit:      getInt("BLOG_TAG_LIMIT", DefaultBlogTagLimit),
+		BlogTagAggSample:  getInt("BLOG_TAG_AGG_SAMPLE", DefaultBlogTagAggSample),
+
+		APICacheTTL:         getDuration("API_CACHE_TTL", DefaultAPICacheTTL),
+		APICacheMaxEntries:  getInt("API_CACHE_MAX_ENTRIES", DefaultAPICacheMaxEntries),
+		APICacheMaxBytes:    int64(getInt("API_CACHE_MAX_BYTES", int(DefaultAPICacheMaxBytes))),
+		OutboxScanInterval:  getDuration("OUTBOX_SCAN_INTERVAL", DefaultOutboxScanInterval),
+		OutboxRetryMax:      getInt("OUTBOX_RETRY_MAX", DefaultOutboxRetryMax),
+		OutboxBackoffBase:   getDuration("OUTBOX_BACKOFF_BASE", DefaultOutboxBackoffBase),
+		OutboxRetentionDays: getInt("OUTBOX_RETENTION_DAYS", DefaultOutboxRetentionDays),
+
+		BackupRetentionDays: getInt("BACKUP_RETENTION_DAYS", DefaultBackupRetentionDays),
+
+		OAuthClientID:     get("OAUTH_CLIENT_ID", ""),
+		OAuthClientSecret: get("OAUTH_CLIENT_SECRET", ""),
+		OAuthRedirectURI:  get("OAUTH_REDIRECT_URI", ""),
+		MagicLinkTTL:      getDuration("MAGIC_LINK_TTL", DefaultMagicLinkTTL),
+		OAuthStateTTL:     getDuration("OAUTH_STATE_TTL", DefaultOAuthStateTTL),
+		SessionTTLDays:    getInt("SESSION_TTL_DAYS", DefaultSessionTTLDays),
+		CookieSecure:      getBool("COOKIE_SECURE", DefaultCookieSecure),
+		PublicBaseURL:     get("PUBLIC_BASE_URL", DefaultPublicBaseURL),
+
+		RateLimitStrict:     getInt("RATE_LIMIT_STRICT", DefaultRateLimitStrict),
+		RateLimitMedium:     getInt("RATE_LIMIT_MEDIUM", DefaultRateLimitMedium),
+		RateLimitLoose:      getInt("RATE_LIMIT_LOOSE", DefaultRateLimitLoose),
+		ClaimMissThreshold:  getInt("CLAIM_MISS_THRESHOLD", DefaultClaimMissThreshold),
+		ClaimReviewInterval: getDuration("CLAIM_REVIEW_INTERVAL", DefaultClaimReviewInterval),
 	}, nil
 }
 

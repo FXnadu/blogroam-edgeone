@@ -1,9 +1,10 @@
 // Package ingest 承载抓取纵切：抓取 → 幂等入库 → 发布 ArticleDiscovered
-//（结构 §9 最小纵切；F-09 / F-10）。
+// （结构 §9 最小纵切；F-09 / F-10）。
 //
 // 边界：本用例只依赖 core/port。单源抓取（IngestSource）是稳定原语；
-// 一轮调度（RunRound）此处为顺序最小实现，worker pool / 全局 deadline /
-// crawl_runs 留痕 / backlog 由 T-2.5 在其上升级，IngestSource 语义不变。
+// 一轮调度（RunRound）此处为顺序最小实现；worker pool / 全局 deadline /
+// crawl_runs 留痕 / backlog 已由 T-2.5 的 adapter/inbound/crawlround 在
+// IngestSource 之上实现（本包语义不变，结构 §3 铁律 3）。
 package ingest
 
 import (

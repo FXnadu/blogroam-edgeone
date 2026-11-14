@@ -1,0 +1,357 @@
+package httpapi
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"blogroam/core/model"
+	"blogroam/core/port"
+	"blogroam/core/usecase/account"
+	"blogroam/core/usecase/claim"
+	"blogroam/core/usecase/directory"
+	"blogroam/core/usecase/feed"
+	"blogroam/core/usecase/search"
+	"blogroam/core/usecase/submission"
+)
+
+// handlers.go 实现 T-3.1 / T-3.3 / T-3.4 的读端点（B）。
+// 契约形状以 X-01 v1.0 与 testdata/api/v1/*.json 冻结样例为准：
+//   - 列表包络 {items, next_cursor}；/feed 附加 day_groups、/search 附加
+//     total_capped（X-01 §1.1）；空列表 items=[]、next_cursor=null，不 404；
+//   - 卡片投影（F-01 §4）字段：id / title / blog_id / blog_name / author /
+//     published_at / url / tags / summary / day_group；
+//   - 时间统一 ISO 8601 + 北京时间偏移（X-02 §1.2，转换只在输出层）；
+//   - cursor 不透明（port.EncodeCursor）；失效回落第一页（E-01-02）；
+//   - limit 非数字 / 超上限收敛（E-01-03），不报 5xx。
+
+// cst 是展示时区（北京时间）。
+var cst = time.FixedZone("CST", 8*3600)
+
+// Deps 注入读路径用例（A 在 New() 预留的扩展点）。
+type Deps struct {
+	Feed      *feed.UseCase
+	Search    *search.UseCase
+	Directory *directory.UseCase
+	Options   Options
+	// Cache 是 API 响应缓存（F-12 / T-3.6；adapter/outbound/memory.Cache
+	// 结构性满足 ResponseCache）。nil = 不启用（单测 / crawl 场景）。
+	Cache ResponseCache
+	// Account 是认证用例（F-04 / T-2.1~T-2.3）；nil = 骨架未装配，
+	// /api/v1/auth/* 仍返回 501 + task=T-2.1 占位（保持既有骨架契约）。
+	Account *account.UseCase
+	// Security 是 X-01 §3 三档限流与 X-04 S-04 同源校验的装配开关；
+	// 零值（Enabled=false）不注册中间件，骨架 / 单测保持原行为。
+	Security SecurityConfig
+
+	// ---- T-4.x / T-5.1 新增（全部可选；nil = 对应端点不注册，骨架保持
+	// 501 + taskHints，既有 server_test.go / auth_test.go 口径不变）----
+	Claims      *claim.UseCase         // F-05 认领用例
+	Submissions *submission.UseCase    // F-06 入驻用例
+	Notify      Notifications          // F-11 站内通知（*notify.UseCase 满足）
+	Health      HealthOps              // F-07 feed 自改 / 重试 / 下架（*health.UseCase 满足）
+	Admin       AdminStore             // F-08 统计 / 源列表 / 改资料（*sqlite.Repository 满足）
+	FeedCheck   submission.FeedChecker // F-06/F-08 自动检查（组合根与入驻用例共用同一实例）
+	Clock       port.Clock             // 输出时间戳 / AddSource now；nil 回落 time.Now
+}
+
+// Options 是入口层的分页与长度约束（X-01 §3；组合根从 config 装配）。
+type Options struct {
+	DefaultLimit int // 默认 30（PAGE_SIZE）
+	MaxLimit     int // 上限 100（MAX_PAGE_SIZE）
+	MinQueryLen  int // 搜索关键词最短长度 2
+	MaxQueryLen  int // 搜索关键词最大长度 50
+}
+
+// DefaultOptions 与 X-01 §3 一致；组合根可用 config 覆盖。
+func DefaultOptions() Options {
+	return Options{DefaultLimit: 30, MaxLimit: 100, MinQueryLen: 2, MaxQueryLen: 50}
+}
+
+type server struct{ deps Deps }
+
+// ---- 卡片投影 ----
+
+type cardJSON struct {
+	ID          string   `json:"id"`
+	Title       string   `json:"title"`
+	BlogID      string   `json:"blog_id"`
+	BlogName    string   `json:"blog_name"`
+	Author      *string  `json:"author"`
+	PublishedAt string   `json:"published_at"`
+	URL         string   `json:"url"`
+	Tags        []string `json:"tags"`
+	Summary     *string  `json:"summary"`
+	DayGroup    string   `json:"day_group"`
+}
+
+func (s *server) cards(articles []*model.Article, names map[model.BlogID]string) []cardJSON {
+	out := make([]cardJSON, 0, len(articles))
+	for _, a := range articles {
+		c := cardJSON{
+			ID:          a.ID.String(),
+			Title:       a.Title,
+			BlogID:      a.BlogID.String(),
+			BlogName:    names[a.BlogID],
+			PublishedAt: time.Unix(a.PublishedAt, 0).In(cst).Format(time.RFC3339),
+			URL:         a.URL, // 源原样值，不追加追踪参数（E-10-12）
+			Tags:        tagsJSON(a.Tags),
+			DayGroup:    time.Unix(a.PublishedAt, 0).In(cst).Format("2006-01-02"),
+		}
+		if a.Author != "" {
+			c.Author = &a.Author
+		}
+		if a.Summary != "" {
+			c.Summary = &a.Summary
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+func tagsJSON(tags []model.Tag) []string {
+	out := make([]string, 0, len(tags))
+	for _, t := range tags {
+		out = append(out, string(t))
+	}
+	return out
+}
+
+func blogIDs(articles []*model.Article) []model.BlogID {
+	seen := make(map[model.BlogID]struct{}, len(articles))
+	ids := make([]model.BlogID, 0, len(articles))
+	for _, a := range articles {
+		if _, ok := seen[a.BlogID]; !ok {
+			seen[a.BlogID] = struct{}{}
+			ids = append(ids, a.BlogID)
+		}
+	}
+	return ids
+}
+
+// nextCursor：页满才有下一页（复合键 (published_at, id)，X-01 §1）。
+func nextCursor(articles []*model.Article, limit int) *string {
+	if len(articles) == 0 || len(articles) < limit {
+		return nil
+	}
+	last := articles[len(articles)-1]
+	c := port.EncodeCursor(last.PublishedAt, last.ID.String())
+	return &c
+}
+
+// parseLimit 收敛 limit（E-01-03：非数字 / 超上限不报 5xx）。
+func (s *server) parseLimit(raw string) int {
+	if raw == "" {
+		return s.deps.Options.DefaultLimit
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n <= 0 {
+		return s.deps.Options.DefaultLimit
+	}
+	if n > s.deps.Options.MaxLimit {
+		return s.deps.Options.MaxLimit
+	}
+	return n
+}
+
+// ---- GET /api/v1/feed（T-3.1 / F-01）----
+
+func (s *server) handleFeed(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	fq := port.FeedQuery{
+		Cursor: q.Get("cursor"),
+		Tag:    strings.TrimSpace(q.Get("tag")),
+		Limit:  s.parseLimit(q.Get("limit")),
+	}
+	articles, err := s.deps.Feed.List(r.Context(), fq)
+	if err != nil {
+		s.queryFailed(w, r, "E-01-07", err)
+		return
+	}
+	names, err := s.deps.Directory.NamesOf(r.Context(), blogIDs(articles))
+	if err != nil {
+		s.queryFailed(w, r, "E-01-07", err)
+		return
+	}
+	cards := s.cards(articles, names)
+
+	// day_groups：本页覆盖的日期（倒序去重；F-01 §6 冻结形状）。
+	days := make([]string, 0, len(cards))
+	seen := make(map[string]bool, len(cards))
+	for _, c := range cards {
+		if !seen[c.DayGroup] {
+			seen[c.DayGroup] = true
+			days = append(days, c.DayGroup)
+		}
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"items":       cards,
+		"next_cursor": nextCursor(articles, fq.Limit),
+		"day_groups":  days,
+	})
+}
+
+// ---- GET /api/v1/search（T-3.3 / F-02）----
+
+func (s *server) handleSearch(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	kw := strings.TrimSpace(q.Get("q"))
+	if rl := len([]rune(kw)); rl > 0 && rl < s.deps.Options.MinQueryLen {
+		// X-01 §3：空 q 视为未指定；短于最短长度拒绝（E-02-02）。
+		writeError(w, r, http.StatusBadRequest, "E-02-02",
+			"关键词太短，请至少输入 2 个字符", nil)
+		return
+	} else if rl > s.deps.Options.MaxQueryLen {
+		kw = string([]rune(kw)[:s.deps.Options.MaxQueryLen]) // 超长截断（E-02-02）
+	}
+	sq := port.SearchQuery{
+		Q:      kw,
+		Tag:    strings.TrimSpace(q.Get("tag")),
+		Cursor: q.Get("cursor"),
+		Limit:  s.parseLimit(q.Get("limit")),
+	}
+	res, err := s.deps.Search.Search(r.Context(), sq)
+	if err != nil {
+		s.queryFailed(w, r, "E-02-07", err)
+		return
+	}
+	names, err := s.deps.Directory.NamesOf(r.Context(), blogIDs(res.Articles))
+	if err != nil {
+		s.queryFailed(w, r, "E-02-07", err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"items":        s.cards(res.Articles, names),
+		"next_cursor":  nextCursor(res.Articles, sq.Limit),
+		"total_capped": res.Capped,
+	})
+}
+
+// ---- GET /api/v1/blogs（T-3.4 / F-03）----
+
+type blogJSON struct {
+	ID            string   `json:"id"`
+	Name          string   `json:"name"`
+	SiteURL       string   `json:"site_url"`
+	Status        string   `json:"status"`
+	LastSuccessAt *string  `json:"last_success_at"`
+	Description   *string  `json:"description"`
+	Claimed       bool     `json:"claimed"`
+	Tags          []string `json:"tags"`
+}
+
+func blogToJSON(c *directory.BlogCard) blogJSON {
+	b := blogJSON{
+		ID:      c.Blog.ID.String(),
+		Name:    c.Blog.Name,
+		SiteURL: c.Blog.SiteURL,
+		Status:  string(c.Blog.Status),
+		Claimed: c.Claimed,
+		Tags:    tagsJSON(c.Tags),
+	}
+	if c.Blog.LastSuccessAt != 0 {
+		t := time.Unix(c.Blog.LastSuccessAt, 0).In(cst).Format(time.RFC3339)
+		b.LastSuccessAt = &t
+	}
+	if c.Blog.Description != "" {
+		b.Description = &c.Blog.Description
+	}
+	return b
+}
+
+func (s *server) handleBlogs(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	lq := directory.ListQuery{
+		Cursor: q.Get("cursor"),
+		Limit:  s.parseLimit(q.Get("limit")),
+		Tag:    strings.TrimSpace(q.Get("tag")),
+	}
+	cards, err := s.deps.Directory.List(r.Context(), lq)
+	if err != nil {
+		s.queryFailed(w, r, "E-90-02", err)
+		return
+	}
+	items := make([]blogJSON, 0, len(cards))
+	for _, c := range cards {
+		items = append(items, blogToJSON(c))
+	}
+	var next *string
+	if len(cards) >= lq.Limit && len(cards) > 0 {
+		last := cards[len(cards)-1]
+		c := port.EncodeCursor(last.Blog.LastSuccessAt, last.Blog.ID.String())
+		next = &c
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"items":       items,
+		"next_cursor": next,
+	})
+}
+
+// ---- GET /api/v1/blogs/{id}（T-3.4 / F-03）----
+
+func (s *server) handleBlogDetail(w http.ResponseWriter, r *http.Request) {
+	id := model.BlogID(chi.URLParam(r, "id"))
+	card, err := s.deps.Directory.Get(r.Context(), id)
+	if errors.Is(err, directory.ErrNotFound) {
+		writeError(w, r, http.StatusNotFound, "E-03-01", "博客不存在", nil)
+		return
+	}
+	if err != nil {
+		s.queryFailed(w, r, "E-90-02", err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"blog":    blogToJSON(card),
+		"claimed": card.Claimed,
+		"tags":    tagsJSON(card.Tags),
+	})
+}
+
+// ---- GET /api/v1/blogs/{id}/articles（T-3.4 / F-03，卡片投影复用 F-01）----
+
+func (s *server) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
+	id := model.BlogID(chi.URLParam(r, "id"))
+	// 先确认博客存在（E-03-01 → 404）；offline 博客文章列表为空（E-03-02）。
+	if _, err := s.deps.Directory.Get(r.Context(), id); err != nil {
+		if errors.Is(err, directory.ErrNotFound) {
+			writeError(w, r, http.StatusNotFound, "E-03-01", "博客不存在", nil)
+			return
+		}
+		s.queryFailed(w, r, "E-90-02", err)
+		return
+	}
+	q := r.URL.Query()
+	lq := directory.ListQuery{
+		Cursor: q.Get("cursor"),
+		Limit:  s.parseLimit(q.Get("limit")),
+	}
+	articles, err := s.deps.Directory.Articles(r.Context(), id, lq)
+	if err != nil {
+		s.queryFailed(w, r, "E-90-02", err)
+		return
+	}
+	names := map[model.BlogID]string{id: ""}
+	if name, err := s.deps.Directory.NamesOf(r.Context(), []model.BlogID{id}); err == nil {
+		names = name
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"items":       s.cards(articles, names),
+		"next_cursor": nextCursor(articles, lq.Limit),
+	})
+}
+
+// queryFailed 统一记录并返回 5xx（X-03 §1：服务端或依赖失败）。
+func (s *server) queryFailed(w http.ResponseWriter, r *http.Request, code string, err error) {
+	logger().Error("http_query_failed",
+		"request_id", requestIDOf(r),
+		"method", r.Method,
+		"path", r.URL.Path,
+		"error_code", code,
+		"error", err.Error(),
+	)
+	writeError(w, r, http.StatusInternalServerError, code, "服务内部错误，请稍后重试", nil)
+}
