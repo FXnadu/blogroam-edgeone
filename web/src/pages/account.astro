@@ -1,0 +1,93 @@
+---
+import Layout from '../layouts/Layout.astro';
+import AccountBindIsland from '../components/AccountBindIsland.astro';
+---
+
+<Layout title="账号设置 | 博客漫游">
+  <header class="hero hero--compact">
+    <h1>账号，<em>你说了算</em>。</h1>
+    <p class="hero-lede">
+      本站没有注册，首次登录即自动建好账号。这里可以把 GitHub 和邮箱<strong>绑定到同一个账号</strong>，之后用任一种方式登录都进同一个账号。
+    </p>
+  </header>
+
+  <div style="max-width: 620px;">
+    <!-- 静态说明：不依赖 JS，禁用脚本时也能看懂绑定规则与安全前提。 -->
+    <section class="signin-note" aria-labelledby="account-note-title">
+      <p class="signin-note-kicker">关于登录方式</p>
+      <h2 id="account-note-title" class="signin-note-title">绑定后，两种方式进同一个账号</h2>
+      <ul class="signin-note-list">
+        <li>
+          <strong>绑定由你主动完成。</strong>需要先登录，再验证第二种方式；本站不会根据邮箱悄悄把两个账号合并。
+        </li>
+        <li>
+          <strong>邮箱链接要在当前浏览器点开。</strong>绑定会核对「发起绑定的会话」和「点链接的会话」是不是同一个，换浏览器或退出登录后点开会被拒绝。
+        </li>
+        <li>
+          <strong>一个登录方式只能属于一个账号。</strong>如果它已经绑在别的账号上，这里会明确提示，不会覆盖或抢走那个账号。
+        </li>
+      </ul>
+      <p class="signin-note-foot">
+        已经用两种方式分别建过账号？目前<strong>暂不自动合并历史账号</strong>，避免认领记录、入驻申请等数据被误并；如需处理请联系站点管理员。
+      </p>
+    </section>
+
+    <AccountBindIsland />
+  </div>
+
+  <noscript>
+    <div class="state state--error" style="margin-top: 24px;">
+      <span class="state-icon">!</span>
+      <p>查看账号状态与发起绑定需要启用 JavaScript；上面的规则说明不受影响。</p>
+    </div>
+  </noscript>
+</Layout>
+
+<style>
+  /* 页面专属版式（对齐 about.astro 约定：新页面样式不进 global.css）。
+     signin-note 原定义随 global.css v2 配色重写移除（login.astro 已不再使用），
+     本页仍需要，故在 scoped style 内用现行令牌重建。 */
+  .signin-note {
+    margin-top: 28px;
+    padding: 22px 24px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow-sm);
+  }
+  .signin-note-kicker {
+    margin: 0 0 6px;
+    font-size: 12px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--ink-mute);
+  }
+  .signin-note-title {
+    margin: 0 0 14px;
+    font-size: 17px;
+    color: var(--ink);
+  }
+  .signin-note-list {
+    margin: 0;
+    padding-left: 1.2em;
+    display: grid;
+    gap: 10px;
+    font-size: 14px;
+    line-height: 1.75;
+    color: var(--ink-soft);
+  }
+  .signin-note-list strong {
+    color: var(--ink);
+  }
+  .signin-note-foot {
+    margin: 16px 0 0;
+    padding-top: 14px;
+    border-top: 1px dashed var(--line-strong);
+    font-size: 13px;
+    line-height: 1.7;
+    color: var(--ink-mute);
+  }
+  .signin-note-foot strong {
+    color: var(--ink-soft);
+  }
+</style>

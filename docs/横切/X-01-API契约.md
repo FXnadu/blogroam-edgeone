@@ -1,9 +1,9 @@
-# X-01 API 契约 v1.0
+# X-01 API 契约 v1.1
 
 > **定位**：所有 `/api/v1/*` 端点的**唯一总表**与通用约定。各 F-xx 只描述自己端点的业务语义，字段命名、分页、错误体、限流一律以本文为准。
 > **上游依据**：《需求文档 v0.2》F-1–F-8、4.2；《技术选型 v0.2》2.1 / 2.6；《项目结构设计 v0.2》4（`adapter/inbound/http`）
 > **变更影响**：全部 F-xx、X-03、X-04、验收清单
-> **状态**：**已冻结（T-0.2，2026-11-13）**。前后端并行开发以本版为准；共享样例数据见 `testdata/api/v1/`（后端接口测试与前端 mock 同源，字段不一致两边都算缺陷）。
+> **状态**：**v1.0 已冻结（T-0.2，2026-11-13）**；**v1.1（2026-11-14）** 按用户裁决增补 F-04 v0.2「登录态手动绑定」的两个入口与 `/auth/me` 身份标记，其余契约不变。前后端并行开发以本版为准；共享样例数据见 `testdata/api/v1/`（后端接口测试与前端 mock 同源，字段不一致两边都算缺陷）。
 
 ---
 
@@ -32,7 +32,7 @@
 ```
 
 - `next_cursor` 为 `string | null`：`null` 表示没有下一页；非空时原样回传到下一次请求的 `cursor` 参数。cursor **不透明**，客户端不解析、不拼接。
-- 各端点在包络之上附加的自有字段（如 `/search` 的 `total_capped`、`/feed` 的 `day_groups`）在对应 F-xx 定义，本文不重复。
+- 各端点在包络之上附加的自有字段（如 `/search` 的 `total_capped`、`/feed` 的 `day_groups`、`/blogs` 的 `total`）在对应 F-xx 定义，本文不重复。
 - 单对象端点（如 `/blogs/{id}`）直接返回对象，不套 `items`。
 - 空列表返回 `{"items": [], "next_cursor": null}`，**不返回 404**。
 
@@ -61,9 +61,12 @@
 | `/api/v1/auth/magic-link` | POST | F-04 | 申请魔法链接 |
 | `/api/v1/auth/magic-link/verify` | GET | F-04 | 302 + `Set-Cookie` |
 | `/api/v1/auth/logout` | POST | F-04 | 注销当前会话 |
-| `/api/v1/auth/me` | GET | F-04 | 当前身份 |
+| `/api/v1/auth/me` | GET | F-04 | 当前身份；v1.1 追加 `email` / `has_github` / `has_email` |
+| `/api/v1/auth/github/bind/start` | GET | F-04 v0.2 | 需登录；302 → GitHub（绑定意图） |
+| `/api/v1/auth/email/bind` | POST | F-04 v0.2 | 需登录；发带绑定意图的一次性链接 |
 
-- `/auth/me`、`/auth/logout` 需登录；未登录返回 401（F-04 E-04-10）。
+- `/auth/me`、`/auth/logout`、`/auth/github/bind/start`、`/auth/email/bind` 需登录；未登录返回 401（F-04 E-04-10）。
+- **绑定意图复用两个既有回调**（`/auth/github/callback`、`/auth/magic-link/verify`）：凭证由服务端在已认证会话下签发，回调时核对当前会话的 `user_id` 与凭证目标一致，不一致 401；命中绑定意图时**不建会话、不下发 `Set-Cookie`**，只重定向 `/account?bind=<kind>&ok=1`。字段与异常语义见 F-04 §6 / §8（E-04-16 / E-04-17）。
 
 ### 博主功能
 
@@ -110,7 +113,7 @@ F-09 抓取调度、F-10 解析入库、F-12 缓存：只有子命令 / 内部�
 
 | 档位 | 适用 | 约束（按 IP + 端点，窗口 1 分钟） |
 | --- | --- | --- |
-| 严格 | `/auth/magic-link`、`/auth/*/verify`、`/submissions`、`/search` | 10 次/分 |
+| 严格 | `/auth/magic-link`、`/auth/email/bind`、`/auth/*/verify`、`/submissions`、`/search` | 10 次/分 |
 | 中等 | 其余写端点、管理端 | 60 次/分 |
 | 宽松 | 公开读 | 300 次/分 |
 
@@ -154,4 +157,4 @@ F-09 抓取调度、F-10 解析入库、F-12 缓存：只有子命令 / 内部�
 
 无。Q-08 已于 2026-11-13 定案（统一升 v0.2）。详见 `docs/README.md` 第 7 节。
 
-**变更记录**：v0.1 初稿 · 2026-11-13 · 依据四份 v0.2 定稿总纲。｜ v1.0 冻结 · 2026-11-13 · T-0.2：新增 §1.1 通用响应包络；修正第 2 节博主功能表方法列重复；登记共享 fixtures 位置 `testdata/api/v1/`。此后契约变更先改本文再改实现。
+**变更记录**：v0.1 初稿 · 2026-11-13 · 依据四份 v0.2 定稿总纲。｜ v1.0 冻结 · 2026-11-13 · T-0.2：新增 §1.1 通用响应包络；修正第 2 节博主功能表方法列重复；登记共享 fixtures 位置 `testdata/api/v1/`。此后契约变更先改本文再改实现。｜ **v1.1 · 2026-11-14 · F-04 v0.2 登录态绑定**：§2 认证表新增 `/auth/github/bind/start` 与 `/auth/email/bind`、`/auth/me` 追加三个身份标记字段；§3 严格档纳入 `/auth/email/bind`；明确两个既有回调在绑定意图下不签发会话。不新增编号、不改既有端点语义。

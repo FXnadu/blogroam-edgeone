@@ -85,8 +85,15 @@ func authError(err error) (status int, code, message string) {
 		return http.StatusBadRequest, "E-04-08", "该链接已被使用，请重新申请"
 	case errors.Is(err, account.ErrMagicTokenExpired):
 		return http.StatusBadRequest, "E-04-09", "链接已过期，请重新申请"
-	case errors.Is(err, account.ErrUnauthenticated):
+	case errors.Is(err, account.ErrUnauthenticated), errors.Is(err, account.ErrBindForbidden):
 		return http.StatusUnauthorized, "E-04-10", "请先登录"
+	// F-04 v0.2 登录态绑定 / P0 身份冲突（409，X-03 §1 状态映射）。
+	case errors.Is(err, account.ErrIdentityConflict):
+		return http.StatusConflict, "E-04-16", "该邮箱已注册为另一个账号，请先用邮箱登录，再到账号页绑定 GitHub"
+	case errors.Is(err, account.ErrBindConflict):
+		return http.StatusConflict, "E-04-16", "该登录方式已属于另一个账号，无法绑定"
+	case errors.Is(err, account.ErrBindAlready):
+		return http.StatusConflict, "E-04-17", "当前账号已绑定该登录方式，无需重复绑定"
 	default:
 		return http.StatusInternalServerError, "E-90-02", "服务内部错误，请稍后重试"
 	}
@@ -142,6 +149,17 @@ func (s *server) currentPrincipal(r *http.Request, uc *account.UseCase) (*model.
 	return uc.Me(r.Context(), c.Value)
 }
 
+// bindActorID 取当前有效会话的 user_id 传给用例层的 *For 方法；未登录返回空串。
+// 顶层导航（OAuth 回调 / 点邮件链接）下 SameSite=Lax cookie 会带上；中间件
+// 已注入 Principal 时直接复用，避免重复查库。绑定凭证的目标账号比对在用例层。
+func (s *server) bindActorID(r *http.Request, uc *account.UseCase) string {
+	p, err := s.currentPrincipal(r, uc)
+	if err != nil {
+		return ""
+	}
+	return p.ID.String()
+}
+
 // ---- GET /api/v1/auth/github/start ----
 
 func (s *server) handleGitHubStart(w http.ResponseWriter, r *http.Request) {
@@ -170,9 +188,14 @@ func (s *server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 		s.writeAuthError(w, r, account.ErrOAuthRejected)
 		return
 	}
-	res, err := uc.GitHubCallback(r.Context(), q.Get("code"), q.Get("state"))
+	res, err := uc.GitHubCallbackFor(r.Context(), q.Get("code"), q.Get("state"), s.bindActorID(r, uc))
 	if err != nil {
 		s.writeAuthError(w, r, err)
+		return
+	}
+	// 绑定意图：不建会话、不下发 cookie、不覆盖当前登录态。
+	if res.BindOnly {
+		http.Redirect(w, r, res.RedirectTo, http.StatusFound)
 		return
 	}
 	s.setSessionCookie(w, uc, res)
@@ -208,9 +231,14 @@ func (s *server) handleMagicLinkVerify(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	res, err := uc.VerifyMagicLink(r.Context(), r.URL.Query().Get("token"))
+	res, err := uc.VerifyMagicLinkFor(r.Context(), r.URL.Query().Get("token"), s.bindActorID(r, uc))
 	if err != nil {
 		s.writeAuthError(w, r, err)
+		return
+	}
+	// 绑定意图：不建会话、不下发 cookie、不覆盖当前登录态。
+	if res.BindOnly {
+		http.Redirect(w, r, res.RedirectTo, http.StatusFound)
 		return
 	}
 	s.setSessionCookie(w, uc, res)
@@ -235,6 +263,10 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 		"id":           p.ID.String(),
 		"display_name": p.DisplayName,
 		"role":         string(p.Role),
+		// F-04 v0.2：账号页据此决定展示哪种绑定入口；仅返回本人信息。
+		"email":      p.Email,
+		"has_github": p.HasGitHub,
+		"has_email":  p.HasEmail,
 	})
 }
 

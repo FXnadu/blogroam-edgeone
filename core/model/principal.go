@@ -26,4 +26,10 @@ type Principal struct {
 	Email       string // 小写归一；可空（纯 GitHub 账号）
 	Role        Role
 	Status      AccountStatus
+
+	// HasGitHub / HasEmail 标记该账号已绑定的登录方式（F-04 v0.2 登录态绑定）。
+	// 由 IdentityProvider 从 users 行读出；零值 false 表示未绑定，供账号页
+	// 决定是否展示「绑定 GitHub / 绑定邮箱」入口。新增字段不参与鉴权判定。
+	HasGitHub bool
+	HasEmail  bool
 }

@@ -151,6 +151,16 @@ func (f *authFakeStore) RevokeSession(_ context.Context, hash string, _ int64) (
 	return true, nil
 }
 
+// 绑定端点在 auth_test.go 的既有用例里不触发；F-04 v0.2 的绑定测试
+// 另见 bind_test.go（独立的内存 fake，覆盖完整三态）。
+func (f *authFakeStore) BindGitHub(context.Context, model.UserID, string, int64) (*account.User, error) {
+	return nil, account.ErrBindForbidden
+}
+
+func (f *authFakeStore) BindEmail(context.Context, model.UserID, string, int64) (*account.User, error) {
+	return nil, account.ErrBindForbidden
+}
+
 var _ account.Store = (*authFakeStore)(nil)
 
 type authFakeOutbox struct{ msgs []*model.OutboxMessage }

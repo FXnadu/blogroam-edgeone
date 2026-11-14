@@ -17,11 +17,15 @@ const BASE = '/api/v1/auth';
 
 /* ------------------------------- 响应类型 -------------------------------- */
 
-/** GET /api/v1/auth/me → { id, display_name, role }（F-04 §6）。 */
+/** GET /api/v1/auth/me → { id, display_name, role, ... }（F-04 §6 / v0.2）。 */
 export interface Me {
   id: string;
   display_name: string;
   role: string;
+  /** F-04 v0.2：身份标记与本人邮箱。旧后端可能不返回，故可选。 */
+  email?: string;
+  has_github?: boolean;
+  has_email?: boolean;
 }
 
 export interface MagicLinkResult {
@@ -46,8 +50,10 @@ export class AuthError extends Error {
 /**
  * F-04 §6 / E-04-12：只允许站内相对路径白名单
  *   / 、/blogs（含子路径，对应博客详情页）、/dashboard（含 /dashboard/*）、
- *   /admin（含子路径）。
+ *   /admin（含子路径）、/submit（入驻提交页，F-06 未登录回流落点）、
+ *   /account（F-04 v0.2 账号页，精确路径）。
  * 绝对 URL、// 协议相对地址、反斜杠、控制字符一律回落到 /，不报错。
+ * 注意：/account/bind/* 是后端内部绑定凭证前缀，不属于公开白名单。
  */
 export function normalizeRedirectTo(value: string | null | undefined): string {
   const raw = (value ?? '').trim();
@@ -62,7 +68,9 @@ export function normalizeRedirectTo(value: string | null | undefined): string {
     pathname === '/' ||
     pathname === '/blogs' || pathname.startsWith('/blogs/') ||
     pathname === '/dashboard' || pathname.startsWith('/dashboard/') ||
-    pathname === '/admin' || pathname.startsWith('/admin/');
+    pathname === '/admin' || pathname.startsWith('/admin/') ||
+    pathname === '/submit' || pathname.startsWith('/submit/') ||
+    pathname === '/account'; // 精确路径；/account/bind/* 是后端内部凭证，拒绝
   return allowed ? raw : '/';
 }
 
@@ -133,6 +141,19 @@ export async function requestMagicLink(email: string, redirectTo: string): Promi
   });
 }
 
+/**
+ * POST /auth/email/bind —— F-04 v0.2 登录态绑定：为**当前已登录账号**申请
+ * 一封带绑定意图的一次性链接。与公开登录申请不同，这里需要有效会话；
+ * 邮箱被其它账号占用等冲突会在点链接时以 409 E-04-16 呈现。
+ */
+export async function requestEmailBind(email: string): Promise<void> {
+  if (USE_MOCK) return;
+  await authFetch<MagicLinkResult>(`${BASE}/email/bind`, {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
+}
+
 /** POST /auth/logout → 清 cookie（F-04 §6 / B-04-07）。 */
 export async function logout(): Promise<void> {
   if (USE_MOCK) return;
@@ -164,11 +185,27 @@ export type GithubProbe =
  * 导航重新发起该 URL 真正落地。
  */
 export async function probeGithubLogin(redirectTo: string): Promise<GithubProbe> {
-  const url = githubStartUrl(redirectTo);
   if (USE_MOCK) {
     return { kind: 'unavailable', message: '当前为离线 mock 模式，GitHub 登录需连接后端。' };
   }
+  return probeGithubUrl(githubStartUrl(redirectTo));
+}
 
+/** GET /api/v1/auth/github/bind/start —— 为当前会话绑定 GitHub（F-04 v0.2）。 */
+export function githubBindStartUrl(): string {
+  return `${BASE}/github/bind/start`;
+}
+
+/** 探测「绑定 GitHub」是否可用；与登录探测共用同一套判定。 */
+export async function probeGithubBind(): Promise<GithubProbe> {
+  if (USE_MOCK) {
+    return { kind: 'unavailable', message: '当前为离线 mock 模式，绑定 GitHub 需连接后端。' };
+  }
+  return probeGithubUrl(githubBindStartUrl());
+}
+
+/** 探测逻辑的公共实现，url 必须来自上面的站内构造函数（不接受外部输入）。 */
+async function probeGithubUrl(url: string): Promise<GithubProbe> {
   let res: Response;
   try {
     res = await fetch(url, { credentials: 'same-origin', redirect: 'manual' });

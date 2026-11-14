@@ -1,0 +1,279 @@
+---
+// 账号页岛屿（F-04 v0.2 登录态绑定）：CSR 调 /auth/me 读身份标记，
+// 按绑定状态渲染「绑定邮箱 / 绑定 GitHub」入口。
+// 静态外壳默认显示「正在确认登录状态… + 去登录」——禁用 JS 时不报错、
+// 不留空白占位。样式用 ab- 前缀的 is:global 规则，避免改动被并行会话
+// 占用的 global.css；节点切换全用 hidden 属性，不做 innerHTML 注入。
+---
+
+<div id="ab-root" class="ab-root">
+  <div id="ab-loading" class="ab-state">
+    <p>正在确认登录状态…</p>
+    <p class="ab-muted">长时间没反应？可以 <a href="/login?redirect_to=/account">直接去登录</a>。</p>
+  </div>
+
+  <div id="ab-anon" class="ab-state" hidden>
+    <p><strong>请先登录</strong>，才能查看和绑定这个账号的登录方式。</p>
+    <a class="btn btn--primary" href="/login?redirect_to=/account">去登录</a>
+    <p class="ab-muted">首次登录会自动建好账号，不需要注册。</p>
+  </div>
+
+  <div id="ab-signed" hidden>
+    <div id="ab-notice" class="ab-notice" role="status" aria-live="polite" hidden></div>
+
+    <h2 class="section-title">当前账号</h2>
+    <dl class="ab-meta">
+      <div><dt>昵称</dt><dd id="ab-name">—</dd></div>
+      <div><dt>身份</dt><dd id="ab-role">—</dd></div>
+    </dl>
+
+    <h2 class="section-title">登录方式</h2>
+    <ul class="ab-methods">
+      <li>
+        <span class="ab-method-name">GitHub</span>
+        <span id="ab-github-state" class="ab-badge">查询中…</span>
+      </li>
+      <li>
+        <span class="ab-method-name">邮箱</span>
+        <span id="ab-email-state" class="ab-badge">查询中…</span>
+        <span id="ab-email-value" class="ab-method-value"></span>
+      </li>
+    </ul>
+
+    <section id="ab-bind-email" class="ab-panel" hidden>
+      <h3 class="ab-panel-title">绑定邮箱</h3>
+      <p class="ab-panel-lede">
+        我们会往这个邮箱发一次性的验证链接。<strong>请在当前这个已登录的浏览器里点开</strong>，换浏览器或先退出登录会被拒绝。
+      </p>
+      <form id="ab-email-form">
+        <div class="ab-form-row">
+          <input
+            class="search-input"
+            id="ab-email-input"
+            type="email"
+            inputmode="email"
+            autocomplete="email"
+            placeholder="you@example.com"
+            aria-label="要绑定的邮箱地址"
+            required
+          />
+          <button class="btn btn--primary" type="submit">发送绑定链接</button>
+        </div>
+      </form>
+      <div id="ab-email-sent" class="ab-sent" hidden>
+        <p><strong>已发送，请查收邮件</strong></p>
+        <p>点开邮件里的链接就会完成绑定；当前登录状态不会被改变。没收到？<button id="ab-email-resend" class="btn-link" type="button">重新填写</button>。</p>
+      </div>
+    </section>
+
+    <section id="ab-bind-github" class="ab-panel" hidden>
+      <h3 class="ab-panel-title">绑定 GitHub</h3>
+      <p class="ab-panel-lede">跳转到 GitHub 授权，确认后即绑定到当前账号；不会新建账号，也不会改变当前登录状态。</p>
+      <button id="ab-github-btn" class="btn" type="button">绑定 GitHub</button>
+      <p id="ab-github-note" class="ab-muted" role="status" aria-live="polite"></p>
+    </section>
+
+    <p id="ab-all-bound" class="ab-done" hidden>
+      两种登录方式都已绑定到这个账号，之后用任一种登录都会进同一个账号。
+    </p>
+    <p id="ab-error" class="ab-error" role="alert" hidden></p>
+    <p class="ab-footnote">v1.1 暂不提供解绑，也不自动合并历史上分别建过的两个账号。</p>
+  </div>
+</div>
+
+<style is:global>
+  /* ab- 前缀：组件自带样式，不改 global.css，深浅色 / 护眼模式沿用 CSS 变量。 */
+  .ab-root [hidden] { display: none !important; }
+  .ab-root {
+    margin-top: 28px;
+    padding: 26px 24px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow-sm);
+  }
+  .ab-state { padding: 18px 0; }
+  .ab-state p { margin: 6px 0; color: var(--ink-soft); }
+  .ab-state .btn { margin-top: 10px; }
+  .ab-muted { font-size: 13px; color: var(--ink-mute); }
+  .ab-notice {
+    padding: 12px 14px;
+    margin-bottom: 18px;
+    border-radius: var(--radius-sm);
+    font-size: 14px;
+    background: var(--ok-bg);
+    color: var(--ok-fg);
+  }
+  .ab-notice[data-kind='error'] { background: var(--bad-bg); color: var(--bad-fg); }
+  .ab-meta { margin: 14px 0 26px; display: grid; gap: 10px; }
+  .ab-meta > div { display: flex; gap: 14px; align-items: baseline; }
+  .ab-meta dt { min-width: 4em; font-size: 13px; color: var(--ink-mute); }
+  .ab-meta dd { margin: 0; font-weight: 600; color: var(--ink); }
+  .ab-methods { list-style: none; padding: 0; margin: 14px 0 24px; display: grid; gap: 10px; }
+  .ab-methods li {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius-sm);
+  }
+  .ab-method-name { font-weight: 600; min-width: 6em; }
+  .ab-method-value { font-size: 13px; color: var(--ink-mute); overflow-wrap: anywhere; }
+  .ab-badge {
+    font-size: 12px; padding: 3px 10px; border-radius: var(--radius-pill);
+    background: var(--accent-wash); color: var(--accent-text);
+  }
+  .ab-badge[data-state='bound'] { background: var(--ok-bg); color: var(--ok-fg); }
+  .ab-panel {
+    padding: 18px; margin-top: 16px;
+    border: 1px solid var(--line); border-radius: var(--radius-sm);
+    background: var(--surface-2);
+  }
+  .ab-panel-title { margin: 0 0 8px; font-size: 16px; }
+  .ab-panel-lede { margin: 0 0 14px; font-size: 13.5px; line-height: 1.7; color: var(--ink-soft); }
+  .ab-form-row { display: flex; gap: 10px; flex-wrap: wrap; }
+  .ab-form-row .search-input { flex: 1 1 220px; }
+  .ab-sent { font-size: 14px; line-height: 1.7; color: var(--ink-soft); }
+  .ab-sent p { margin: 6px 0; }
+  .ab-done { padding: 12px 14px; background: var(--ok-bg); color: var(--ok-fg); border-radius: var(--radius-sm); font-size: 14px; }
+  .ab-error { margin-top: 14px; padding: 12px 14px; background: var(--bad-bg); color: var(--bad-fg); border-radius: var(--radius-sm); font-size: 14px; }
+  .ab-footnote { margin-top: 22px; font-size: 12.5px; color: var(--ink-mute); }
+</style>
+
+<script>
+  import { me, requestEmailBind, probeGithubBind, AuthError } from '../lib/auth.ts';
+  import type { Me } from '../lib/auth.ts';
+
+  const byId = (id: string) => document.getElementById(id) as HTMLElement | null;
+  const show = (id: string, on: boolean) => {
+    const el = byId(id);
+    if (el) el.hidden = !on;
+  };
+  const text = (id: string, value: string) => {
+    const el = byId(id);
+    if (el) el.textContent = value;
+  };
+
+  function notice(message: string, kind: 'ok' | 'error' = 'ok') {
+    const el = byId('ab-notice');
+    if (!el) return;
+    el.textContent = message;
+    el.setAttribute('data-kind', kind);
+    show('ab-notice', Boolean(message));
+    show('ab-error', false);
+  }
+
+  function fail(err: unknown) {
+    let message = '操作未完成，请稍后重试。';
+    if (err instanceof AuthError) {
+      if (err.code === 'E-04-10') message = '登录状态已失效，请重新登录后再试。';
+      else if (err.code === 'E-04-05') message = '请输入有效的邮箱地址。';
+      else if (err.code === 'E-04-16') message = err.message || '该登录方式已属于另一个账号，无法绑定。';
+      else if (err.code === 'E-04-17') message = err.message || '当前账号已绑定该登录方式，无需重复绑定。';
+      else message = err.message || message;
+    }
+    const el = byId('ab-error');
+    if (el) el.textContent = message;
+    show('ab-error', true);
+  }
+
+  function badge(id: string, bound: boolean | undefined) {
+    const el = byId(id);
+    if (!el) return;
+    el.textContent = bound === undefined ? '状态未知' : bound ? '已绑定' : '未绑定';
+    el.setAttribute('data-state', bound ? 'bound' : 'free');
+  }
+
+  function render(user: Me) {
+    text('ab-name', user.display_name || '—');
+    text('ab-role', user.role === 'admin' ? '管理员' : '博主');
+    badge('ab-github-state', user.has_github);
+    badge('ab-email-state', user.has_email);
+    text('ab-email-value', user.email ? `（${user.email}）` : '');
+
+    const needEmail = user.has_email !== true;
+    const needGitHub = user.has_github !== true;
+    show('ab-bind-email', needEmail);
+    show('ab-bind-github', needGitHub);
+    show('ab-all-bound', !needEmail && !needGitHub);
+  }
+
+  // 绑定成功后的落点带 ?bind=<kind>&ok=1；提示一次后清掉 query，避免刷新重复显示。
+  const params = new URLSearchParams(window.location.search);
+  const boundKind = params.get('bind');
+  if (params.get('ok') === '1' && (boundKind === 'github' || boundKind === 'email')) {
+    notice(
+      boundKind === 'github'
+        ? 'GitHub 已绑定到当前账号，之后可以用 GitHub 或邮箱登录同一个账号。'
+        : '邮箱已绑定到当前账号，之后可以用邮箱或 GitHub 登录同一个账号。',
+    );
+    window.history.replaceState(null, '', '/account');
+  }
+
+  const emailForm = byId('ab-email-form') as HTMLFormElement | null;
+  const emailInput = byId('ab-email-input') as HTMLInputElement | null;
+  const resendBtn = byId('ab-email-resend') as HTMLButtonElement | null;
+
+  emailForm?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const email = String(emailInput?.value ?? '').trim();
+    if (!email) {
+      emailInput?.focus();
+      return;
+    }
+    show('ab-error', false);
+    void requestEmailBind(email)
+      .then(() => {
+        if (emailForm) emailForm.hidden = true;
+        show('ab-email-sent', true);
+        notice('');
+      })
+      .catch((err: unknown) => fail(err));
+  });
+
+  resendBtn?.addEventListener('click', () => {
+    show('ab-email-sent', false);
+    if (emailForm) emailForm.hidden = false;
+    emailInput?.focus();
+  });
+
+  const githubBtn = byId('ab-github-btn') as HTMLButtonElement | null;
+  githubBtn?.addEventListener('click', async () => {
+    if (githubBtn) githubBtn.disabled = true;
+    text('ab-github-note', '正在检查 GitHub 登录是否可用…');
+    show('ab-error', false);
+    try {
+      const result = await probeGithubBind();
+      if (result.kind === 'redirect') {
+        // 浏览器导航真正发起 302；探测阶段无法读取 Location，故重新请求该 URL。
+        window.location.assign(result.url);
+        return;
+      }
+      text(
+        'ab-github-note',
+        result.kind === 'unconfigured'
+          ? 'GitHub 登录暂未配置，暂时无法绑定；可先绑定邮箱。'
+          : result.message,
+      );
+    } catch (err) {
+      console.error('[account] github bind probe failed', err);
+      text('ab-github-note', 'GitHub 暂时不可用，请稍后再试。');
+    } finally {
+      if (githubBtn) githubBtn.disabled = false;
+    }
+  });
+
+  void (async () => {
+    try {
+      const user = await me();
+      show('ab-loading', false);
+      if (!user) {
+        show('ab-anon', true);
+        return;
+      }
+      show('ab-signed', true);
+      render(user);
+    } catch (err) {
+      console.error('[account] me failed', err);
+      show('ab-loading', false);
+      show('ab-anon', true);
+    }
+  })();
+</script>

@@ -11,6 +11,7 @@
 
 <script>
   import { me, logout } from '../lib/auth.ts';
+import { monogramOf } from '../lib/site.ts';
 
   const slot = document.getElementById('account-slot') as HTMLElement | null;
 
@@ -24,12 +25,14 @@
       .replace(/'/g, '&#39;');
   }
 
-  /** 已登录态：display_name + （role=admin 时）后台入口 + 退出按钮。 */
+  /** 已登录态：首字头像（= 账号页入口）+（role=admin 时）后台入口 + 退出按钮。 */
   function renderSignedIn(name: string, role: string) {
     if (!slot) return;
     const adminLink = role === 'admin' ? `<a href="/admin" class="nav-link">后台</a>` : '';
+    // F-04 v0.2：头像即 /account 入口，不额外占头部宽度；title / aria-label
+    // 说明可点击。内联补 pointer 与无下划线，避免改动 global.css 的头像样式。
     slot.innerHTML = `
-      <span class="account-name" title="${escapeHtml(name)}" style="font-size: 13px; color: var(--ink-soft); max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${escapeHtml(name)}</span>
+      <a href="/account" class="account-avatar" title="账号设置：${escapeHtml(name)}，查看与绑定登录方式" aria-label="账号设置：查看与绑定登录方式" style="cursor: pointer; text-decoration: none;">${escapeHtml(monogramOf(name))}</a>
       ${adminLink}
       <button id="account-logout" type="button" class="btn" style="height: 30px; padding: 0 12px; font-size: 12.5px;">退出</button>
     `;

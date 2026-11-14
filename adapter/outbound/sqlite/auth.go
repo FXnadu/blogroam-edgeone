@@ -11,6 +11,16 @@ import (
 	"blogroam/platform/idgen"
 )
 
+// users 视图统一列（含 F-04 v0.2 的两种身份标记）。
+const userColumns = `id, display_name, COALESCE(email, ''), role, status,
+       github_id IS NOT NULL, email IS NOT NULL`
+
+const (
+	userByIDQuery     = `SELECT ` + userColumns + ` FROM users WHERE id = ?`
+	userByGitHubQuery = `SELECT ` + userColumns + ` FROM users WHERE github_id = ?`
+	userByEmailQuery  = `SELECT ` + userColumns + ` FROM users WHERE email = ?`
+)
+
 // AccountStore 落 users / sessions / magic_links / oauth_states 四张表
 // （migrations/0001_init.up.sql；F-04 / T-2.1~T-2.3）。
 //
@@ -143,17 +153,73 @@ FROM magic_links WHERE token_hash = ?`, tokenHash).Scan(
 // EnsureUserByGitHub 首次登录隐式建号（role=blogger / status=active），
 // 之后只更新 last_login_at；并发首次登录靠 github_id 唯一约束 + ON CONFLICT
 // 收敛到同一账号（E-04-14）。
+//
+// P0 修复（F-04 v0.2）：原实现只写 `ON CONFLICT (github_id)`，捕不到
+// `users.email` 的唯一约束——GitHub 主邮箱若已属于一个邮箱账号，登录会
+// 直接 500（`UNIQUE constraint failed: users.email`）。现在按方案 A 明确
+// 返回 account.ErrIdentityConflict（409 E-04-16），提示先邮箱登录再到
+// 账号页绑定；**不自动关联 / 不静默合并**，避免账号接管。
 func (s *AccountStore) EnsureUserByGitHub(ctx context.Context, githubID, displayName, email string, now int64) (*account.User, error) {
-	_, err := s.db.Write().ExecContext(ctx, `
+	tx, err := s.db.Write().BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("ensure github user: begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// 1) 已绑定该 github_id：只更新 last_login_at（原行为不变）。
+	var existingID string
+	err = tx.QueryRowContext(ctx, `SELECT id FROM users WHERE github_id = ?`, githubID).Scan(&existingID)
+	if err == nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE users SET last_login_at = ? WHERE id = ?`, now, existingID); err != nil {
+			return nil, fmt.Errorf("ensure github user: touch: %w", err)
+		}
+		if err := tx.Commit(); err != nil {
+			return nil, fmt.Errorf("ensure github user: commit: %w", err)
+		}
+		return s.scanUser(ctx, userByIDQuery, existingID)
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("ensure github user: lookup github: %w", err)
+	}
+
+	// 2) 邮箱已被另一账号占用 → 明确冲突，不建第二个账号、不自动合并。
+	if email != "" {
+		var ownerID string
+		err := tx.QueryRowContext(ctx, `SELECT id FROM users WHERE email = ?`, email).Scan(&ownerID)
+		if err == nil {
+			return nil, account.ErrIdentityConflict
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("ensure github user: lookup email: %w", err)
+		}
+	}
+
+	// 3) 首次登录建号。
+	_, err = tx.ExecContext(ctx, `
 INSERT INTO users (id, github_id, email, display_name, role, status, created_at, last_login_at)
 VALUES (?, ?, ?, ?, 'blogger', 'active', ?, ?)
 ON CONFLICT (github_id) DO UPDATE SET last_login_at = excluded.last_login_at`,
 		idgen.New(), githubID, nullIfEmpty(email), displayName, now, now)
 	if err != nil {
-		return nil, fmt.Errorf("ensure github user: %w", err)
+		// 并发窗口：另一个邮箱登录刚占用该 email。回查确认后给出同一明确冲突，
+		// 不依赖具体驱动的错误文本（modernc sqlite / cgo 都可）。
+		if email != "" && s.emailTakenElsewhere(ctx, email, githubID) {
+			return nil, account.ErrIdentityConflict
+		}
+		return nil, fmt.Errorf("ensure github user: insert: %w", err)
 	}
-	return s.scanUser(ctx,
-		`SELECT id, display_name, COALESCE(email, ''), role, status FROM users WHERE github_id = ?`, githubID)
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("ensure github user: commit: %w", err)
+	}
+	return s.scanUser(ctx, userByGitHubQuery, githubID)
+}
+
+// emailTakenElsewhere 判断 email 是否被「非本 github_id」的账号占用（并发兜底）。
+func (s *AccountStore) emailTakenElsewhere(ctx context.Context, email, githubID string) bool {
+	var owner string
+	err := s.db.Read().QueryRowContext(ctx,
+		`SELECT COALESCE(github_id, '') FROM users WHERE email = ?`, email).Scan(&owner)
+	return err == nil && owner != githubID
 }
 
 // EnsureUserByEmail 同上，按 email 唯一约束收敛；display_name 取自邮箱本地部分。
@@ -166,21 +232,129 @@ ON CONFLICT (email) DO UPDATE SET last_login_at = excluded.last_login_at`,
 	if err != nil {
 		return nil, fmt.Errorf("ensure email user: %w", err)
 	}
-	return s.scanUser(ctx,
-		`SELECT id, display_name, COALESCE(email, ''), role, status FROM users WHERE email = ?`, email)
+	return s.scanUser(ctx, userByEmailQuery, email)
 }
 
 func (s *AccountStore) scanUser(ctx context.Context, query, arg string) (*account.User, error) {
 	var u account.User
 	var id, role, status string
 	if err := s.db.Read().QueryRowContext(ctx, query, arg).
-		Scan(&id, &u.DisplayName, &u.Email, &role, &status); err != nil {
+		Scan(&id, &u.DisplayName, &u.Email, &role, &status, &u.HasGitHub, &u.HasEmail); err != nil {
 		return nil, fmt.Errorf("scan user: %w", err)
 	}
 	u.ID = model.UserID(id)
 	u.Role = model.Role(role)
 	u.Status = model.AccountStatus(status)
 	return &u, nil
+}
+
+// ---- 登录态绑定（F-04 v0.2；零迁移，只 UPDATE users 行）------------------
+
+// BindGitHub 把 githubID 补到当前账号。目标身份被占用 / 当前账号已绑定 /
+// 账号不存在分别返回 ErrBindConflict / ErrBindAlready / ErrBindForbidden。
+func (s *AccountStore) BindGitHub(ctx context.Context, userID model.UserID, githubID string, now int64) (*account.User, error) {
+	tx, err := s.db.Write().BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("bind github: begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	exists, already, taken, err := s.bindPrecheck(ctx, tx, userID,
+		`SELECT github_id FROM users WHERE id = ?`,
+		`SELECT id FROM users WHERE github_id = ?`,
+		githubID)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case !exists:
+		return nil, account.ErrBindForbidden
+	case already:
+		return nil, account.ErrBindAlready
+	case taken:
+		return nil, account.ErrBindConflict
+	}
+
+	res, err := tx.ExecContext(ctx,
+		`UPDATE users SET github_id = ?, last_login_at = ? WHERE id = ? AND github_id IS NULL`,
+		githubID, now, userID.String())
+	if err != nil {
+		return nil, fmt.Errorf("bind github: update: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return nil, account.ErrBindConflict
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("bind github: commit: %w", err)
+	}
+	return s.scanUser(ctx, userByIDQuery, userID.String())
+}
+
+// BindEmail 把 email 补到当前账号（与 BindGitHub 对称）。
+func (s *AccountStore) BindEmail(ctx context.Context, userID model.UserID, email string, now int64) (*account.User, error) {
+	tx, err := s.db.Write().BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("bind email: begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	exists, already, taken, err := s.bindPrecheck(ctx, tx, userID,
+		`SELECT email FROM users WHERE id = ?`,
+		`SELECT id FROM users WHERE email = ?`,
+		email)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case !exists:
+		return nil, account.ErrBindForbidden
+	case already:
+		return nil, account.ErrBindAlready
+	case taken:
+		return nil, account.ErrBindConflict
+	}
+
+	res, err := tx.ExecContext(ctx,
+		`UPDATE users SET email = ?, last_login_at = ? WHERE id = ? AND email IS NULL`,
+		email, now, userID.String())
+	if err != nil {
+		return nil, fmt.Errorf("bind email: update: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return nil, account.ErrBindConflict
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("bind email: commit: %w", err)
+	}
+	return s.scanUser(ctx, userByIDQuery, userID.String())
+}
+
+// bindPrecheck 返回（账号是否存在, 当前账号是否已绑定该方式, 目标身份是否已被占用, 错误）。
+// 显式三态，避免用 sql.NullString 的 Valid 混淆「账号不存在」与「存在但未绑定」。
+func (s *AccountStore) bindPrecheck(
+	ctx context.Context, tx *sql.Tx, userID model.UserID,
+	currentSQL, takenSQL, target string,
+) (exists, already, taken bool, err error) {
+	var cur sql.NullString
+	err = tx.QueryRowContext(ctx, currentSQL, userID.String()).Scan(&cur)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, false, false, nil
+	}
+	if err != nil {
+		return false, false, false, fmt.Errorf("bind precheck: lookup current: %w", err)
+	}
+	if cur.Valid {
+		return true, true, false, nil
+	}
+	var owner string
+	err = tx.QueryRowContext(ctx, takenSQL, target).Scan(&owner)
+	if err == nil {
+		return true, false, true, nil
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return true, false, false, fmt.Errorf("bind precheck: lookup target: %w", err)
+	}
+	return true, false, false, nil
 }
 
 // ---- sessions ----
@@ -208,10 +382,11 @@ func (s *AccountStore) PrincipalByToken(ctx context.Context, tokenHash string, n
 	var id, role, status string
 	var email sql.NullString
 	err := s.db.Read().QueryRowContext(ctx, `
-SELECT u.id, u.display_name, u.email, u.role, u.status
+SELECT u.id, u.display_name, u.email, u.role, u.status,
+       u.github_id IS NOT NULL, u.email IS NOT NULL
 FROM sessions s JOIN users u ON u.id = s.user_id
 WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ?`,
-		tokenHash, now).Scan(&id, &p.DisplayName, &email, &role, &status)
+		tokenHash, now).Scan(&id, &p.DisplayName, &email, &role, &status, &p.HasGitHub, &p.HasEmail)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -237,4 +412,26 @@ UPDATE sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL`,
 		return false, err
 	}
 	return n == 1, nil
+}
+
+// ---- 邮件通道收件人解析（F-11 / Q-09）----
+
+// EmailOf 按 user id 返回绑定邮箱；用户不存在或未绑定邮箱（纯 GitHub
+// 账号，users.CHECK 只要求两种身份至少其一）时 found=false，由邮件通道
+// 决定降级（站内提示仍可见，F-11 E-11-01）。结构性满足
+// mail.EmailResolver，供 serve 组合根注入 SmtpNotifier。
+func (s *AccountStore) EmailOf(ctx context.Context, userID string) (string, bool, error) {
+	var email sql.NullString
+	err := s.db.Read().QueryRowContext(ctx,
+		`SELECT email FROM users WHERE id = ?`, userID).Scan(&email)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("email of user: %w", err)
+	}
+	if !email.Valid || email.String == "" {
+		return "", false, nil
+	}
+	return email.String, true, nil
 }

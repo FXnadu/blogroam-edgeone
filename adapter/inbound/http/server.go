@@ -75,6 +75,9 @@ func New(deps Deps) http.Handler {
 	r.Get("/api/v1/auth/magic-link/verify", s.handleMagicLinkVerify)
 	r.Post("/api/v1/auth/logout", s.handleLogout)
 	r.Get("/api/v1/auth/me", s.handleMe)
+	// F-04 v0.2 登录态绑定：两个入口需登录；回调复用上方 callback / verify。
+	r.Get("/api/v1/auth/github/bind/start", s.handleGitHubBindStart)
+	r.Post("/api/v1/auth/email/bind", s.handleEmailBind)
 
 	// ---- T-4.x / T-5.1：认领 / 入驻 / 通知 / 改资料 / 管理端 ----
 	// 关键：新端点只在对应用例注入时注册。骨架 New(Deps{})（server_test.go /

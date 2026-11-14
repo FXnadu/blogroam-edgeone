@@ -123,6 +123,7 @@ func (f *fakeStore) EnsureUserByGitHub(_ context.Context, githubID, displayName,
 	u := &User{
 		ID: model.UserID(f.nextID()), DisplayName: displayName, Email: email,
 		Role: model.RoleBlogger, Status: model.AccountActive,
+		HasGitHub: true, HasEmail: email != "",
 	}
 	f.users = append(f.users, u)
 	f.byGH[githubID] = u
@@ -142,12 +143,57 @@ func (f *fakeStore) EnsureUserByEmail(_ context.Context, email, displayName stri
 	}
 	u := &User{
 		ID: model.UserID(f.nextID()), DisplayName: displayName, Email: email,
-		Role: model.RoleBlogger, Status: model.AccountActive,
+		Role: model.RoleBlogger, Status: model.AccountActive, HasEmail: true,
 	}
 	f.users = append(f.users, u)
 	f.byEmail[email] = u
 	cp := *u
 	return &cp, nil
+}
+
+// BindGitHub / BindEmail 是 F-04 v0.2 登录态绑定的内存实现，语义与
+// adapter/outbound/sqlite 保持一致（占用 / 已绑定 / 账号不存在三态）。
+func (f *fakeStore) BindGitHub(_ context.Context, userID model.UserID, githubID string, _ int64) (*User, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, u := range f.users {
+		if u.ID != userID {
+			continue
+		}
+		if u.HasGitHub {
+			return nil, ErrBindAlready
+		}
+		if _, ok := f.byGH[githubID]; ok {
+			return nil, ErrBindConflict
+		}
+		u.HasGitHub = true
+		f.byGH[githubID] = u
+		cp := *u
+		return &cp, nil
+	}
+	return nil, ErrBindForbidden
+}
+
+func (f *fakeStore) BindEmail(_ context.Context, userID model.UserID, email string, _ int64) (*User, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, u := range f.users {
+		if u.ID != userID {
+			continue
+		}
+		if u.HasEmail {
+			return nil, ErrBindAlready
+		}
+		if _, ok := f.byEmail[email]; ok {
+			return nil, ErrBindConflict
+		}
+		u.Email = email
+		u.HasEmail = true
+		f.byEmail[email] = u
+		cp := *u
+		return &cp, nil
+	}
+	return nil, ErrBindForbidden
 }
 
 func (f *fakeStore) CreateSession(_ context.Context, s *Session) error {
@@ -173,6 +219,7 @@ func (f *fakeStore) PrincipalByToken(_ context.Context, hash string, now int64) 
 			return &Principal{
 				ID: u.ID, DisplayName: u.DisplayName, Email: u.Email,
 				Role: u.Role, Status: u.Status,
+				HasGitHub: u.HasGitHub, HasEmail: u.HasEmail,
 			}, nil
 		}
 	}
@@ -397,6 +444,9 @@ func TestSanitizeRedirectWhitelist(t *testing.T) {
 		{"/dashboard/feed", "/dashboard/feed", false},
 		{"/admin", "/admin", false},
 		{"/admin/queues", "/admin/queues", false},
+		{"/submit", "/submit", false},
+		{"/submit?next=1", "/submit", false},
+		{"/submitfoo", "/", true},
 		{"https://evil.example", "/", true},
 		{"http://evil.example/x", "/", true},
 		{"//evil.example/x", "/", true},

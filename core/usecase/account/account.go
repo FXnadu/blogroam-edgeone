@@ -33,6 +33,8 @@ type User struct {
 	Email       string
 	Role        model.Role
 	Status      model.AccountStatus
+	HasGitHub   bool // 已绑定 GitHub（F-04 v0.2）
+	HasEmail    bool // 已绑定邮箱（F-04 v0.2）
 }
 
 // Session 是一条待写入的会话记录；ID 由 Store 生成（用例不依赖 idgen）。
@@ -93,6 +95,12 @@ var (
 	ErrMagicTokenExpired  = errors.New("account: magic token expired")  // E-04-09
 	ErrMagicTokenInvalid  = errors.New("account: magic token invalid")  // E-04-08（伪造 / 不存在）
 	ErrUnauthenticated    = errors.New("account: unauthenticated")      // E-04-10
+
+	// F-04 v0.2 登录态绑定 / P0 身份冲突修复。
+	ErrIdentityConflict = errors.New("account: identity conflict") // E-04-16：GitHub 主邮箱已属于另一账号
+	ErrBindConflict     = errors.New("account: bind conflict")     // E-04-16：目标身份已被另一账号占用
+	ErrBindAlready      = errors.New("account: already bound")     // E-04-17：当前账号已绑定该方式
+	ErrBindForbidden    = errors.New("account: bind forbidden")    // E-04-10：未登录 / 会话与凭证不匹配
 )
 
 // ---- 端口 ----
@@ -106,6 +114,10 @@ type Store interface {
 	ConsumeMagicLink(ctx context.Context, tokenHash string, now int64) (*MagicLink, ConsumeResult, error)
 	EnsureUserByGitHub(ctx context.Context, githubID, displayName, email string, now int64) (*User, error)
 	EnsureUserByEmail(ctx context.Context, email, displayName string, now int64) (*User, error)
+	// BindGitHub / BindEmail 在登录态把第二种身份补到**当前** users 行（F-04 v0.2）。
+	// 目标身份被占用返回 ErrBindConflict；当前账号已有该身份返回 ErrBindAlready。
+	BindGitHub(ctx context.Context, userID model.UserID, githubID string, now int64) (*User, error)
+	BindEmail(ctx context.Context, userID model.UserID, email string, now int64) (*User, error)
 	CreateSession(ctx context.Context, s *Session) error
 	PrincipalByToken(ctx context.Context, tokenHash string, now int64) (*Principal, error)
 	RevokeSession(ctx context.Context, tokenHash string, now int64) (bool, error)
@@ -137,7 +149,71 @@ const (
 	DefaultSessionTTLDays = 30
 	verifyPath            = "/api/v1/auth/magic-link/verify"
 	maxDisplayNameRunes   = 40 // X-01 §3 display_name ≤ 40
+
+	// bindRedirectPrefix 是**服务端内部**绑定意图的编码前缀，写进
+	// oauth_states.redirect_to / magic_links.redirect_to（零迁移，见 F-04 §6）。
+	// 公开登录入口的 sanitizeRedirect 白名单不含 /account/bind/*，因此外部
+	// 无法通过 POST /auth/magic-link 或 GET /auth/github/start 伪造绑定凭证；
+	// 只有本包在已认证会话下发起的 Start/Request 才会写入该前缀。
+	bindRedirectPrefix = "/account/bind/"
+	accountPath        = "/account"
 )
+
+// bindRedirect 生成只能由服务端写入的绑定凭证落点。
+func bindRedirect(kind, userID string) string {
+	return bindRedirectPrefix + kind + "/" + userID
+}
+
+// parseBindRedirect 解析服务端生成的绑定凭证；格式不符一律视为普通登录凭证。
+func parseBindRedirect(raw string) (kind, userID string, ok bool) {
+	if !strings.HasPrefix(raw, bindRedirectPrefix) {
+		return "", "", false
+	}
+	rest := strings.TrimPrefix(raw, bindRedirectPrefix)
+	i := strings.IndexByte(rest, '/')
+	if i <= 0 {
+		return "", "", false
+	}
+	kind, userID = rest[:i], rest[i+1:]
+	if (kind != "github" && kind != "email") || !validUserID(userID) {
+		return "", "", false
+	}
+	return kind, userID, true
+}
+
+// validUserID 约束服务端写入的 user_id 片段：只允许字母数字与 - / _。
+// 生产 ID 是 ULID，但运维导入或未来换 ID 方案也可能带连字符；这里不硬编码
+// ULID 字符集，只排除路径分隔符、控制字符与超长串（user_id 仅用于与当前
+// 会话 ID 做字符串比较，不拼进 SQL）。
+func validUserID(s string) bool {
+	if len(s) == 0 || len(s) > 128 {
+		return false
+	}
+	for _, r := range s {
+		if (r >= '0' && r <= '9') || (r >= 'A' && r <= 'Z') ||
+			(r >= 'a' && r <= 'z') || r == '-' || r == '_' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// bindIntent 区分「普通凭证 / 合法绑定凭证 / 畸形绑定凭证」三态。
+// 畸形凭证必须**明确拒绝**，绝不能静默降级为普通登录——否则会意外给
+// 当前访问者签发一个会话（安全边界失效）。
+func bindIntent(raw string) (kind, userID string, isBind, valid bool) {
+	if !strings.HasPrefix(raw, bindRedirectPrefix) {
+		return "", "", false, true
+	}
+	kind, userID, ok := parseBindRedirect(raw)
+	return kind, userID, true, ok
+}
+
+// bindSuccessPath 是绑定成功后的站内落点（服务端常量拼接，不经公开白名单）。
+func bindSuccessPath(kind string) string {
+	return accountPath + "?bind=" + kind + "&ok=1"
+}
 
 // ---- 用例 ----
 
@@ -179,6 +255,11 @@ type LoginResult struct {
 	ExpiresAt  int64
 	RedirectTo string
 	Principal  *Principal
+
+	// BindOnly=true 表示这次是一次**绑定**而非登录：不建会话、不下发 cookie，
+	// 入口层只需按 RedirectTo 重定向（F-04 v0.2）。BoundKind 为 github / email。
+	BindOnly  bool
+	BoundKind string
 }
 
 // ---- GitHub OAuth ----
@@ -186,12 +267,19 @@ type LoginResult struct {
 // GitHubStart 生成 state + PKCE verifier，持久化 state（只存哈希）并返回授权页地址。
 // 凭据缺失时返回 ErrOAuthNotConfigured（明确错误，不 panic）。
 func (uc *UseCase) GitHubStart(ctx context.Context, redirectTo string) (string, error) {
-	if uc.github == nil || !uc.github.Configured() {
-		return "", ErrOAuthNotConfigured
-	}
 	clean, rejected := sanitizeRedirect(redirectTo)
 	if rejected {
 		warn(ctx, "auth_redirect_rejected", "redirect_rejected")
+	}
+	return uc.startOAuth(ctx, clean)
+}
+
+// startOAuth 是 GitHub 授权起点的公共尾部：生成 state + PKCE verifier →
+// 持久化 state（只存哈希）→ 返回授权页地址。redirectTo 必须已由调用方
+// 净化（公开入口）或由服务端构造（绑定入口），本函数不再做白名单判定。
+func (uc *UseCase) startOAuth(ctx context.Context, redirectTo string) (string, error) {
+	if uc.github == nil || !uc.github.Configured() {
+		return "", ErrOAuthNotConfigured
 	}
 	state, stateHash, err := newSecret()
 	if err != nil {
@@ -205,7 +293,7 @@ func (uc *UseCase) GitHubStart(ctx context.Context, redirectTo string) (string, 
 	if err := uc.store.CreateOAuthState(ctx, &OAuthState{
 		StateHash:  stateHash,
 		Verifier:   verifier,
-		RedirectTo: clean,
+		RedirectTo: redirectTo,
 		CreatedAt:  now,
 		ExpiresAt:  now + int64(uc.cfg.OAuthStateTTL.Seconds()),
 	}); err != nil {
@@ -215,9 +303,17 @@ func (uc *UseCase) GitHubStart(ctx context.Context, redirectTo string) (string, 
 	return uc.github.AuthURL(state, pkceChallenge(verifier)), nil
 }
 
-// GitHubCallback 校验 state（一次性）→ 换 token → 取身份 → 建/取账号 → 建会话。
-// state 校验通过后才向 GitHub 发起 token 交换（UC-04-05）。
+// GitHubCallback 是普通登录入口（无登录态上下文）；保留原签名供既有调用方与
+// 单测使用。带绑定意图的 state 在无 actor 时一律被拒绝，见 GitHubCallbackFor。
 func (uc *UseCase) GitHubCallback(ctx context.Context, code, state string) (*LoginResult, error) {
+	return uc.GitHubCallbackFor(ctx, code, state, "")
+}
+
+// GitHubCallbackFor 校验 state（一次性）→ 换 token → 取身份 → 建/取账号 → 建会话。
+// state 校验通过后才向 GitHub 发起 token 交换（UC-04-05）。
+// actorID 是当前会话的 user_id（空 = 未登录）：仅当 state 带服务端绑定意图时
+// 用于比对，普通登录流程不受影响（F-04 v0.2）。
+func (uc *UseCase) GitHubCallbackFor(ctx context.Context, code, state, actorID string) (*LoginResult, error) {
 	if code == "" || state == "" {
 		warn(ctx, "auth_oauth_state_mismatch", "oauth_state_mismatch")
 		return nil, ErrOAuthStateInvalid
@@ -240,6 +336,15 @@ func (uc *UseCase) GitHubCallback(ctx context.Context, code, state string) (*Log
 	}
 	if st == nil {
 		return nil, ErrOAuthStateInvalid
+	}
+	// 服务端生成的绑定意图：走绑定分支，不建会话、不下发 cookie。
+	// 带前缀但格式不合法 → 明确拒绝，绝不降级成普通登录。
+	if kind, targetUser, isBind, valid := bindIntent(st.RedirectTo); isBind {
+		if !valid {
+			warn(ctx, "auth_bind_credential_invalid", "bind_credential_invalid")
+			return nil, ErrBindForbidden
+		}
+		return uc.completeGitHubBind(ctx, code, st, actorID, kind, targetUser)
 	}
 	if uc.github == nil || !uc.github.Configured() {
 		return nil, ErrOAuthNotConfigured
@@ -278,6 +383,26 @@ func (uc *UseCase) RequestMagicLink(ctx context.Context, rawEmail, redirectTo st
 	if rejected {
 		warn(ctx, "auth_redirect_rejected", "redirect_rejected")
 	}
+	return uc.issueMagicLink(ctx, email, clean)
+}
+
+// RequestEmailBind 在**已登录**会话下申请把邮箱绑定为第二种登录方式。
+// redirect_to 由服务端写入绑定意图前缀，不经公开白名单（F-04 v0.2）；
+// 验证链接时 VerifyMagicLinkFor 会要求同一个会话在场，防止账号接管。
+func (uc *UseCase) RequestEmailBind(ctx context.Context, actorID, rawEmail string) error {
+	if actorID == "" {
+		return ErrBindForbidden
+	}
+	email := normalizeEmail(rawEmail)
+	if !validEmail(email) {
+		return ErrInvalidEmail
+	}
+	return uc.issueMagicLink(ctx, email, bindRedirect("email", actorID))
+}
+
+// issueMagicLink 是申请魔法链接的公共尾部：写 magic_links（只存哈希）→ 入 outbox。
+// redirectTo 必须已由调用方净化或由服务端构造，本函数不再做白名单判定。
+func (uc *UseCase) issueMagicLink(ctx context.Context, email, redirectTo string) error {
 	token, tokenHash, err := newSecret()
 	if err != nil {
 		return err
@@ -287,13 +412,13 @@ func (uc *UseCase) RequestMagicLink(ctx context.Context, rawEmail, redirectTo st
 	if err := uc.store.CreateMagicLink(ctx, &MagicLink{
 		TokenHash:  tokenHash,
 		Email:      email,
-		RedirectTo: clean,
+		RedirectTo: redirectTo,
 		CreatedAt:  now,
 		ExpiresAt:  expires,
 	}); err != nil {
 		return fmt.Errorf("account: persist magic link: %w", err)
 	}
-	uc.enqueueMagicLink(ctx, tokenHash, token, email, clean)
+	uc.enqueueMagicLink(ctx, tokenHash, token, email, redirectTo)
 	return nil
 }
 
@@ -329,8 +454,14 @@ func (uc *UseCase) enqueueMagicLink(ctx context.Context, tokenHash, token, email
 	}
 }
 
-// VerifyMagicLink 条件消费 token（用后即焚）→ 建/取账号 → 建会话。
+// VerifyMagicLink 是普通登录入口；保留原签名供既有调用方与单测使用。
 func (uc *UseCase) VerifyMagicLink(ctx context.Context, token string) (*LoginResult, error) {
+	return uc.VerifyMagicLinkFor(ctx, token, "")
+}
+
+// VerifyMagicLinkFor 条件消费 token（用后即焚）→ 建/取账号 → 建会话。
+// actorID 是当前会话的 user_id（空 = 未登录），仅绑定意图凭证需要比对。
+func (uc *UseCase) VerifyMagicLinkFor(ctx context.Context, token, actorID string) (*LoginResult, error) {
 	if token == "" {
 		return nil, ErrMagicTokenInvalid
 	}
@@ -352,6 +483,15 @@ func (uc *UseCase) VerifyMagicLink(ctx context.Context, token string) (*LoginRes
 	}
 	if ml == nil {
 		return nil, ErrMagicTokenInvalid
+	}
+	// 服务端生成的绑定意图：走绑定分支，不建会话、不下发 cookie。
+	// 带前缀但格式不合法 → 明确拒绝，绝不降级成普通登录。
+	if kind, targetUser, isBind, valid := bindIntent(ml.RedirectTo); isBind {
+		if !valid {
+			warn(ctx, "auth_bind_credential_invalid", "bind_credential_invalid")
+			return nil, ErrBindForbidden
+		}
+		return uc.completeEmailBind(ctx, ml, actorID, kind, targetUser, now)
 	}
 	user, err := uc.store.EnsureUserByEmail(ctx, ml.Email, displayNameFromEmail(ml.Email), now)
 	if err != nil {
@@ -428,6 +568,7 @@ func (uc *UseCase) issueSession(ctx context.Context, user *User, redirectTo stri
 		Principal: &Principal{
 			ID: user.ID, DisplayName: user.DisplayName, Email: user.Email,
 			Role: user.Role, Status: user.Status,
+			HasGitHub: user.HasGitHub, HasEmail: user.HasEmail,
 		},
 	}, nil
 }
@@ -513,10 +654,17 @@ func sanitizeRedirect(raw string) (clean string, rejected bool) {
 	if path == "" {
 		path = "/"
 	}
+	// 绑定意图前缀是服务端内部编码，公开入口（含 %2F 之类编码形态）一律拒绝：
+	// 否则攻击者可伪造「把攻击者邮箱绑定到受害者账号」的一次性凭证（账号接管）。
+	if strings.HasPrefix(path, bindRedirectPrefix) {
+		return fallback, true
+	}
 	allowed := path == "/" ||
+		path == accountPath || // F-04 v0.2 账号页（精确路径；/account/* 不接受）
 		path == "/blogs" || strings.HasPrefix(path, "/blogs/") ||
 		path == "/dashboard" || strings.HasPrefix(path, "/dashboard/") ||
-		path == "/admin" || strings.HasPrefix(path, "/admin/")
+		path == "/admin" || strings.HasPrefix(path, "/admin/") ||
+		path == "/submit" || strings.HasPrefix(path, "/submit/")
 	if !allowed {
 		return fallback, true
 	}
