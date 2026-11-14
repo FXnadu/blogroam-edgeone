@@ -41,15 +41,24 @@ func (f *fakeReader) SearchResultCapped(context.Context, port.SearchQuery) (bool
 
 type fakeDirectory struct {
 	cards     []*directory.BlogCard
+	total     int
 	notFound  map[model.BlogID]bool
 	articles  map[model.BlogID][]*model.Article
 	names     map[model.BlogID]string
+	icons     map[model.BlogID]string
 	lastQuery directory.ListQuery
 }
 
 func (f *fakeDirectory) ListBlogs(_ context.Context, q directory.ListQuery) ([]*directory.BlogCard, error) {
 	f.lastQuery = q
 	return f.cards, nil
+}
+
+func (f *fakeDirectory) CountBlogs(context.Context) (int, error) {
+	if f.total > 0 {
+		return f.total, nil
+	}
+	return len(f.cards), nil
 }
 
 func (f *fakeDirectory) GetBlog(_ context.Context, id model.BlogID) (*directory.BlogCard, error) {
@@ -76,6 +85,10 @@ func (f *fakeDirectory) BlogArticles(_ context.Context, id model.BlogID, q direc
 
 func (f *fakeDirectory) NamesOf(_ context.Context, ids []model.BlogID) (map[model.BlogID]string, error) {
 	return f.names, nil
+}
+
+func (f *fakeDirectory) IconsOf(_ context.Context, ids []model.BlogID) (map[model.BlogID]string, error) {
+	return f.icons, nil
 }
 
 // nowSec 是固定「当前时间」，保证断言稳定。
@@ -272,6 +285,7 @@ func TestHandleBlogsList(t *testing.T) {
 	var body struct {
 		Items []blogJSON `json:"items"`
 		Next  *string    `json:"next_cursor"`
+		Total int        `json:"total"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatal(err)
@@ -299,6 +313,10 @@ func TestHandleBlogsList(t *testing.T) {
 	// 未满页 → next_cursor=null
 	if body.Next != nil {
 		t.Fatal("未满页 next_cursor 应为 null")
+	}
+	// 目录收录总数（F-03「已收录 N 个博客」）
+	if body.Total != 2 {
+		t.Fatalf("total = %d, want 2", body.Total)
 	}
 }
 

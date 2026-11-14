@@ -17,7 +17,8 @@ func TestHTMLToText(t *testing.T) {
 		{"实体解码", "A &amp; B &lt;C&gt; &#39;D&#39;", "A & B <C> 'D'"},
 		{"空白折叠", "第一行\n\t 第二行   第三行", "第一行 第二行 第三行"},
 		{"nbsp折叠", "a\u00a0\u00a0b", "a b"},
-		{"先剥后解码（转义标签保留可见）", "&lt;b&gt;加粗&lt;/b&gt;", "<b>加粗</b>"},
+		{"源方二次转义（CDATA 内 &lt;p&gt;）", "&lt;p&gt;第一段&lt;/p&gt;\n&lt;p&gt;第二段&lt;/p&gt;", "第一段 第二段"},
+		{"非标签尖括号不被误剥", "a &lt; C &gt; b", "a < C > b"},
 	}
 	for _, c := range cases {
 		if got := htmlToText(c.in); got != c.want {

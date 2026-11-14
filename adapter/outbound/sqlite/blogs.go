@@ -26,7 +26,7 @@ import (
 
 var _ directory.Store = (*Repository)(nil)
 
-const blogCols = `b.id, b.name, b.site_url, b.status, b.description, b.last_success_at, b.created_at`
+const blogCols = `b.id, b.name, b.site_url, b.status, b.description, b.icon_url, b.last_success_at, b.created_at`
 
 // ListBlogs 返回目录一页（last_success_at 倒序，无值排最后）。
 func (r *Repository) ListBlogs(ctx context.Context, q directory.ListQuery) ([]*directory.BlogCard, error) {
@@ -79,6 +79,16 @@ FROM blogs b`
 		return nil, err
 	}
 	return r.attachDerivedTags(ctx, out)
+}
+
+// CountBlogs 返回目录收录的博客总数（含 offline 保留记录，与 ListBlogs
+// 的目录口径一致；不受 tag / cursor 影响）。
+func (r *Repository) CountBlogs(ctx context.Context) (int, error) {
+	var n int
+	if err := r.db.Read().QueryRowContext(ctx, `SELECT COUNT(*) FROM blogs`).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count blogs: %w", err)
+	}
+	return n, nil
 }
 
 // GetBlog 返回单个博客详情（不存在 → directory.ErrNotFound，E-03-01）。
@@ -163,19 +173,48 @@ func (r *Repository) NamesOf(ctx context.Context, ids []model.BlogID) (map[model
 	return out, rows.Err()
 }
 
+func (r *Repository) IconsOf(ctx context.Context, ids []model.BlogID) (map[model.BlogID]string, error) {
+	out := make(map[model.BlogID]string, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	placeholders := make([]string, len(ids))
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		placeholders[i] = "?"
+		args[i] = id
+	}
+	rows, err := r.db.Read().QueryContext(ctx,
+		`SELECT id, icon_url FROM blogs WHERE icon_url IS NOT NULL AND id IN (`+strings.Join(placeholders, ",")+`)`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query blog icons: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id, icon string
+		if err := rows.Scan(&id, &icon); err != nil {
+			return nil, fmt.Errorf("scan blog icon: %w", err)
+		}
+		out[model.BlogID(id)] = icon
+	}
+	return out, rows.Err()
+}
+
 // scanBlogCard 扫描一行目录投影（兼容 *sql.Rows 与 *sql.Row）。
 func scanBlogCard(s scanner) (*directory.BlogCard, error) {
 	var (
 		b       model.Blog
 		des     sql.NullString
+		icon    sql.NullString
 		lastOk  sql.NullInt64
 		created sql.NullInt64
 		claimed sql.NullInt64
 	)
-	if err := s.Scan(&b.ID, &b.Name, &b.SiteURL, &b.Status, &des, &lastOk, &created, &claimed); err != nil {
+	if err := s.Scan(&b.ID, &b.Name, &b.SiteURL, &b.Status, &des, &icon, &lastOk, &created, &claimed); err != nil {
 		return nil, err
 	}
 	b.Description = des.String
+	b.IconURL = icon.String
 	b.LastSuccessAt = lastOk.Int64
 	b.CreatedAt = created.Int64
 	return &directory.BlogCard{Blog: b, Claimed: claimed.Int64 != 0}, nil

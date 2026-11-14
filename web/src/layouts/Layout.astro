@@ -19,21 +19,95 @@ const year = new Date().getFullYear();
     <meta name="description" content={description} />
     <meta name="application-name" content="博客漫游" />
     <meta property="og:site_name" content="博客漫游" />
-    <meta name="theme-color" content="#f7f5ef" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#121110" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>{title}</title>
   </head>
-  <body>
+  <body id="top">
+    <div id="to-top-sentinel" class="to-top-sentinel" aria-hidden="true"></div>
     <Nav />
-    <main class="page">
+    <main class="page" tabindex="-1">
       <slot />
     </main>
     <footer class="site-footer">
       <div class="footer-inner">
-        <span class="footer-brand">博客漫游 · 慢慢读，别急着刷</span>
-        <span class="footer-meta">Curated by hand · {year}</span>
+        <div class="footer-about">
+          <a href="/" class="footer-brand">
+            博客漫游 <span>慢慢读，别急着刷</span>
+          </a>
+          <p class="footer-desc">
+            人工挑选值得读的独立博客，只读取公开 RSS 里的标题、摘要和链接，<strong>不抓取正文、不转载全文</strong>。点开卡片就到作者原文，文章版权归原作者所有。
+          </p>
+        </div>
+        <nav class="footer-nav" aria-label="页脚导航">
+          <h2 class="footer-heading">站内导航</h2>
+          <ul class="footer-links">
+            <li><a href="/">文章信息流</a></li>
+            <li><a href="/blogs">博客目录</a></li>
+            <li><a href="/search">搜索文章</a></li>
+            <li><a href="/submit">提交博客 / 入驻</a></li>
+            <li><a href="/login">博主登录 / 认领</a></li>
+            <li><a href="/about">关于我们</a></li>
+            <li><a href="/terms">服务条款</a></li>
+            <li><a href="/privacy">隐私政策</a></li>
+          </ul>
+        </nav>
+      </div>
+      <div class="footer-bottom">
+        <span class="footer-copy">
+          © <span data-year>{year}</span> 博客漫游 · 文章内容版权归原作者
+        </span>
+        <span class="footer-meta">Curated by hand</span>
       </div>
     </footer>
+    <a href="#top" id="to-top" class="to-top" aria-label="回到顶部">
+      <svg
+        viewBox="0 0 24 24"
+        width="16"
+        height="16"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+        focusable="false"><path d="M12 19V5"></path><path d="m5 12 7-7 7 7"></path></svg>
+    </a>
+    <script is:inline>
+      // 静态外壳的构建期年份跨年会过期，客户端校正一次；禁用 JS 时保留构建期年份。
+      (function () {
+        var el = document.querySelector('[data-year]');
+        if (el) el.textContent = String(new Date().getFullYear());
+      })();
+
+      // 页首哨兵覆盖文档首屏；它离开视口即表示滚过一屏，此时才显示悬浮回顶入口。
+      // 短页面滚不到这个位置，无需按路径维护白名单；「加载更多」把页面推长也不影响判断。
+      // 不支持 IntersectionObserver 或禁用 JS 时按钮保持隐藏——本站 CSR 本就依赖 JS（F-01
+      // 已显式接受该代价），不另设无 JS 回顶入口。
+      (function () {
+        var sentinel = document.getElementById('to-top-sentinel');
+        var btn = document.getElementById('to-top');
+        if (!sentinel || !btn || !('IntersectionObserver' in window)) return;
+        var observer = new IntersectionObserver(function (entries) {
+          btn.classList.toggle('is-visible', !entries[0].isIntersecting);
+        });
+        observer.observe(sentinel);
+
+        // 拦截点击：scrollTo 不往 history 写 #top，并把焦点交还主内容区（skip-link 同款
+        // 处理，否则按钮隐藏后键盘焦点会掉回 body）。修饰键 / 非左键点击不拦截，保留链接
+        // 原生行为。
+        btn.addEventListener('click', function (e) {
+          if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+            return;
+          }
+          e.preventDefault();
+          var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+          var main = document.querySelector('main.page');
+          if (main) main.focus({ preventScroll: true });
+        });
+      })();
+    </script>
   </body>
 </html>

@@ -156,9 +156,34 @@ func RunServe() error {
 	})
 
 	// ---- T-2.4：后台发信 worker（只在 serve 注册；crawl 不注入 Notifier）。
-	// 邮件通道待 Q-09 定案，当前 LogNotifier 记日志即视为发送成功；
-	// 换 SMTP 实现只换 mail 包，worker 与端口不动（F-11 §6）。
-	notifier := mail.NewLogNotifier(logger)
+	// Q-09 落地（2026-11-14）：SMTP 凭据齐备（SMTP_HOST/USERNAME/PASSWORD）即走
+	// 真实发信（wneessen/go-mail，选型 2.5；user:<id> 收件人经 accountStore
+	// 解析邮箱，纯 GitHub 账号自动跳过邮件、站内提示照常）；未配置时回落
+	// LogNotifier，本地开发不受影响。worker 与 port.Notifier 端口不动（F-11 §6）。
+	var notifier port.Notifier
+	if cfg.SmtpConfigured() {
+		smtpNotifier, err := mail.NewSmtpNotifier(mail.SmtpOptions{
+			Host: cfg.SmtpHost, Port: cfg.SmtpPort,
+			Username: cfg.SmtpUsername, Password: cfg.SmtpPassword,
+			From: cfg.SmtpFrom, FromName: cfg.SmtpFromName,
+			MagicLinkTTL: cfg.MagicLinkTTL, Resolver: accountStore,
+			Logger: logger,
+		})
+		if err != nil {
+			return fmt.Errorf("new smtp notifier: %w", err)
+		}
+		notifier = smtpNotifier
+		fromAddr := cfg.SmtpFrom
+		if fromAddr == "" {
+			fromAddr = cfg.SmtpUsername // SmtpNotifier 内部同一回落口径
+		}
+		logger.Info("mail_smtp_enabled", "feature", "F-11",
+			"host", cfg.SmtpHost, "port", cfg.SmtpPort, "from", fromAddr)
+	} else {
+		notifier = mail.NewLogNotifier(logger)
+		logger.Warn("mail_smtp_not_configured", "feature", "F-11",
+			"hint", "设置 SMTP_HOST / SMTP_USERNAME / SMTP_PASSWORD 启用真实发信")
+	}
 	go mail.RunWorker(ctx, outbox, notifier, mail.WorkerOptions{
 		ScanInterval: cfg.OutboxScanInterval,
 		RetryMax:     cfg.OutboxRetryMax,

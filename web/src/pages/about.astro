@@ -1,0 +1,266 @@
+---
+import Layout from '../layouts/Layout.astro';
+---
+
+<Layout
+  title="关于我们 | 博客漫游"
+  description="博客漫游是什么、明确不做什么、博客收录标准、内容与版权的边界、账号口径，以及谁在维护这个人工策展的独立博客信息流。"
+>
+  <header class="hero hero--compact">
+    <h1>关于<em>博客漫游</em></h1>
+    <p class="hero-lede">
+      一个人工策展的独立博客文章信息流：人工挑选值得读的博客，按时间把新文章排成一条流，点开卡片就到作者原文。这里没有正文，没有为谁定制的排序，也不需要账号才能读。
+    </p>
+  </header>
+
+  <div class="about">
+    <section aria-labelledby="about-what">
+      <h2 id="about-what" class="section-title">这个站点做什么</h2>
+      <p class="about-body">
+        后台维护一批人工挑选的独立博客及其 RSS 地址，定时抓取文章的<strong>元数据</strong>，首页按天分组、按发布时间倒序展示卡片。所有读者看到的是同一条信息流。
+      </p>
+      <dl class="about-rows">
+        <div class="about-row">
+          <dt>只取元数据</dt>
+          <dd>标题、作者、发布时间、原文链接，以及 feed 自带的摘要（纯文本截断 200 字）和文章自带的 tag。不抓正文、不缓存正文。</dd>
+        </div>
+        <div class="about-row">
+          <dt>默认每小时一轮</dt>
+          <dd>用 ETag / If-Modified-Since 避免重复解析；前台只展示近 30 天的文章，更早的记录保留但不在首页出现。</dd>
+        </div>
+        <div class="about-row">
+          <dt>点击直达原文</dt>
+          <dd>整张卡片在新标签页打开作者原文，不经本站中转页，也不给原文链接追加任何追踪参数。</dd>
+        </div>
+        <div class="about-row">
+          <dt>失效源会下线</dt>
+          <dd>feed 连续 5 次返回错误或解析失败即标记为异常，暂停抓取、其文章从首页移除；恢复后才重新出现。</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section aria-labelledby="about-not">
+      <h2 id="about-not" class="section-title">明确不做什么</h2>
+      <p class="about-body">这些不是「以后再说」，而是这个站点刻意划掉的边界：</p>
+      <dl class="about-rows">
+        <div class="about-row">
+          <dt>不做内容站</dt>
+          <dd>不转载全文、不缓存正文、不建站内文章阅读页。文章版权始终归原作者。</dd>
+        </div>
+        <div class="about-row">
+          <dt>不做阅读器</dt>
+          <dd>不承载全文阅读，也不提供站内 RSS 订阅管理、未读数、OPML 导入导出。</dd>
+        </div>
+        <div class="about-row">
+          <dt>不做社交</dt>
+          <dd>没有评论、点赞、关注、私信，也不做用户之间的互动关系。</dd>
+        </div>
+        <div class="about-row">
+          <dt>不做算法推荐</dt>
+          <dd>首页只按时间聚合，不做个性化排序，也不猜你可能喜欢什么。</dd>
+        </div>
+        <div class="about-row">
+          <dt>不要求读者登录</dt>
+          <dd>匿名就能浏览、搜索、按标签筛选；账号只服务于博主认领、入驻与管理。</dd>
+        </div>
+        <div class="about-row">
+          <dt>不做商业化</dt>
+          <dd>没有付费、会员与广告。</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section aria-labelledby="about-criteria">
+      <h2 id="about-criteria" class="section-title">什么样的博客会被收录</h2>
+      <p class="about-body">
+        提交后系统会先自动检查：站点可访问、feed 可解析、至少能解析出 1 篇文章。通过后再进入<strong>人工审核</strong>，标准如下；被拒绝会给出原因，可以修改后重新提交。审核通过即视为该博客已认领，不需要再走一次认领流程。
+      </p>
+      <ul class="about-bullets">
+        <li>独立博客，内容以原创为主；</li>
+        <li>不是采集站、营销号或纯 SEO 站；</li>
+        <li>公开可访问，阅读无需登录；</li>
+        <li>近期仍在更新（建议近 12 个月内至少更新过一次）；</li>
+        <li>RSS 稳定、持续可用。</li>
+      </ul>
+      <p class="about-body">
+        卡片上的 tag <strong>只来自作者文章本身</strong>：抓取时取 feed 条目自带的 category / tag 原样入库，不自动打标、不做同义归一，也不在后台合并。博客维度显示的 tag 只是它已入库文章的聚合结果。
+      </p>
+    </section>
+
+    <section aria-labelledby="about-rights">
+      <h2 id="about-rights" class="section-title">内容、版权与账号</h2>
+      <dl class="about-rows">
+        <div class="about-row">
+          <dt>版权归原作者</dt>
+          <dd>卡片明确标注来源博客，点开即到原文；本站只展示标题、元数据和源自带摘要，不改写、不转载。</dd>
+        </div>
+        <div class="about-row">
+          <dt>读者无需账号</dt>
+          <dd>浏览、搜索、看博客目录都不需要登录，也不追踪你的阅读行为来排序。</dd>
+        </div>
+        <div class="about-row">
+          <dt>个人信息不公开</dt>
+          <dd>登录用的邮箱等信息只用于登录和必要通知，不对外展示。</dd>
+        </div>
+        <div class="about-row">
+          <dt>认领要验证归属</dt>
+          <dd>已在收录池里的博客，博主可通过发布含验证码的 RSS 文章或添加首页 Meta 标签来证明归属，避免被冒领。</dd>
+        </div>
+      </dl>
+    </section>
+
+    <section aria-labelledby="about-join">
+      <h2 id="about-join" class="section-title">你可以怎么用</h2>
+      <p class="about-body">读者从信息流开始，博主从提交或认领开始：</p>
+      <ul class="about-links">
+        <li><a href="/">文章信息流</a></li>
+        <li><a href="/search">按标签浏览</a></li>
+        <li><a href="/blogs">博客目录</a></li>
+        <li><a href="/submit">提交博客 / 入驻</a></li>
+        <li><a href="/login">博主登录 / 认领</a></li>
+        <li><a href="/account">管理我的博客</a></li>
+      </ul>
+    </section>
+
+    <section aria-labelledby="about-who">
+      <h2 id="about-who" class="section-title">谁在做</h2>
+      <p class="about-body">
+        一个个人项目，也是一件公共小工具：不以盈利为目标，技术投入以「一个人能维护」为上限，但按正式产品的标准开发、验收与运营。收录由人工挑选，取舍标准就写在上面。
+      </p>
+    </section>
+
+    <div class="about-end">
+      <p>想继续读，就回到信息流；想把自己的博客放进来，从提交开始。</p>
+      <div class="about-actions">
+        <a class="btn btn--primary" href="/">回到文章信息流</a>
+        <a class="btn" href="/submit">提交你的博客</a>
+        <a class="btn" href="/blogs">浏览博客目录</a>
+      </div>
+    </div>
+  </div>
+</Layout>
+
+<style>
+  .about {
+    max-width: 780px;
+  }
+
+  .about .section-title {
+    margin-top: 36px;
+  }
+
+  .about > section:first-child .section-title {
+    margin-top: 20px;
+  }
+
+  .about-body {
+    margin: 12px 0 0;
+    color: var(--ink-soft);
+    font-size: 15px;
+    line-height: 1.85;
+    text-wrap: pretty;
+  }
+
+  .about-body strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .about-rows {
+    margin: 18px 0 0;
+    border-top: 1px solid var(--line);
+  }
+
+  /* 与首页时间线一致的窄列 + 正文双栏节奏；窄屏折成单列。 */
+  .about-row {
+    display: grid;
+    grid-template-columns: 168px minmax(0, 1fr);
+    gap: 12px 24px;
+    padding: 14px 0;
+    border-bottom: 1px solid color-mix(in oklab, var(--line) 62%, transparent);
+  }
+
+  .about-row dt {
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.7;
+  }
+
+  .about-row dd {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: 14px;
+    line-height: 1.78;
+    text-wrap: pretty;
+  }
+
+  .about-bullets {
+    margin: 14px 0 0;
+    padding-left: 1.25em;
+    color: var(--ink-soft);
+    font-size: 14.5px;
+    line-height: 1.9;
+  }
+
+  /* 圆点继承列表的 --ink-soft：不额外降对比度，否则 marker 会淡到看不清。 */
+
+  .about-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin: 16px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .about-links a {
+    display: inline-flex;
+    align-items: center;
+    padding: 5px 13px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-pill);
+    color: var(--ink-soft);
+    font-size: 13px;
+    transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+  }
+
+  .about-links a:hover {
+    border-color: transparent;
+    background: var(--accent-wash);
+    color: var(--accent-text);
+  }
+
+  .about-end {
+    margin-top: 40px;
+    padding: 22px 24px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: color-mix(in oklab, var(--paper-2) 65%, transparent);
+  }
+
+  .about-end p {
+    margin: 0 0 14px;
+    color: var(--ink-soft);
+    font-size: 14px;
+    line-height: 1.75;
+  }
+
+  .about-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  @media (max-width: 620px) {
+    .about-row {
+      grid-template-columns: 1fr;
+      gap: 2px;
+      padding: 12px 0;
+    }
+
+    .about-end {
+      padding: 18px;
+    }
+  }
+</style>

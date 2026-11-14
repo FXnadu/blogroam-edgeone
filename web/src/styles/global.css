@@ -1,8 +1,10 @@
 /* ==========================================================================
    博客漫游 · 全局样式
    --------------------------------------------------------------------------
-   设计基调：纸感编辑风（editorial paper）。
-   - 暖纸底色 + 墨色文字 + 陶土色点缀，克制的分隔线，靠字阶与留白建立层级。
+   设计基调：中性阅读（neutral reading）。
+   - 纯白画布 + 中性灰阶文字，靠字阶与留白建立层级；彩色不承担装饰。
+   - 低饱和石板蓝仅用于链接、hover、focus 等交互态；绿 / 琥珀 / 红仅用于
+     源健康与审核状态徽章。
    - 所有卡片类样式必须放在这里（island 用 innerHTML 注入的节点没有 Astro
      scope 标记，写在 <style> 里的规则不会命中）。
    - 支持浅色 / 深色（prefers-color-scheme）与 prefers-reduced-motion。
@@ -13,35 +15,35 @@
 :root {
   color-scheme: light;
 
-  --paper: #f7f5ef;
-  --paper-2: #efece3;
-  --surface: #fffdf8;
-  --surface-2: #faf8f2;
+  --paper: #ffffff;
+  --paper-2: #f4f5f6;
+  --surface: #ffffff;
+  --surface-2: #fafafa;
 
-  --ink: #191713;
-  --ink-soft: #4c4740;
-  --ink-mute: #857e72;
+  --ink: #1a1c1e;
+  --ink-soft: #474b50;
+  --ink-mute: #666b71;
 
-  --line: #e5e0d4;
-  --line-strong: #d2cbbb;
+  --line: #e2e5e8;
+  --line-strong: #c8cdd2;
 
-  --accent: #a94f2c;
-  --accent-strong: #8d3f20;
-  --accent-wash: #f3e5da;
-  --accent-text: #8d3f20;
+  --accent: #3e5a78;
+  --accent-strong: #2e445c;
+  --accent-wash: #f1f4f7;
+  --accent-text: #3e5a78;
 
-  --ok-bg: #e9f3ec;
-  --ok-fg: #2c6349;
-  --warn-bg: #fbf0dc;
-  --warn-fg: #8a5a12;
-  --bad-bg: #f9e6e2;
-  --bad-fg: #9c3524;
+  --ok-bg: #e9f1e9;
+  --ok-fg: #2f6340;
+  --warn-bg: #faf0dc;
+  --warn-fg: #84560f;
+  --bad-bg: #f9e7e3;
+  --bad-fg: #983b29;
 
   --radius: 14px;
   --radius-sm: 9px;
   --radius-pill: 999px;
 
-  --shadow-sm: 0 1px 2px rgba(25, 23, 19, 0.04), 0 10px 22px -18px rgba(25, 23, 19, 0.4);
+  --shadow-sm: 0 1px 2px rgba(26, 28, 30, 0.04), 0 10px 22px -18px rgba(26, 28, 30, 0.4);
 
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
     'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', Roboto, sans-serif;
@@ -58,22 +60,22 @@
   :root {
     color-scheme: dark;
 
-    --paper: #121110;
-    --paper-2: #1b1917;
-    --surface: #1c1a17;
-    --surface-2: #211e1a;
+    --paper: #111214;
+    --paper-2: #1a1d20;
+    --surface: #1b1d20;
+    --surface-2: #22252a;
 
-    --ink: #f4f0e6;
-    --ink-soft: #bdb5a7;
-    --ink-mute: #8a8375;
+    --ink: #eff1f3;
+    --ink-soft: #b9bec4;
+    --ink-mute: #949aa2;
 
-    --line: #2b2823;
-    --line-strong: #3d382f;
+    --line: #2c3034;
+    --line-strong: #3e4349;
 
-    --accent: #e07a4e;
-    --accent-strong: #f09367;
-    --accent-wash: #2c1e15;
-    --accent-text: #f09367;
+    --accent: #8faecb;
+    --accent-strong: #b0c8de;
+    --accent-wash: #1c2731;
+    --accent-text: #9fbbd6;
 
     --ok-bg: #173026;
     --ok-fg: #86ccab;
@@ -228,6 +230,31 @@ svg {
   margin-left: auto;
 }
 
+/* 账户区与导航项间距对齐：外层 gap 20px 减去登录链接自身 13px + 导航 gap 2px 的差，
+   使「登录」与「提交博客」的文字间距和导航项之间一致。 */
+.account-slot {
+  margin-left: -18px;
+}
+
+/* 已登录头像：首字圆标，尺寸贴齐 30px 高的按钮，鼠标悬停可见完整账号名。 */
+.account-avatar {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  /* 头像没有链接的 13px 内边距，补 12px 让圆标与导航项的文字间距保持同一节奏。 */
+  margin-left: 12px;
+  border-radius: 50%;
+  background: var(--accent-wash);
+  color: var(--ink-soft);
+  font-family: var(--font-serif);
+  font-size: 13px;
+  line-height: 1;
+  cursor: default;
+  user-select: none;
+}
+
 .nav-links {
   display: flex;
   align-items: center;
@@ -257,18 +284,6 @@ svg {
   font-weight: 500;
 }
 
-.header-note {
-  margin-left: 6px;
-  padding-left: 16px;
-  border-left: 1px solid var(--line);
-  color: var(--ink-mute);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  white-space: nowrap;
-}
-
 /* 4. 骨架：页面容器与页脚 ------------------------------------------------ */
 
 .page {
@@ -284,23 +299,102 @@ svg {
   background: color-mix(in oklab, var(--paper-2) 45%, transparent);
 }
 
+/* 两列：左侧站点说明，右侧站内导航；窄屏在 §14 折成单列。 */
 .footer-inner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px 24px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 30px clamp(32px, 6vw, 88px);
   max-width: var(--maxw);
   margin: 0 auto;
-  padding: 30px var(--gutter) 44px;
-  color: var(--ink-mute);
-  font-size: 13px;
+  padding: 40px var(--gutter) 30px;
+}
+
+.footer-about,
+.footer-nav {
+  min-width: 0;
 }
 
 .footer-brand {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  color: var(--ink);
   font-family: var(--font-serif);
-  font-size: 15px;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  transition: color 0.15s ease;
+}
+
+.footer-brand span {
+  color: var(--ink-mute);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.footer-brand:hover {
+  color: var(--accent-text);
+}
+
+.footer-desc {
+  max-width: 54ch;
+  margin: 12px 0 0;
   color: var(--ink-soft);
+  font-size: 13.5px;
+  line-height: 1.8;
+  text-wrap: pretty;
+}
+
+.footer-desc strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.footer-heading {
+  margin: 0 0 12px;
+  color: var(--ink-mute);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.footer-links {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.footer-links a {
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  transition: color 0.15s ease;
+}
+
+.footer-links a:hover {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.footer-bottom {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 24px;
+  max-width: var(--maxw);
+  margin: 0 auto;
+  padding: 18px var(--gutter) 28px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-mute);
+  font-size: 12.5px;
 }
 
 .footer-meta {
@@ -308,6 +402,82 @@ svg {
   font-size: 11px;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+
+/* 条件出现的悬浮回顶入口 --------------------------------------------------
+   哨兵脱离文档流、覆盖文档首屏；IntersectionObserver 判断它是否离开视口。
+   短页面滚不过一屏，按钮自然不出现，无需按路径维护页面白名单。 */
+
+.to-top-sentinel {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 100vh;
+  height: 100svh;
+  pointer-events: none;
+}
+
+.to-top {
+  position: fixed;
+  right: clamp(16px, 3vw, 28px);
+  bottom: calc(62px + env(safe-area-inset-bottom, 0px));
+  z-index: 30;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(26, 28, 30, 0.05), 0 8px 20px -12px rgba(26, 28, 30, 0.4);
+  color: var(--ink-mute);
+  line-height: 1;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(8px);
+  transition: opacity 0.18s ease, transform 0.18s ease, color 0.15s ease,
+    border-color 0.15s ease, box-shadow 0.15s ease, visibility 0s linear 0.18s;
+}
+
+.to-top svg {
+  display: block;
+  transition: transform 0.18s ease;
+}
+
+.to-top.is-visible {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition-delay: 0s;
+}
+
+.to-top:hover {
+  border-color: var(--line-strong);
+  box-shadow: 0 1px 2px rgba(26, 28, 30, 0.06), 0 10px 26px -12px rgba(26, 28, 30, 0.45);
+  color: var(--accent-text);
+}
+
+.to-top:hover svg {
+  transform: translateY(-2px);
+}
+
+.to-top:focus-visible {
+  border-radius: var(--radius-pill);
+  color: var(--accent-text);
+}
+
+/* 回顶后程序化聚焦主内容区；main 不在 Tab 序列，抑制非键盘场景的 outline。 */
+.page:focus:not(:focus-visible) {
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .to-top {
+    transition-delay: 0s;
+  }
 }
 
 /* 5. 页首区 -------------------------------------------------------------- */
@@ -318,26 +488,6 @@ svg {
 
 .hero--compact {
   padding: 42px 0 18px;
-}
-
-.kicker {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0 0 18px;
-  color: var(--accent-text);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-}
-
-.kicker::before {
-  content: '';
-  width: 26px;
-  height: 1px;
-  background: currentColor;
-  opacity: 0.55;
 }
 
 .hero h1 {
@@ -372,81 +522,49 @@ svg {
   font-weight: 600;
 }
 
-/* 5.1 登录页：首次登录说明（静态外壳，禁用 JS 也可见） -------------------- */
+/* 5.0 博客目录页首：标题与说明双栏对齐 ------------------------------------ */
 
-.signin-note {
-  margin: 22px 0 2px;
-  padding: 22px clamp(18px, 3.6vw, 26px) 20px;
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--accent);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow-sm);
+.hero--directory {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  align-items: end;
+  gap: 18px clamp(28px, 5vw, 60px);
+  margin-bottom: 28px;
+  padding: 44px 0 28px;
+  border-bottom: 1px solid var(--line);
 }
 
-.signin-note-kicker {
-  margin: 0 0 8px;
+.hero--directory h1 {
+  max-width: 16ch;
+  font-size: clamp(1.8rem, 3.8vw, 2.6rem);
+}
+
+.hero--directory .hero-lede {
+  max-width: 44ch;
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.8;
+  text-wrap: pretty;
+}
+
+.hero-stat {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0 0 12px;
+  color: var(--ink-mute);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+.hero-stat-num {
   color: var(--accent-text);
   font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-.signin-note-title {
-  margin: 0 0 14px;
-  color: var(--ink);
-  font-size: clamp(1.05rem, 2.4vw, 1.22rem);
+  font-size: 20px;
   font-weight: 650;
-  letter-spacing: -0.015em;
-  line-height: 1.45;
-}
-
-.signin-note-list {
-  display: grid;
-  gap: 9px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.signin-note-list li {
-  position: relative;
-  padding-left: 18px;
-  color: var(--ink-soft);
-  font-size: 13.5px;
-  line-height: 1.72;
-}
-
-.signin-note-list li::before {
-  content: '';
-  position: absolute;
-  top: 0.72em;
-  left: 2px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--accent);
-  opacity: 0.72;
-}
-
-.signin-note-list strong {
-  color: var(--ink);
-  font-weight: 600;
-}
-
-.signin-note-foot {
-  margin: 16px 0 0;
-  padding-top: 13px;
-  border-top: 1px solid var(--line);
-  color: var(--ink-mute);
-  font-size: 12.5px;
-  line-height: 1.7;
-}
-
-.signin-note-foot strong {
-  color: var(--ink-soft);
-  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
+  line-height: 1;
 }
 
 .field-hint {
@@ -522,6 +640,7 @@ svg {
 }
 
 .entry-link {
+  position: relative;
   display: block;
   padding: 16px 16px 17px;
   border-radius: var(--radius);
@@ -530,6 +649,29 @@ svg {
 
 .entry-link:hover {
   background: color-mix(in oklab, var(--ink) 3%, transparent);
+}
+
+/* 标题链接通过 ::after 铺满整张卡片，脚部标签再抬高层级，避免嵌套链接 */
+.entry-title-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.entry-title-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: var(--radius);
+}
+
+.entry-title-link:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.entry-foot .tag--link {
+  position: relative;
+  z-index: 1;
 }
 
 .entry-meta {
@@ -541,8 +683,35 @@ svg {
   color: var(--ink-mute);
 }
 
+.entry-avatar {
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--accent-wash);
+  color: var(--ink-soft);
+  font-family: var(--font-serif);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* 站点图标叠在首字之上；加载失败由 onerror 移除 img，露出首字兜底。 */
+.entry-avatar img,
+.monogram img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .entry-source {
-  color: var(--accent-text);
+  color: var(--ink-soft);
   font-weight: 600;
 }
 
@@ -631,6 +800,44 @@ svg {
   color: var(--accent-text);
 }
 
+.tag--muted {
+  border-style: dashed;
+  color: var(--ink-mute);
+}
+
+/* 8.1 标签云（标签页搜索框下方） ----------------------------------------- */
+
+.tag-cloud {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 18px 0 2px;
+}
+
+.tag-chip {
+  padding: 5px 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink-mute);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.tag-chip:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+
+.tag-chip.is-active {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+
 .status {
   display: inline-flex;
   align-items: center;
@@ -679,16 +886,19 @@ svg {
   line-height: 1.6;
 }
 
-/* 9. 博客目录：卡片网格 -------------------------------------------------- */
+/* 9. 博客目录：瀑布流卡片 ------------------------------------------------ */
 
+/* 多栏瀑布流：卡片按内容自然高度排布（列数随容器宽度在 1–3 之间变化），
+   每张卡片不被拉伸到同排最高，简介仍由 .blog-desc 的 2 行截断限制最高高度。 */
 .blog-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(304px, 1fr));
-  gap: 14px;
+  columns: 3 300px;
+  column-gap: 14px;
   padding-top: 4px;
 }
 
 .blog-card {
+  break-inside: avoid;
+  margin-bottom: 14px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: color-mix(in oklab, var(--surface) 78%, transparent);
@@ -703,7 +913,6 @@ svg {
 .blog-link {
   display: flex;
   flex-direction: column;
-  height: 100%;
   padding: 18px 20px 16px;
 }
 
@@ -714,14 +923,16 @@ svg {
 }
 
 .monogram {
+  position: relative;
   display: grid;
   place-items: center;
+  overflow: hidden;
   flex: 0 0 auto;
   width: 38px;
   height: 38px;
-  border-radius: 11px;
+  border-radius: 50%;
   background: var(--accent-wash);
-  color: var(--accent-text);
+  color: var(--ink-soft);
   font-family: var(--font-serif);
   font-size: 17px;
   line-height: 1;
@@ -859,7 +1070,7 @@ svg {
 .blog-profile .monogram {
   width: 52px;
   height: 52px;
-  border-radius: 15px;
+  border-radius: 50%;
   font-size: 23px;
 }
 
@@ -952,13 +1163,12 @@ svg {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-pill);
   background: var(--surface);
-  box-shadow: var(--shadow-sm);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
 .search-bar:focus-within {
   border-color: var(--accent);
-  box-shadow: 0 0 0 4px color-mix(in oklab, var(--accent) 12%, transparent);
+  box-shadow: var(--shadow-sm), 0 0 0 4px color-mix(in oklab, var(--accent) 12%, transparent);
 }
 
 .search-bar svg {
@@ -1045,9 +1255,14 @@ svg {
   border-color: var(--ink);
 }
 
-.btn:disabled {
+.btn:disabled,
+.btn[aria-disabled='true'] {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.btn[aria-disabled='true']:hover {
+  border-color: var(--line-strong);
 }
 
 .btn--primary {
@@ -1059,13 +1274,47 @@ svg {
 .btn--primary:hover {
   border-color: var(--accent);
   background: var(--accent);
-  color: #fff;
+  color: var(--paper);
 }
 
 .more {
   display: flex;
   justify-content: center;
   padding: 26px 0 8px;
+}
+
+/* 首页信息流：状态文案与按钮纵向堆叠，反馈出现在用户当前视口内。
+   独立类名，避免影响另外四处共用 .more 的页面。 */
+.more--stack {
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+}
+
+.more-status {
+  margin: 0;
+  color: var(--ink-mute);
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+/* 空状态仍留在可访问树中，aria-live 才能稳定播报后续变化。 */
+.more-status:not(:empty) {
+  margin-bottom: 10px;
+}
+
+.more-status[data-tone='error'] {
+  color: var(--bad-fg);
+}
+
+/* 触屏（粗指针）：列表「加载更多」触控区提到 44px（Apple HIG / Material
+   推荐值），五个列表页共用 .more 一并生效；桌面鼠标指针样式不变。 */
+@media (pointer: coarse) {
+  .more .btn {
+    height: 44px;
+    padding: 0 24px;
+  }
 }
 
 /* 13. 状态：加载 / 空 / 错误 --------------------------------------------- */
@@ -1109,14 +1358,57 @@ svg {
   border-radius: 50%;
   background: var(--paper-2);
   color: var(--ink-mute);
-  font-family: var(--font-serif);
-  font-size: 17px;
-  font-style: italic;
+  /* 图标全部自绘：字形墨迹受字体度量影响，无法在圆内精确居中 */
+  font-size: 0;
 }
 
 .state--error .state-icon {
   background: var(--bad-bg);
   color: var(--bad-fg);
+}
+
+/* 自绘圆点：空状态「…」三点 / 中性提示「·」单点 */
+.state-icon--dots::before,
+.state-icon--dot::before {
+  content: "";
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.8;
+}
+
+.state-icon--dots::before {
+  width: 4px;
+  height: 4px;
+  box-shadow: -7px 0 0 currentColor, 7px 0 0 currentColor;
+}
+
+.state-icon--dot::before {
+  width: 6px;
+  height: 6px;
+}
+
+/* 自绘符号：! / ? / ✓ 用内联 SVG 遮罩，形状与位置不随字体变化 */
+.state-icon--alert {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M12 5v8.6' fill='none' stroke='%23000' stroke-width='3.2' stroke-linecap='round'/%3E%3Ccircle cx='12' cy='19.2' r='1.9'/%3E%3C/svg%3E");
+}
+
+.state-icon--query {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6.9 9.2a4.5 4.5 0 1 1 8.3 2.2c-.5.7-1.2 1.2-2 1.7-.8.5-1.2 1.2-1.2 2.1v.9' fill='none' stroke='%23000' stroke-width='3.2' stroke-linecap='round'/%3E%3Ccircle cx='12.1' cy='19.6' r='1.9'/%3E%3C/svg%3E");
+}
+
+.state-icon--check {
+  --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 12.3l4.6 4.6L19 7.5' fill='none' stroke='%23000' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+.state-icon--alert::before,
+.state-icon--query::before,
+.state-icon--check::before {
+  content: "";
+  width: 22px;
+  height: 22px;
+  background: currentColor;
+  -webkit-mask: var(--icon) center / contain no-repeat;
+  mask: var(--icon) center / contain no-repeat;
 }
 
 .skeleton-list {
@@ -1184,13 +1476,21 @@ svg {
   .hero {
     padding-top: 38px;
   }
+
+  .hero--directory {
+    grid-template-columns: 1fr;
+    align-items: start;
+    gap: 16px;
+    margin-bottom: 22px;
+    padding: 36px 0 22px;
+  }
+
+  .hero--directory .hero-lede {
+    max-width: 58ch;
+  }
 }
 
 @media (max-width: 620px) {
-  .header-note {
-    display: none;
-  }
-
   .header-inner {
     height: 56px;
     gap: 12px;
@@ -1208,6 +1508,15 @@ svg {
   .nav-links {
     margin-left: auto;
     gap: 0;
+  }
+
+  /* 窄屏 gap 与链接内边距都变小，补偿量相应调整为 -12px。 */
+  .account-slot {
+    margin-left: -12px;
+  }
+
+  .account-avatar {
+    margin-left: 10px;
   }
 
   .nav-link {
@@ -1247,7 +1556,13 @@ svg {
     padding: 0 14px;
   }
 
-  .blog-grid {
+  .footer-inner {
     grid-template-columns: 1fr;
+    gap: 26px;
+    padding: 32px var(--gutter) 26px;
+  }
+
+  .footer-bottom {
+    gap: 8px 16px;
   }
 }

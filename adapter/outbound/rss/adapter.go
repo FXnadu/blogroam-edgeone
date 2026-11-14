@@ -141,7 +141,7 @@ func (f *Fetcher) Fetch(ctx context.Context, s *model.Source) (*port.FetchedFeed
 			Tags:          tags,
 		})
 	}
-	return &port.FetchedFeed{Items: items}, nil
+	return &port.FetchedFeed{Items: items, IconURL: pr.Feed.IconURL}, nil
 }
 
 // WasNotModified 报告该源最近一次 Fetch 是否命中 304。

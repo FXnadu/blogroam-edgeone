@@ -133,22 +133,9 @@ func (d *Discoverer) VerifyFeed(ctx context.Context, feedURL string) (bool, erro
 	return len(pr.Items) > 0, nil
 }
 
-// homepageOf 取首页：SiteURL 优先；缺失时退回到 feed URL 的 origin
-// （仍是同站，不算猜测新域名）。返回值已过白名单。
+// homepageOf 取首页：与图标解析共用 homepageFor（同站、已过白名单）。
 func (d *Discoverer) homepageOf(s *model.Source) (*url.URL, error) {
-	raw := strings.TrimSpace(s.SiteURL)
-	if raw == "" {
-		f, err := url.Parse(strings.TrimSpace(s.FeedURL))
-		if err != nil || f.Host == "" {
-			return nil, fmt.Errorf("rss: 源 %s 既无 site_url 也无可用 feed_url", s.ID)
-		}
-		raw = f.Scheme + "://" + f.Host + "/"
-	}
-	u, err := d.client.Guard().CheckRawURL(raw)
-	if err != nil {
-		return nil, fmt.Errorf("rss: 首页 URL 未通过白名单: %w", err)
-	}
-	return u, nil
+	return homepageFor(d.client, s)
 }
 
 // resolveLink 把 href（可为相对路径 / 协议相对 URL）解析成绝对地址；
@@ -172,11 +159,7 @@ var (
 func alternateLinks(body []byte) []string {
 	out := make([]string, 0, 2)
 	for _, tag := range linkTagRE.FindAllString(string(body), -1) {
-		attrs := make(map[string]string)
-		for _, m := range attrRE.FindAllStringSubmatch(tag, -1) {
-			v := strings.Trim(m[2], `"'`)
-			attrs[strings.ToLower(m[1])] = strings.TrimSpace(v)
-		}
+		attrs := linkAttrs(tag)
 		rel := strings.Fields(strings.ToLower(attrs["rel"]))
 		isAlternate := false
 		for _, r := range rel {

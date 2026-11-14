@@ -81,6 +81,7 @@ type cardJSON struct {
 	Title       string   `json:"title"`
 	BlogID      string   `json:"blog_id"`
 	BlogName    string   `json:"blog_name"`
+	BlogIconURL *string  `json:"blog_icon_url"`
 	Author      *string  `json:"author"`
 	PublishedAt string   `json:"published_at"`
 	URL         string   `json:"url"`
@@ -89,7 +90,7 @@ type cardJSON struct {
 	DayGroup    string   `json:"day_group"`
 }
 
-func (s *server) cards(articles []*model.Article, names map[model.BlogID]string) []cardJSON {
+func (s *server) cards(articles []*model.Article, names, icons map[model.BlogID]string) []cardJSON {
 	out := make([]cardJSON, 0, len(articles))
 	for _, a := range articles {
 		c := cardJSON{
@@ -101,6 +102,9 @@ func (s *server) cards(articles []*model.Article, names map[model.BlogID]string)
 			URL:         a.URL, // 源原样值，不追加追踪参数（E-10-12）
 			Tags:        tagsJSON(a.Tags),
 			DayGroup:    time.Unix(a.PublishedAt, 0).In(cst).Format("2006-01-02"),
+		}
+		if icon := icons[a.BlogID]; icon != "" {
+			c.BlogIconURL = &icon
 		}
 		if a.Author != "" {
 			c.Author = &a.Author
@@ -177,7 +181,12 @@ func (s *server) handleFeed(w http.ResponseWriter, r *http.Request) {
 		s.queryFailed(w, r, "E-01-07", err)
 		return
 	}
-	cards := s.cards(articles, names)
+	icons, err := s.deps.Directory.IconsOf(r.Context(), blogIDs(articles))
+	if err != nil {
+		s.queryFailed(w, r, "E-01-07", err)
+		return
+	}
+	cards := s.cards(articles, names, icons)
 
 	// day_groups：本页覆盖的日期（倒序去重；F-01 §6 冻结形状）。
 	days := make([]string, 0, len(cards))
@@ -224,8 +233,13 @@ func (s *server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		s.queryFailed(w, r, "E-02-07", err)
 		return
 	}
+	icons, err := s.deps.Directory.IconsOf(r.Context(), blogIDs(res.Articles))
+	if err != nil {
+		s.queryFailed(w, r, "E-02-07", err)
+		return
+	}
 	writeJSON(w, r, http.StatusOK, map[string]any{
-		"items":        s.cards(res.Articles, names),
+		"items":        s.cards(res.Articles, names, icons),
 		"next_cursor":  nextCursor(res.Articles, sq.Limit),
 		"total_capped": res.Capped,
 	})
@@ -237,6 +251,7 @@ type blogJSON struct {
 	ID            string   `json:"id"`
 	Name          string   `json:"name"`
 	SiteURL       string   `json:"site_url"`
+	IconURL       *string  `json:"icon_url"`
 	Status        string   `json:"status"`
 	LastSuccessAt *string  `json:"last_success_at"`
 	Description   *string  `json:"description"`
@@ -260,6 +275,9 @@ func blogToJSON(c *directory.BlogCard) blogJSON {
 	if c.Blog.Description != "" {
 		b.Description = &c.Blog.Description
 	}
+	if c.Blog.IconURL != "" {
+		b.IconURL = &c.Blog.IconURL
+	}
 	return b
 }
 
@@ -271,6 +289,11 @@ func (s *server) handleBlogs(w http.ResponseWriter, r *http.Request) {
 		Tag:    strings.TrimSpace(q.Get("tag")),
 	}
 	cards, err := s.deps.Directory.List(r.Context(), lq)
+	if err != nil {
+		s.queryFailed(w, r, "E-90-02", err)
+		return
+	}
+	total, err := s.deps.Directory.Total(r.Context())
 	if err != nil {
 		s.queryFailed(w, r, "E-90-02", err)
 		return
@@ -288,6 +311,7 @@ func (s *server) handleBlogs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"items":       items,
 		"next_cursor": next,
+		"total":       total,
 	})
 }
 
@@ -338,8 +362,9 @@ func (s *server) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 	if name, err := s.deps.Directory.NamesOf(r.Context(), []model.BlogID{id}); err == nil {
 		names = name
 	}
+	icons, _ := s.deps.Directory.IconsOf(r.Context(), []model.BlogID{id})
 	writeJSON(w, r, http.StatusOK, map[string]any{
-		"items":       s.cards(articles, names),
+		"items":       s.cards(articles, names, icons),
 		"next_cursor": nextCursor(articles, lq.Limit),
 	})
 }

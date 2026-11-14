@@ -78,8 +78,13 @@ LOG_LEVEL=info
 BACKUP_RETENTION_DAYS=7
 OAUTH_CLIENT_ID=replace-me
 OAUTH_CLIENT_SECRET=replace-me
+# 邮件通道（Q-09 落地）：三者齐备即真实发信，留空则只记日志（本地可用）
+SMTP_HOST=smtp.example.com
+SMTP_PORT=465
 SMTP_USERNAME=replace-me
 SMTP_PASSWORD=replace-me
+# SMTP_FROM=replace-me        # 留空 = SMTP_USERNAME
+# SMTP_FROM_NAME=博客漫游
 ```
 
 ```bash

@@ -15,13 +15,13 @@
 
   <!-- 401 / 403：未登录或非管理员 -->
   <div id="admin-need-login" class="state" style="display: none;">
-    <span class="state-icon">·</span>
+    <span class="state-icon state-icon--dot"></span>
     <p>请先登录管理员账号</p>
   </div>
 
   <!-- 加载失败 -->
   <div id="admin-error" class="state state--error" style="display: none;">
-    <span class="state-icon">!</span>
+    <span class="state-icon state-icon--alert"></span>
     <p id="admin-error-msg">加载失败，可能是网络或服务暂时不可用。</p>
     <button id="admin-retry" class="btn" type="button">重新加载</button>
   </div>

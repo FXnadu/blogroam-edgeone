@@ -14,3 +14,33 @@ export function monogramOf(name: string): string {
   if (!trimmed) return '·';
   return Array.from(trimmed)[0]!.toUpperCase();
 }
+
+function escapeText(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function escapeAttr(text: string): string {
+  return escapeText(text)
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+/**
+ * 生成圆形/字标头像：有站点图标时叠加真实图片，加载失败自动移除图片，
+ * 露出底下的首字兜底（不产生破图）。
+ */
+export function avatarHtml(
+  name: string,
+  iconUrl: string | null | undefined,
+  className: string,
+): string {
+  const letter = escapeText(monogramOf(name));
+  const icon = (iconUrl || '').trim();
+  if (!icon) {
+    return `<span class="${className}" aria-hidden="true">${letter}</span>`;
+  }
+  return `<span class="${className}" aria-hidden="true">${letter}<img src="${escapeAttr(icon)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()"></span>`;
+}

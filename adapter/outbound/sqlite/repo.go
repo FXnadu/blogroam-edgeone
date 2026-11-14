@@ -109,7 +109,7 @@ func nullIfZero(t int64) any {
 
 const sourceCols = `id, name, site_url, feed_url, pending_feed_url, status, description,
 	consecutive_failures, last_success_at, last_checked_at, last_failure_reason,
-	discovered_from, created_at, etag, last_modified`
+	discovered_from, created_at, etag, last_modified, icon_url`
 
 func scanSource(s scanner) (*model.Source, error) {
 	var (
@@ -122,10 +122,11 @@ func scanSource(s scanner) (*model.Source, error) {
 		discoveredFrom sql.NullString
 		etag           sql.NullString
 		lastModified   sql.NullString
+		iconURL        sql.NullString
 	)
 	if err := s.Scan(&src.ID, &src.Name, &src.SiteURL, &src.FeedURL, &pendingFeed, &src.Status,
 		&description, &src.ConsecutiveFailures, &lastSuccess, &lastChecked, &lastFailReason,
-		&discoveredFrom, &src.CreatedAt, &etag, &lastModified); err != nil {
+		&discoveredFrom, &src.CreatedAt, &etag, &lastModified, &iconURL); err != nil {
 		return nil, err
 	}
 	src.PendingFeedURL = pendingFeed.String
@@ -136,6 +137,7 @@ func scanSource(s scanner) (*model.Source, error) {
 	src.DiscoveredFrom = discoveredFrom.String
 	src.ETag = etag.String
 	src.LastModified = lastModified.String
+	src.IconURL = iconURL.String
 	return &src, nil
 }
 
@@ -169,11 +171,12 @@ LIMIT ?`, limit)
 	return out, rows.Err()
 }
 
-// Save 保存源（全字段 upsert；created_at 不回写）。
+// Save 保存源（全字段 upsert；created_at / icon_url 不回写）。
+// icon_url 只由 SaveIcon 写入，避免状态机回存 Source 时把已解析图标覆盖为空。
 func (r *Repository) Save(ctx context.Context, s *model.Source) error {
 	_, err := r.db.Write().ExecContext(ctx, `
 INSERT INTO blogs (`+sourceCols+`)
-VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT (id) DO UPDATE SET
 	name = excluded.name, site_url = excluded.site_url, feed_url = excluded.feed_url,
 	pending_feed_url = excluded.pending_feed_url, status = excluded.status,
@@ -184,9 +187,20 @@ ON CONFLICT (id) DO UPDATE SET
 		s.ID, s.Name, s.SiteURL, s.FeedURL, nullIfEmpty(s.PendingFeedURL), s.Status,
 		nullIfEmpty(s.Description), s.ConsecutiveFailures, nullIfZero(s.LastSuccessAt),
 		nullIfZero(s.LastCheckedAt), nullIfEmpty(s.LastFailureReason), nullIfEmpty(s.DiscoveredFrom),
-		s.CreatedAt, nullIfEmpty(s.ETag), nullIfEmpty(s.LastModified))
+		s.CreatedAt, nullIfEmpty(s.ETag), nullIfEmpty(s.LastModified), nullIfEmpty(s.IconURL))
 	if err != nil {
 		return fmt.Errorf("save source %s: %w", s.ID, err)
+	}
+	return nil
+}
+
+// SaveIcon 持久化站点图标（迁移 0004）。短 UPDATE 不碰其他列，
+// 避免与抓取 / 健康状态机并发写互相覆盖。
+func (r *Repository) SaveIcon(ctx context.Context, id model.SourceID, iconURL string) error {
+	_, err := r.db.Write().ExecContext(ctx, `
+UPDATE blogs SET icon_url = ? WHERE id = ?`, nullIfEmpty(iconURL), id)
+	if err != nil {
+		return fmt.Errorf("save icon for %s: %w", id, err)
 	}
 	return nil
 }

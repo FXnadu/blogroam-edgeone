@@ -10,19 +10,20 @@
   </div>
 
   <div id="feed-empty" class="state" style="display: none;">
-    <span class="state-icon">…</span>
+    <span class="state-icon state-icon--dots"></span>
     <p>这段时间还没有新文章。可以去<a href="/blogs">博客目录</a>逛逛，或者稍后再来。</p>
   </div>
 
   <div id="feed-error" class="state state--error" style="display: none;">
-    <span class="state-icon">!</span>
+    <span class="state-icon state-icon--alert"></span>
     <p>加载失败，可能是网络或服务暂时不可用。</p>
     <button id="feed-retry" class="btn">重新加载</button>
   </div>
 
   <div id="feed-list" class="timeline"></div>
 
-  <div id="feed-more" class="more" style="display: none;">
+  <div id="feed-more" class="more more--stack" style="display: none;">
+    <p id="feed-more-status" class="more-status" aria-live="polite" tabindex="-1"></p>
     <button id="feed-load-more" class="btn">加载更多</button>
   </div>
 </div>
@@ -30,6 +31,7 @@
 <script>
   import { fetchFeed } from '../lib/api.ts';
   import { formatDayGroup, formatDayMeta, formatDayWeekday, formatRelativeTime } from '../lib/date.ts';
+  import { avatarHtml } from '../lib/site.ts';
   import type { Article, FeedResponse } from '../types';
 
   const loadingEl = document.getElementById('feed-loading') as HTMLElement;
@@ -38,10 +40,49 @@
   const listEl = document.getElementById('feed-list') as HTMLElement;
   const moreEl = document.getElementById('feed-more') as HTMLElement;
   const loadMoreBtn = document.getElementById('feed-load-more') as HTMLButtonElement;
+  const statusEl = document.getElementById('feed-more-status') as HTMLElement;
   const retryBtn = document.getElementById('feed-retry') as HTMLButtonElement;
 
   let nextCursor: string | null = null;
   let isLoading = false;
+  let loadedCount = 0;
+
+  // ---- 预取：只备数据、不插 DOM，控制权仍在用户 -------------------------
+  // 按钮进入视口前 600px 就拉下一页；点击时若已备好则零等待立即渲染。
+  let prefetchPromise: Promise<FeedResponse> | null = null;
+  let prefetchReady = false;
+  let moreInView = false;
+
+  // 用户开了省流模式（Save-Data）就不预取，把流量决定权留给用户。
+  const saveData =
+    (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData ===
+    true;
+
+  function maybePrefetch() {
+    if (!nextCursor || isLoading || prefetchPromise || saveData || !moreInView) return;
+    const p = fetchFeed(nextCursor, 30);
+    prefetchPromise = p;
+    prefetchReady = false;
+    // 预取失败保持静默：只在控制台留痕并清掉缓存，点击或下次进入视口时再试。
+    p.then(
+      () => {
+        prefetchReady = true;
+      },
+      (err) => {
+        console.warn('feed prefetch failed:', err);
+        if (prefetchPromise === p) prefetchPromise = null;
+      }
+    );
+  }
+
+  const prefetchObserver = new IntersectionObserver(
+    (entries) => {
+      moreInView = entries[entries.length - 1].isIntersecting;
+      maybePrefetch();
+    },
+    { rootMargin: '600px 0px' }
+  );
+  prefetchObserver.observe(moreEl);
 
   function show(el: HTMLElement) {
     el.style.display = '';
@@ -51,6 +92,15 @@
     el.style.display = 'none';
   }
 
+  function setStatus(text: string, tone: 'normal' | 'error' = 'normal') {
+    statusEl.textContent = text;
+    if (tone === 'error') {
+      statusEl.dataset.tone = 'error';
+    } else {
+      delete statusEl.dataset.tone;
+    }
+  }
+
   function escapeHtml(text: string) {
     const div = document.createElement('div');
     div.textContent = text;
@@ -58,9 +108,11 @@
   }
 
   function renderArticle(article: Article) {
-    const tagsHtml = article.tags
-      .map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`)
-      .join('');
+    const tagsHtml = article.tags.length
+      ? article.tags
+          .map((tag) => `<a class="tag tag--link" href="/search?tag=${encodeURIComponent(tag)}">${escapeHtml(tag)}</a>`)
+          .join('')
+      : `<span class="tag tag--muted">未分类</span>`;
     const authorHtml =
       article.author && article.author !== article.blog_name
         ? `<span class="entry-sep"></span><span class="entry-author">${escapeHtml(article.author)}</span>`
@@ -68,16 +120,17 @@
 
     return `
       <article class="entry">
-        <a href="${escapeHtml(article.url)}" target="_blank" rel="noopener noreferrer" class="entry-link">
+        <div class="entry-link">
           <div class="entry-meta">
+            ${avatarHtml(article.blog_name, article.blog_icon_url, 'entry-avatar')}
             <span class="entry-source">${escapeHtml(article.blog_name)}</span>
             ${authorHtml}
             <span class="entry-time" title="${escapeHtml(article.published_at)}">${formatRelativeTime(article.published_at)}</span>
           </div>
-          <h3 class="entry-title">${escapeHtml(article.title)}</h3>
+          <h3 class="entry-title"><a class="entry-title-link" href="${escapeHtml(article.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(article.title)}</a></h3>
           ${article.summary ? `<p class="entry-summary">${escapeHtml(article.summary)}</p>` : ''}
-          ${article.tags.length ? `<div class="entry-foot">${tagsHtml}</div>` : ''}
-        </a>
+          <div class="entry-foot">${tagsHtml}</div>
+        </div>
       </article>
     `;
   }
@@ -99,20 +152,39 @@
     `;
   }
 
-  async function loadFeed() {
+  // initial=true 为首屏加载，用列表顶部的整块骨架；翻页只在按钮处给反馈，
+  // 否则顶部插入 4×92px 骨架既看不见，又会把当前视口里的列表整体推走。
+  async function loadFeed(initial = false) {
     if (isLoading) return;
     isLoading = true;
-    show(loadingEl);
-    hide(errorEl);
-    loadMoreBtn.disabled = true;
+    let loadSucceeded = false;
+
+    // 消费预取：拿走缓存（无论成败），后续请求一律从 live fetch 开始。
+    const pending = prefetchPromise;
+    const instant = !!pending && prefetchReady;
+    prefetchPromise = null;
+    prefetchReady = false;
+
+    if (initial) {
+      show(loadingEl);
+      hide(errorEl);
+      hide(moreEl);
+    } else {
+      if (!instant) loadMoreBtn.textContent = '加载中…';
+      loadMoreBtn.setAttribute('aria-disabled', 'true');
+      listEl.setAttribute('aria-busy', 'true');
+      setStatus('');
+    }
 
     try {
-      const data: FeedResponse = await fetchFeed(nextCursor || undefined, 30);
+      const data: FeedResponse = await (pending ?? fetchFeed(nextCursor || undefined, 30));
       nextCursor = data.next_cursor;
 
       if (data.items.length === 0 && !listEl.innerHTML.trim()) {
         hide(loadingEl);
         show(emptyEl);
+        hide(moreEl);
+        loadMoreBtn.textContent = '加载更多';
         return;
       }
 
@@ -136,24 +208,47 @@
         }
       }
 
+      loadedCount += data.items.length;
       hide(loadingEl);
+      show(moreEl);
+
       if (nextCursor) {
-        show(moreEl);
+        show(loadMoreBtn);
+        loadMoreBtn.textContent = '加载更多';
+        setStatus(initial ? '' : `已加载 ${loadedCount} 篇文章`);
       } else {
-        hide(moreEl);
+        hide(loadMoreBtn);
+        setStatus(`已经读完近 30 天的 ${loadedCount} 篇文章了`);
+        // 到头了：停掉观察与预取，按钮消失后接住焦点，
+        // 键盘用户不必从文档开头重新 Tab 到页脚。
+        prefetchObserver.disconnect();
+        if (!initial) statusEl.focus();
       }
+      loadSucceeded = true;
     } catch (err) {
       console.error(err);
       hide(loadingEl);
-      show(errorEl);
+      if (initial) {
+        show(errorEl);
+        hide(moreEl);
+      } else {
+        loadMoreBtn.textContent = '重试加载';
+        setStatus('加载失败，可能是网络或服务暂时不可用。', 'error');
+      }
     } finally {
       isLoading = false;
-      loadMoreBtn.disabled = false;
+      // 用 aria-disabled 而非 disabled：后者会让键盘焦点在加载期间丢失。
+      loadMoreBtn.removeAttribute('aria-disabled');
+      listEl.removeAttribute('aria-busy');
+      // 放在 finally 且等 isLoading 复位之后：try 块里调用会被上面的守卫拦掉。
+      // 若按钮仍在扩展视口内（本页没把它推出 600px），立刻备好下一页。
+      if (loadSucceeded && nextCursor) maybePrefetch();
     }
   }
 
-  loadMoreBtn.addEventListener('click', loadFeed);
-  retryBtn.addEventListener('click', loadFeed);
+  // 必须用箭头包装：直接传 loadFeed 会把 MouseEvent 当作 initial 参数。
+  loadMoreBtn.addEventListener('click', () => void loadFeed(false));
+  retryBtn.addEventListener('click', () => void loadFeed(true));
 
-  loadFeed();
+  loadFeed(true);
 </script>

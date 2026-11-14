@@ -99,6 +99,18 @@ type Config struct {
 	// PublicBaseURL 是魔法链接邮件里登录链接的绝对前缀（空 = 相对路径）。
 	PublicBaseURL string
 
+	// ---- 邮件通道（F-11 / Q-09 落地：wneessen/go-mail，SMTP；X-05 §1.2）----
+	// SmtpHost / SmtpUsername / SmtpPassword 三者齐备才视为已配置（见
+	// SmtpConfigured），未配置时 serve 回落 mail.LogNotifier，本地不受影响。
+	// secret 只经环境变量 / 配置文件注入（X-04 S-07）。
+	SmtpHost     string
+	SmtpPort     int
+	SmtpUsername string
+	SmtpPassword string
+	// SmtpFrom 发件人地址；空 = 用 SmtpUsername。SmtpFromName 显示名。
+	SmtpFrom     string
+	SmtpFromName string
+
 	// ---- 安全基线（X-01 §3 / X-04 S-04；T-3.3 剩余）----
 	// RateLimitStrict / Medium / Loose 是每分钟每 IP+端点阈值。
 	RateLimitStrict int
@@ -110,6 +122,12 @@ type Config struct {
 	ClaimMissThreshold int
 	// ClaimReviewInterval 复查间隔（本文 2026-11-14 补登记，默认 24h 假定值）。
 	ClaimReviewInterval time.Duration
+}
+
+// SmtpConfigured 报告邮件通道凭据是否齐备：Host / Username / Password 三者
+// 任一为空都视为未配置，serve 回落 LogNotifier（F-11 §6；本地开发不强制配）。
+func (c *Config) SmtpConfigured() bool {
+	return c.SmtpHost != "" && c.SmtpUsername != "" && c.SmtpPassword != ""
 }
 
 // 默认值与 X-05 第 1 节一致；改默认值先改 X-05。
@@ -150,6 +168,11 @@ const (
 	DefaultSessionTTLDays = 30
 	DefaultCookieSecure   = true
 	DefaultPublicBaseURL  = ""
+
+	// SMTP（X-05 §1.2）：465 = 隐式 SSL，与主流国内邮箱一致；587 STARTTLS
+	// 服务商少见，需要时显式覆盖 SMTP_PORT 并确认其支持隐式 SSL。
+	DefaultSmtpPort     = 465
+	DefaultSmtpFromName = "博客漫游"
 
 	// X-01 §3 冻结表：严格 10 / 中等 60 / 宽松 300 次每分钟。
 	DefaultRateLimitStrict     = 10
@@ -253,6 +276,13 @@ func Load() (*Config, error) {
 		SessionTTLDays:    getInt("SESSION_TTL_DAYS", DefaultSessionTTLDays),
 		CookieSecure:      getBool("COOKIE_SECURE", DefaultCookieSecure),
 		PublicBaseURL:     get("PUBLIC_BASE_URL", DefaultPublicBaseURL),
+
+		SmtpHost:     get("SMTP_HOST", ""),
+		SmtpPort:     getInt("SMTP_PORT", DefaultSmtpPort),
+		SmtpUsername: get("SMTP_USERNAME", ""),
+		SmtpPassword: get("SMTP_PASSWORD", ""),
+		SmtpFrom:     get("SMTP_FROM", ""),
+		SmtpFromName: get("SMTP_FROM_NAME", DefaultSmtpFromName),
 
 		RateLimitStrict:     getInt("RATE_LIMIT_STRICT", DefaultRateLimitStrict),
 		RateLimitMedium:     getInt("RATE_LIMIT_MEDIUM", DefaultRateLimitMedium),

@@ -10,8 +10,9 @@ type Source struct {
 	PendingFeedURL      string // 非空 = feed 自改验证进行中（F-07 S-07-4）
 	Status              BlogStatus
 	Description         string
-	ConsecutiveFailures int   // 成功或 304 即清零（F-07 E-07-10）
-	LastSuccessAt       int64 // unix 秒；0 = 未知
+	IconURL             string // 站点图标绝对地址；空 = 未解析 / 无图标（迁移 0004）
+	ConsecutiveFailures int    // 成功或 304 即清零（F-07 E-07-10）
+	LastSuccessAt       int64  // unix 秒；0 = 未知
 	LastCheckedAt       int64
 	LastFailureReason   string // 枚举：404 / timeout / parse_error / dns_error（F-07）
 	DiscoveredFrom      string // homepage_link / common_path；空 = 非自动发现

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -83,6 +84,7 @@ type FeedInfo struct {
 	Title       string     `json:"title,omitempty"`
 	SiteURL     string     `json:"site_url,omitempty"` // 博客首页（feed link / home_page_url）
 	FeedURL     string     `json:"feed_url,omitempty"` // rel=self / feed_url
+	IconURL     string     `json:"icon_url,omitempty"` // 站点图标（channel image / Atom logo / JSON Feed icon）
 	UpdatedAt   *time.Time `json:"updated_at,omitempty"`
 }
 
@@ -152,6 +154,7 @@ func Parse(data []byte, opt ParseOptions) (*ParseResult, error) {
 			Title:       cleanTitle(feed.Title),
 			SiteURL:     strings.TrimSpace(feed.Link),
 			FeedURL:     strings.TrimSpace(feed.FeedLink),
+			IconURL:     feedIconURL(feed),
 			UpdatedAt:   feed.UpdatedParsed,
 		},
 		Items: make([]Item, 0, len(feed.Items)),
@@ -169,6 +172,34 @@ func Parse(data []byte, opt ParseOptions) (*ParseResult, error) {
 		return res, ErrNoValidItems
 	}
 	return res, nil
+}
+
+// feedIconURL 取 feed 级站点图标：RSS channel image / Atom logo 或 icon /
+// JSON Feed icon（gofeed 统一映射到 Feed.Image）。相对地址按站点首页解析；
+// 非 http(s) 一律丢弃（该地址会交给浏览器加载）。
+func feedIconURL(feed *gofeed.Feed) string {
+	if feed == nil || feed.Image == nil {
+		return ""
+	}
+	u, err := url.Parse(strings.TrimSpace(feed.Image.URL))
+	if err != nil {
+		return ""
+	}
+	if u.IsAbs() {
+		if u.Scheme == "http" || u.Scheme == "https" {
+			return u.String()
+		}
+		return ""
+	}
+	base := strings.TrimSpace(feed.Link)
+	if base == "" {
+		base = strings.TrimSpace(feed.FeedLink)
+	}
+	b, err := url.Parse(base)
+	if err != nil || b.Scheme == "" {
+		return ""
+	}
+	return b.ResolveReference(u).String()
 }
 
 // mapItem 按 F-10 §5 的决策顺序映射单条条目。

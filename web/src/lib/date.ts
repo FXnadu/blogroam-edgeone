@@ -11,7 +11,7 @@ export function formatRelativeTime(iso: string | null): string {
   if (seconds < 60) return '刚刚';
   if (minutes < 60) return `${minutes} 分钟前`;
   if (hours < 24) return `${hours} 小时前`;
-  if (days < 30) return `${days} 天前`;
+  if (days <= 3) return `${days} 天前`;
   return formatDate(iso);
 }
 

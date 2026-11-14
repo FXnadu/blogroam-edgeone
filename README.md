@@ -35,8 +35,9 @@ go run ./cmd/admin backup           # WAL 一致性快照（VACUUM INTO；保留
 ```
 
 第三方依赖：`go-chi/chi/v5`（inbound/http）、`modernc.org/sqlite`（outbound/sqlite，
-纯 Go 无 CGO）、`mmcdole/gofeed`（outbound/rss，T-2.6 已合入）。`wneessen/go-mail`
-随 Q-09 定案引入（当前邮件通道为 `mail.LogNotifier` 日志版，端口与 worker 不动）。
+纯 Go 无 CGO）、`mmcdole/gofeed`（outbound/rss，T-2.6 已合入）、`wneessen/go-mail`
+（outbound/mail，Q-09 已落地：SMTP 凭据齐备即真实发信，未配置回落 `LogNotifier` 日志版，
+端口与 worker 不动）。
 
 配置键与默认值见 [X-05](docs/横切/X-05-部署备份与发布.md) 第 1 节
 （环境变量 > `BLOGROAM_CONFIG` 文件 > 默认值；secret 不硬编码不进 Git）。
@@ -84,7 +85,7 @@ go list -deps ./core/model | grep usecase                                       
 | T-2.1 GitHub OAuth | ✅ state + PKCE、固定 redirect_uri、5s 熔断、token 不入日志；凭据未配置时 503 `E-04-04` |
 | T-2.2 邮箱魔法链接 | ✅ 一次性 token 只存哈希、15m TTL、用后即焚、防枚举、outbox 发信；日志脱敏 |
 | T-2.3 session 与 role | ✅ sessions 只存哈希、30 天、HttpOnly/Secure/SameSite=Lax、注销只 revoke 当前会话、`Principal` 注入 context |
-| T-2.4 通知基础设施 | ✅ outbox 幂等入队（C-13）+ serve 后台发信 worker（重试/退避/留痕/清理）；邮件通道 LogNotifier，SMTP 待 Q-09；crawl 不注册 |
+| T-2.4 通知基础设施 | ✅ outbox 幂等入队（C-13）+ serve 后台发信 worker（重试/退避/留痕/清理）；邮件通道 `SmtpNotifier`（SMTP，wneessen/go-mail，Q-09 已落地，`user:<id>` 经 `EmailOf` 解析）+ 未配凭据回落 `LogNotifier`；crawl 不注册 |
 | T-2.5 crawl 轮执行器 | ✅ worker pool（20/10s/重试1/25m deadline）+ backlog + crawl_runs + 防重入（C-12） |
 | T-2.6 / T-2.7 / T-2.9 / T-2.10 rss 适配器 | ✅ gofeed universal、时间兜底、HTTP 策略、SSRF 白名单 |
 | T-2.8 幂等入库 | ✅ GUID 优先 + 规范化 URL 回退（C-06，ON CONFLICT DO NOTHING） |
@@ -101,7 +102,7 @@ go list -deps ./core/model | grep usecase                                       
 | T-5.5 运维 CLI | ✅ migrate / add-source / backup / verify-backup / verify-source / retry / list-abnormal / edit / set-role 九个子命令 |
 
 **尚未开始**：T-5.4（发布回滚预发演练）、T-6.x（发布验收 / 上线 / 运营看板）。
-**仍需外部环境**：T-5.2 剩余（生产恢复演练）、T-5.3 剩余（生产安装 / HTTPS）、GitHub OAuth App 凭据、Q-09 邮件通道、部署二进制形态定夺、94 条 UC 发布验收——详见《开发进度计划.md》「待确认例外」。
+**仍需外部环境**：T-5.2 剩余（生产恢复演练）、T-5.3 剩余（生产安装 / HTTPS）、GitHub OAuth App 凭据、SMTP 凭据与发信域名 SPF/DKIM（Q-09 代码已落地）、部署二进制形态定夺、94 条 UC 发布验收——详见《开发进度计划.md》「待确认例外」。
 
 **验收记录（2026-11-14）**：`go build / vet / test ./...` 全绿；`go list -deps ./core/...`
 不含 chi / modernc / gofeed / adapter / platform；`CGO_ENABLED=0` 出单文件；

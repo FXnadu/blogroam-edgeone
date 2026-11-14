@@ -4,12 +4,20 @@ import BlogsIsland from '../../components/BlogsIsland.astro';
 ---
 
 <Layout title="博客目录 | 博客漫游">
-  <header class="hero hero--compact">
-    <p class="kicker">Directory</p>
-    <h1>值得订阅的<em>独立博客</em></h1>
-    <p class="hero-lede">
-      这里的源都经过人工确认：有稳定的 RSS、持续更新、内容不是搬运。发现好博客？欢迎推荐。
-    </p>
+  <header class="hero hero--compact hero--directory">
+    <div class="hero-directory-main">
+      <h1>独立<em>博客</em></h1>
+    </div>
+    <div class="hero-directory-aside">
+      <p class="hero-stat">
+        已收录
+        <span class="hero-stat-num" id="blogs-total" aria-live="polite">—</span>
+        个博客
+      </p>
+      <p class="hero-lede">
+        RSS 稳定、持续更新、以原创为主的独立博客，也欢迎提交你的博客。
+      </p>
+    </div>
   </header>
   <BlogsIsland />
 </Layout>

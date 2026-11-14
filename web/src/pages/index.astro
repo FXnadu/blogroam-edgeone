@@ -4,13 +4,13 @@ import FeedIsland from '../components/FeedIsland.astro';
 ---
 
 <Layout title="博客漫游 · 今天读点好的">
-  <header class="hero">
-    <p class="kicker">Daily curation</p>
-    <h1>今天，读点<em>好的</em>。</h1>
-    <p class="hero-lede">
-      从一份手工维护的独立博客清单里，每天挑出值得花时间读的文章。
-      只收标题、作者与摘要，<strong>点击直达原文</strong>——不做二次转载，也不堆算法推荐。
-    </p>
-  </header>
-  <FeedIsland />
+  <div class="feed-home">
+    <FeedIsland />
+  </div>
 </Layout>
+
+<style>
+  .feed-home {
+    padding-top: 40px;
+  }
+</style>

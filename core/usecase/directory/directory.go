@@ -38,6 +38,9 @@ type Store interface {
 	// ListBlogs 返回目录一页（含派生 claimed 与 tags；offline 保留记录，
 	// E-03-02「已下架」由前端按 status 映射）。
 	ListBlogs(ctx context.Context, q ListQuery) ([]*BlogCard, error)
+	// CountBlogs 返回目录收录的博客总数（含 offline 保留记录；不受
+	// tag / cursor 影响，供目录页展示「已收录 N 个博客」）。
+	CountBlogs(ctx context.Context) (int, error)
 	// GetBlog 返回单个博客详情；不存在返回 ErrNotFound。
 	GetBlog(ctx context.Context, id model.BlogID) (*BlogCard, error)
 	// BlogArticles 返回该博客的文章列表（时间倒序 + 复合 cursor；
@@ -45,6 +48,8 @@ type Store interface {
 	BlogArticles(ctx context.Context, id model.BlogID, q ListQuery) ([]*model.Article, error)
 	// NamesOf 批量取博客名（卡片投影 blog_name 用，避免 N+1）。
 	NamesOf(ctx context.Context, ids []model.BlogID) (map[model.BlogID]string, error)
+	// IconsOf 批量取站点图标（卡片投影 blog_icon_url 用，避免 N+1）。
+	IconsOf(ctx context.Context, ids []model.BlogID) (map[model.BlogID]string, error)
 }
 
 // UseCase 是目录查询用例（组合根装配：directory.New(store)）。
@@ -62,6 +67,11 @@ func (uc *UseCase) List(ctx context.Context, q ListQuery) ([]*BlogCard, error) {
 	return uc.store.ListBlogs(ctx, q)
 }
 
+// Total 返回目录收录的博客总数。
+func (uc *UseCase) Total(ctx context.Context) (int, error) {
+	return uc.store.CountBlogs(ctx)
+}
+
 // Get 返回博客详情。
 func (uc *UseCase) Get(ctx context.Context, id model.BlogID) (*BlogCard, error) {
 	return uc.store.GetBlog(ctx, id)
@@ -75,4 +85,9 @@ func (uc *UseCase) Articles(ctx context.Context, id model.BlogID, q ListQuery) (
 // NamesOf 批量取博客名（卡片 blog_name 投影）。
 func (uc *UseCase) NamesOf(ctx context.Context, ids []model.BlogID) (map[model.BlogID]string, error) {
 	return uc.store.NamesOf(ctx, ids)
+}
+
+// IconsOf 批量取站点图标（卡片 blog_icon_url 投影）。
+func (uc *UseCase) IconsOf(ctx context.Context, ids []model.BlogID) (map[model.BlogID]string, error) {
+	return uc.store.IconsOf(ctx, ids)
 }

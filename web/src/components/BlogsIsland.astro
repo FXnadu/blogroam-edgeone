@@ -13,12 +13,12 @@
   </div>
 
   <div id="blogs-empty" class="state" style="display: none;">
-    <span class="state-icon">…</span>
+    <span class="state-icon state-icon--dots"></span>
     <p>这个条件下还没有收录的博客。</p>
   </div>
 
   <div id="blogs-error" class="state state--error" style="display: none;">
-    <span class="state-icon">!</span>
+    <span class="state-icon state-icon--alert"></span>
     <p>加载失败，请稍后再试。</p>
     <button id="blogs-retry" class="btn">重新加载</button>
   </div>
@@ -33,7 +33,7 @@
 <script>
   import { fetchBlogs, statusText } from '../lib/api.ts';
   import { formatRelativeTime } from '../lib/date.ts';
-  import { hostOf, monogramOf } from '../lib/site.ts';
+  import { avatarHtml, hostOf } from '../lib/site.ts';
   import type { BlogListItem, BlogsResponse } from '../types';
 
   const filterEl = document.getElementById('blogs-filter') as HTMLElement;
@@ -43,6 +43,7 @@
   const errorEl = document.getElementById('blogs-error') as HTMLElement;
   const listEl = document.getElementById('blogs-list') as HTMLElement;
   const moreEl = document.getElementById('blogs-more') as HTMLElement;
+  const totalEl = document.getElementById('blogs-total');
   const loadMoreBtn = document.getElementById('blogs-load-more') as HTMLButtonElement;
   const retryBtn = document.getElementById('blogs-retry') as HTMLButtonElement;
 
@@ -75,7 +76,7 @@
       <article class="blog-card">
         <a href="/blogs/${encodeURIComponent(blog.id)}" class="blog-link">
           <div class="blog-top">
-            <span class="monogram" aria-hidden="true">${escapeHtml(monogramOf(blog.name))}</span>
+            ${avatarHtml(blog.name, blog.icon_url, 'monogram')}
             <div class="blog-heading">
               <h3 class="blog-name">${escapeHtml(blog.name)}</h3>
               ${host ? `<span class="blog-host">${escapeHtml(host)}</span>` : ''}
@@ -109,6 +110,9 @@
     try {
       const data: BlogsResponse = await fetchBlogs(nextCursor || undefined, currentTag, 30);
       nextCursor = data.next_cursor;
+      if (totalEl && typeof data.total === 'number') {
+        totalEl.textContent = String(data.total);
+      }
 
       if (data.items.length === 0 && !listEl.innerHTML.trim()) {
         hide(loadingEl);

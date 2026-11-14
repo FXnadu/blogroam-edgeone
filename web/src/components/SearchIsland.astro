@@ -18,6 +18,8 @@
     <button type="submit" class="btn btn--primary">搜索</button>
   </form>
 
+  <nav id="search-tags" class="tag-cloud" aria-label="按标签筛选"></nav>
+
   <div id="search-tag" class="search-filter" style="display: none;">
     <span>正在按标签筛选：<strong id="search-tag-name"></strong></span>
     <button id="search-clear-tag" type="button" class="btn-link">清除筛选</button>
@@ -30,12 +32,12 @@
   </div>
 
   <div id="search-empty" class="state" style="display: none;">
-    <span class="state-icon">?</span>
+    <span class="state-icon state-icon--query"></span>
     <p>没有找到相关文章。换个更短的关键词，或者去掉标签筛选再试试。</p>
   </div>
 
   <div id="search-error" class="state state--error" style="display: none;">
-    <span class="state-icon">!</span>
+    <span class="state-icon state-icon--alert"></span>
     <p>搜索失败，请稍后再试。</p>
     <button id="search-retry" class="btn">重新搜索</button>
   </div>
@@ -50,10 +52,12 @@
 <script>
   import { searchArticles } from '../lib/api.ts';
   import { formatRelativeTime } from '../lib/date.ts';
+  import { avatarHtml } from '../lib/site.ts';
   import type { Article, SearchResponse } from '../types';
 
   const form = document.getElementById('search-form') as HTMLFormElement;
   const input = document.getElementById('search-input') as HTMLInputElement;
+  const tagsEl = document.getElementById('search-tags') as HTMLElement;
   const tagEl = document.getElementById('search-tag') as HTMLElement;
   const tagNameEl = document.getElementById('search-tag-name') as HTMLElement;
   const clearTagBtn = document.getElementById('search-clear-tag') as HTMLButtonElement;
@@ -64,6 +68,9 @@
   const moreEl = document.getElementById('search-more') as HTMLElement;
   const loadMoreBtn = document.getElementById('search-load-more') as HTMLButtonElement;
   const retryBtn = document.getElementById('search-retry') as HTMLButtonElement;
+
+  // 没有标签的文章统一归入该虚拟标签，仅前端使用
+  const UNTAGGED = '__untagged__';
 
   let currentQ = '';
   let currentTag = '';
@@ -85,9 +92,11 @@
   }
 
   function renderArticle(article: Article) {
-    const tagsHtml = article.tags
-      .map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`)
-      .join('');
+    const tagsHtml = article.tags.length
+      ? article.tags
+          .map((tag) => `<a class="tag tag--link" href="/search?tag=${encodeURIComponent(tag)}">${escapeHtml(tag)}</a>`)
+          .join('')
+      : `<span class="tag tag--muted">未分类</span>`;
     const authorHtml =
       article.author && article.author !== article.blog_name
         ? `<span class="entry-sep"></span><span class="entry-author">${escapeHtml(article.author)}</span>`
@@ -95,18 +104,76 @@
 
     return `
       <article class="entry">
-        <a href="${escapeHtml(article.url)}" target="_blank" rel="noopener noreferrer" class="entry-link">
+        <div class="entry-link">
           <div class="entry-meta">
+            ${avatarHtml(article.blog_name, article.blog_icon_url, 'entry-avatar')}
             <span class="entry-source">${escapeHtml(article.blog_name)}</span>
             ${authorHtml}
             <span class="entry-time" title="${escapeHtml(article.published_at)}">${formatRelativeTime(article.published_at)}</span>
           </div>
-          <h3 class="entry-title">${escapeHtml(article.title)}</h3>
+          <h3 class="entry-title"><a class="entry-title-link" href="${escapeHtml(article.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(article.title)}</a></h3>
           ${article.summary ? `<p class="entry-summary">${escapeHtml(article.summary)}</p>` : ''}
-          ${article.tags.length ? `<div class="entry-foot">${tagsHtml}</div>` : ''}
-        </a>
+          <div class="entry-foot">${tagsHtml}</div>
+        </div>
       </article>
     `;
+  }
+
+  function makeChip(label: string, value: string) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'tag-chip';
+    btn.dataset.tag = value;
+    btn.textContent = label;
+    return btn;
+  }
+
+  function updateActiveChips() {
+    tagsEl.querySelectorAll<HTMLButtonElement>('.tag-chip').forEach((chip) => {
+      chip.classList.toggle('is-active', (chip.dataset.tag || '') === currentTag);
+    });
+  }
+
+  function updateTagNotice() {
+    if (!currentTag) {
+      hide(tagEl);
+      return;
+    }
+    tagNameEl.textContent = currentTag === UNTAGGED ? '未分类' : currentTag;
+    show(tagEl);
+  }
+
+  function renderTagCloud(tags: string[], hasUntagged: boolean) {
+    if (!tags.length && !hasUntagged) {
+      hide(tagsEl);
+      return;
+    }
+    tagsEl.innerHTML = '';
+    tagsEl.appendChild(makeChip('全部', ''));
+    for (const tag of tags) {
+      tagsEl.appendChild(makeChip(tag, tag));
+    }
+    if (hasUntagged) {
+      tagsEl.appendChild(makeChip('未分类', UNTAGGED));
+    }
+    show(tagsEl);
+    updateActiveChips();
+  }
+
+  async function loadTagCloud() {
+    try {
+      const data: SearchResponse = await searchArticles('', '', null, 100);
+      const seen = new Set<string>();
+      let hasUntagged = false;
+      for (const item of data.items) {
+        if (item.tags.length === 0) hasUntagged = true;
+        for (const tag of item.tags) seen.add(tag);
+      }
+      renderTagCloud([...seen].sort((a, b) => a.localeCompare(b, 'zh-CN')), hasUntagged);
+    } catch (err) {
+      // 标签云失败不影响搜索本身
+      console.error(err);
+    }
   }
 
   async function doSearch(append = false) {
@@ -122,17 +189,36 @@
     }
 
     try {
-      const data: SearchResponse = await searchArticles(currentQ, currentTag, nextCursor || undefined, 30);
-      nextCursor = data.next_cursor;
+      let added = 0;
+      let pages = 0;
+      const untagged = currentTag === UNTAGGED;
 
-      if (data.items.length === 0 && !append) {
+      // 「未分类」没有对应的后端标签，按页拉取后在前端过滤，最多连续翻 5 页
+      while (true) {
+        const data: SearchResponse = await searchArticles(
+          currentQ,
+          untagged ? '' : currentTag,
+          nextCursor || undefined,
+          untagged ? 100 : 30,
+        );
+        nextCursor = data.next_cursor;
+        const items = untagged ? data.items.filter((item) => item.tags.length === 0) : data.items;
+        if (items.length) {
+          resultsEl.insertAdjacentHTML('beforeend', items.map(renderArticle).join(''));
+          added += items.length;
+        }
+        pages += 1;
+        if (!untagged || !nextCursor || added >= 30 || pages >= 5) break;
+      }
+
+      if (added === 0 && !append) {
         hide(loadingEl);
         show(emptyEl);
+        hide(moreEl);
         return;
       }
 
       hide(emptyEl);
-      resultsEl.insertAdjacentHTML('beforeend', data.items.map(renderArticle).join(''));
       hide(loadingEl);
       if (nextCursor) {
         show(moreEl);
@@ -157,7 +243,17 @@
 
   clearTagBtn.addEventListener('click', () => {
     currentTag = '';
-    hide(tagEl);
+    updateTagNotice();
+    updateActiveChips();
+    doSearch(false);
+  });
+
+  tagsEl.addEventListener('click', (e) => {
+    const chip = (e.target as HTMLElement).closest('.tag-chip') as HTMLButtonElement | null;
+    if (!chip) return;
+    currentTag = chip.dataset.tag || '';
+    updateTagNotice();
+    updateActiveChips();
     doSearch(false);
   });
 
@@ -169,13 +265,13 @@
   const tagParam = params.get('tag');
   if (tagParam) {
     currentTag = tagParam;
-    tagNameEl.textContent = currentTag;
-    show(tagEl);
   }
   const qParam = params.get('q');
   if (qParam) {
     currentQ = qParam;
     input.value = currentQ;
   }
+  updateTagNotice();
+  loadTagCloud();
   doSearch(false);
 </script>

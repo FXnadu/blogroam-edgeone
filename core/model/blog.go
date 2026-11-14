@@ -17,6 +17,7 @@ type Blog struct {
 	SiteURL       string
 	Status        BlogStatus
 	Description   string // 空 = 暂无简介
+	IconURL       string // 站点图标绝对地址；空 = 未解析 / 无图标（前端回落首字头像）
 	LastSuccessAt int64  // 最近一次抓取成功（含无新文章）；0 = 未知
 	CreatedAt     int64
 }

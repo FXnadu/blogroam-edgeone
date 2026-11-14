@@ -1,0 +1,656 @@
+---
+// 博主入驻岛屿（F-06 / T-4.1）：CSR 确认登录态后渲染表单与「我的申请」。
+// 静态外壳默认渲染未登录提示（禁用 JS 时也能看到明确说明，不留空白）；
+// 表单本身是静态 HTML，脚本只负责登录态、提交、状态流转与列表渲染；
+// 禁用 JS 时的说明由页面 noscript 提供。所有动态节点用 escapeHtml 转义，
+// 样式全部走 global.css 的 CSS 变量，
+// 不引入新的硬编码色值（三层色彩预算：内容无彩、交互石板蓝、语义仅徽章）。
+---
+
+<div id="apply-app">
+  <div id="apply-guest" class="state" style="display: none;">
+    <span class="state-icon state-icon--dots"></span>
+    <p><strong>提交入驻需要先登录</strong></p>
+    <p>只逛文章不用账号；提交博客、查看审核结果和管理自己的 feed 才需要登录。</p>
+    <p><a href="/login?redirect_to=/submit">去登录</a>（首次登录会自动建好账号）</p>
+  </div>
+
+  <div id="apply-fatal" class="state state--error" style="display: none;">
+    <span class="state-icon state-icon--alert"></span>
+    <p id="apply-fatal-text">暂时无法确认登录状态，请稍后重试。</p>
+    <button id="apply-fatal-retry" class="btn" type="button">重新加载</button>
+  </div>
+
+  <div id="apply-main" style="display: none;">
+    <section class="apply-panel">
+      <h2 class="section-title" id="apply-form-title" style="margin-top: 0;">填写博客资料</h2>
+      <p class="field-hint">
+        提交后会当场检查站点可达、Feed 可解析且至少有一篇文章；通过才进入人工审核。
+        <strong>标签由文章自动生成，这里不用填。</strong>
+      </p>
+
+      <form id="apply-form" novalidate>
+        <div class="apply-grid">
+          <label class="apply-field">
+            <span class="apply-label">博客名称 <em>必填</em></span>
+            <input class="apply-input" name="blog_name" type="text" maxlength="100" placeholder="例如：某某的独立博客" required />
+          </label>
+          <label class="apply-field">
+            <span class="apply-label">作者名 <em>选填</em></span>
+            <input class="apply-input" name="author_name" type="text" maxlength="100" placeholder="怎么称呼你" />
+          </label>
+          <label class="apply-field">
+            <span class="apply-label">站点地址 <em>必填</em></span>
+            <input class="apply-input" name="site_url" type="url" inputmode="url" placeholder="https://example.com" required />
+          </label>
+          <label class="apply-field">
+            <span class="apply-label">Feed 地址 <em>必填</em></span>
+            <input class="apply-input" name="feed_url" type="url" inputmode="url" placeholder="https://example.com/feed.xml" required />
+          </label>
+          <label class="apply-field apply-field--wide">
+            <span class="apply-label">简介 <em>选填</em></span>
+            <textarea class="apply-input apply-textarea" name="description" rows="3" maxlength="500" placeholder="一两句话说说博客写什么"></textarea>
+          </label>
+          <label class="apply-field apply-field--wide">
+            <span class="apply-label">联系方式 <em>选填</em></span>
+            <input class="apply-input" name="contact" type="text" maxlength="200" placeholder="仅用于审核结果通知，不会对外展示" />
+          </label>
+        </div>
+
+        <p id="apply-edit-note" class="field-hint" style="display: none;">
+          正在修改申请资料：作者名、简介、联系方式<strong>留空表示保持原值</strong>；填写新值即覆盖。保存后会重新跑一次自动检查。
+        </p>
+
+        <div id="apply-feedback" class="apply-feedback" data-tone="info" role="status" aria-live="polite" style="display: none;">
+          <strong id="apply-feedback-title"></strong>
+          <span id="apply-feedback-detail"></span>
+        </div>
+
+        <div class="apply-actions">
+          <button id="apply-submit" class="btn btn--primary" type="submit">提交审核</button>
+          <button id="apply-cancel" class="btn" type="button" style="display: none;">取消编辑</button>
+          <span id="apply-busy" class="apply-busy" style="display: none;">正在检查站点与 Feed，请稍候…</span>
+        </div>
+      </form>
+    </section>
+
+    <section>
+      <h2 class="section-title">我的申请</h2>
+      <div id="apply-loading" class="skeleton-list" aria-hidden="true" style="display: none;">
+        <div class="skeleton skeleton-row"></div>
+      </div>
+      <div id="apply-empty" class="state" style="display: none;">
+        <span class="state-icon state-icon--dots"></span>
+        <p>还没有提交过入驻申请。</p>
+      </div>
+      <div id="apply-list-error" class="state state--error" style="display: none;">
+        <span class="state-icon state-icon--alert"></span>
+        <p id="apply-list-error-text">加载失败，请稍后再试。</p>
+        <button id="apply-list-retry" class="btn" type="button">重新加载</button>
+      </div>
+      <div id="apply-list" class="apply-list"></div>
+      <div id="apply-more" class="more" style="display: none;">
+        <button id="apply-load-more" class="btn" type="button">加载更多</button>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+  import { me } from '../lib/auth.ts';
+  import { formatRelativeTime } from '../lib/date.ts';
+  import {
+    SubmissionError,
+    checkFailureText,
+    createSubmission,
+    listMine,
+    normalizeCheck,
+    patchSubmission,
+    resubmitSubmission,
+    statusText,
+    type SubmissionForm,
+    type SubmissionItem,
+    type SubmissionStatus,
+    type SubmitResult,
+  } from '../lib/submissions.ts';
+
+  type Tone = 'info' | 'ok' | 'warn' | 'error';
+
+  const appEl = document.getElementById('apply-app') as HTMLElement | null;
+  const guestEl = document.getElementById('apply-guest') as HTMLElement;
+  const fatalEl = document.getElementById('apply-fatal') as HTMLElement;
+  const fatalTextEl = document.getElementById('apply-fatal-text') as HTMLElement;
+  const fatalRetryBtn = document.getElementById('apply-fatal-retry') as HTMLButtonElement;
+  const mainEl = document.getElementById('apply-main') as HTMLElement;
+
+  const form = document.getElementById('apply-form') as HTMLFormElement;
+  const formTitleEl = document.getElementById('apply-form-title') as HTMLElement;
+  const submitBtn = document.getElementById('apply-submit') as HTMLButtonElement;
+  const cancelBtn = document.getElementById('apply-cancel') as HTMLButtonElement;
+  const busyEl = document.getElementById('apply-busy') as HTMLElement;
+  const editNoteEl = document.getElementById('apply-edit-note') as HTMLElement;
+  const feedbackEl = document.getElementById('apply-feedback') as HTMLElement;
+  const feedbackTitleEl = document.getElementById('apply-feedback-title') as HTMLElement;
+  const feedbackDetailEl = document.getElementById('apply-feedback-detail') as HTMLElement;
+
+  const loadingEl = document.getElementById('apply-loading') as HTMLElement;
+  const emptyEl = document.getElementById('apply-empty') as HTMLElement;
+  const listErrorEl = document.getElementById('apply-list-error') as HTMLElement;
+  const listErrorTextEl = document.getElementById('apply-list-error-text') as HTMLElement;
+  const listRetryBtn = document.getElementById('apply-list-retry') as HTMLButtonElement;
+  const listEl = document.getElementById('apply-list') as HTMLElement;
+  const moreEl = document.getElementById('apply-more') as HTMLElement;
+  const loadMoreBtn = document.getElementById('apply-load-more') as HTMLButtonElement;
+
+  let items: SubmissionItem[] = [];
+  let nextCursor: string | null = null;
+  let isLoading = false;
+  let editingItem: SubmissionItem | null = null;
+
+  function show(el: HTMLElement) {
+    el.style.display = '';
+  }
+
+  function hide(el: HTMLElement) {
+    el.style.display = 'none';
+  }
+
+  /** 同时适用于文本与属性（含引号转义），避免注入到 title / data-* 时越界。 */
+  function escapeHtml(value: unknown): string {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function messageOf(err: unknown): string {
+    return err instanceof SubmissionError ? err.message : '网络或服务暂时不可用，请稍后重试。';
+  }
+
+  function setFeedback(title: string, detail = '', tone: Tone = 'info') {
+    feedbackTitleEl.textContent = title;
+    feedbackDetailEl.textContent = detail;
+    feedbackEl.dataset.tone = tone;
+    show(feedbackEl);
+  }
+
+  function clearFeedback() {
+    hide(feedbackEl);
+    feedbackTitleEl.textContent = '';
+    feedbackDetailEl.textContent = '';
+  }
+
+  function fieldValue(name: string): string {
+    const el = form.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[name="${name}"]`);
+    return (el?.value ?? '').trim();
+  }
+
+  function setField(name: string, value: string) {
+    const el = form.querySelector<HTMLInputElement | HTMLTextAreaElement>(`[name="${name}"]`);
+    if (el) el.value = value;
+  }
+
+  function collectForm(): SubmissionForm {
+    return {
+      blog_name: fieldValue('blog_name'),
+      site_url: fieldValue('site_url'),
+      feed_url: fieldValue('feed_url'),
+      author_name: fieldValue('author_name'),
+      description: fieldValue('description'),
+      contact: fieldValue('contact'),
+    };
+  }
+
+  /** 与后端 submission.validate 同口径：绝对 http(s)、长度上限按 rune 计。 */
+  function validHttpUrl(raw: string): boolean {
+    try {
+      const u = new URL(raw);
+      return (u.protocol === 'http:' || u.protocol === 'https:') && u.hostname !== '';
+    } catch {
+      return false;
+    }
+  }
+
+  function validateForm(body: SubmissionForm): string | null {
+    if (!body.blog_name) return '请填写博客名称。';
+    if ([...body.blog_name].length > 100) return '博客名称不能超过 100 字。';
+    if (!validHttpUrl(body.site_url)) return '请填写以 http:// 或 https:// 开头的站点地址。';
+    if (!validHttpUrl(body.feed_url)) return '请填写以 http:// 或 https:// 开头的 Feed 地址。';
+    if ([...body.author_name].length > 100) return '作者名不能超过 100 字。';
+    if ([...body.description].length > 500) return '简介不能超过 500 字。';
+    if ([...body.contact].length > 200) return '联系方式不能超过 200 字。';
+    return null;
+  }
+
+  /** 文案始终由 editingItem 推导，避免「编辑提交后」被旧按钮文案覆盖。 */
+  function setBusy(busy: boolean) {
+    submitBtn.disabled = busy;
+    loadMoreBtn.disabled = busy;
+    submitBtn.textContent = busy ? '处理中…' : editingItem ? '保存并重新提交' : '提交审核';
+    if (busy) show(busyEl);
+    else hide(busyEl);
+  }
+
+  /** 三个可选字段不在列表响应里（后端 submissionJSON 未暴露），编辑时留空即不覆盖。 */
+  function patchFields(body: SubmissionForm): Partial<SubmissionForm> {
+    const fields: Partial<SubmissionForm> = {
+      blog_name: body.blog_name,
+      site_url: body.site_url,
+      feed_url: body.feed_url,
+    };
+    if (body.author_name) fields.author_name = body.author_name;
+    if (body.description) fields.description = body.description;
+    if (body.contact) fields.contact = body.contact;
+    return fields;
+  }
+
+  function setEditing(item: SubmissionItem | null) {
+    editingItem = item;
+    if (item) {
+      formTitleEl.textContent = '修改申请资料';
+      submitBtn.textContent = '保存并重新提交';
+      show(cancelBtn);
+      show(editNoteEl);
+      setField('blog_name', item.blog_name);
+      setField('site_url', item.site_url);
+      setField('feed_url', item.feed_url);
+      setField('author_name', '');
+      setField('description', '');
+      setField('contact', '');
+      setFeedback('正在修改这份申请', '改好后点「保存并重新提交」，会重新跑一次自动检查。', 'info');
+      form.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    } else {
+      formTitleEl.textContent = '填写博客资料';
+      submitBtn.textContent = '提交审核';
+      hide(cancelBtn);
+      hide(editNoteEl);
+      form.reset();
+    }
+  }
+
+  /** 提交 / 重提统一的结果提示：pending_review 入队，draft 当场给出具体原因。 */
+  function showResult(res: SubmitResult) {
+    const check = normalizeCheck(res.auto_check_result);
+    if (res.status === 'pending_review') {
+      setFeedback('已提交审核，结果会通知你。', '自动检查通过：站点可达、Feed 可解析且有文章。', 'ok');
+    } else if (res.status === 'draft') {
+      setFeedback('自动检查未通过，申请保留为草稿。', `${checkFailureText(check)}。修改资料后可重新提交。`, 'warn');
+    } else {
+      setFeedback(`当前状态：${statusText(res.status)}`, '', 'info');
+    }
+  }
+
+  function stateTone(status: SubmissionStatus): Tone {
+    if (status === 'approved') return 'ok';
+    if (status === 'rejected') return 'error';
+    if (status === 'pending_review') return 'warn';
+    return 'info';
+  }
+
+  function cardHtml(item: SubmissionItem): string {
+    const editable = item.status === 'draft' || item.status === 'rejected';
+    const check = normalizeCheck(item.auto_check_result);
+    let note = '';
+    if (item.status === 'rejected' && item.reject_reason) {
+      note = `未通过原因：${item.reject_reason}`;
+    } else if (item.status === 'draft' && check) {
+      note = `自动检查：${checkFailureText(check)}`;
+    } else if (item.status === 'approved') {
+      note = '已收录并视为已认领，可以直接维护 feed 与资料。';
+    } else if (item.status === 'pending_review') {
+      note = '管理员会按「独立博客、原创为主、公开可访问、近期有更新」人工审核。';
+    }
+
+    return `
+      <article class="apply-card">
+        <div class="apply-card-top">
+          <div class="apply-card-heading">
+            <h3 class="apply-card-name">${escapeHtml(item.blog_name)}</h3>
+            <span class="apply-card-host">${escapeHtml(item.site_url)}</span>
+          </div>
+          <span class="status apply-status" data-tone="${stateTone(item.status)}">${escapeHtml(statusText(item.status))}</span>
+        </div>
+        <p class="apply-card-meta">Feed：${escapeHtml(item.feed_url)}</p>
+        <p class="apply-card-meta">提交于 ${escapeHtml(formatRelativeTime(item.created_at))}</p>
+        ${note ? `<p class="apply-card-note">${escapeHtml(note)}</p>` : ''}
+        ${
+          editable
+            ? `<div class="apply-card-actions">
+                <button class="btn" type="button" data-act="edit" data-id="${escapeHtml(item.id)}">修改资料</button>
+                <button class="btn btn--primary" type="button" data-act="resubmit" data-id="${escapeHtml(item.id)}">重新提交</button>
+              </div>`
+            : ''
+        }
+      </article>
+    `;
+  }
+
+  function renderList() {
+    listEl.innerHTML = items.map(cardHtml).join('');
+    if (items.length === 0) show(emptyEl);
+    else hide(emptyEl);
+    if (nextCursor && items.length > 0) show(moreEl);
+    else hide(moreEl);
+  }
+
+  async function loadMine(reset: boolean) {
+    if (isLoading) return;
+    isLoading = true;
+    if (reset) {
+      items = [];
+      nextCursor = null;
+    }
+    hide(listErrorEl);
+    hide(emptyEl);
+    show(loadingEl);
+    try {
+      const page = await listMine(reset ? null : nextCursor);
+      items = reset ? page.items : items.concat(page.items);
+      nextCursor = page.next_cursor ?? null;
+      renderList();
+    } catch (err) {
+      listEl.innerHTML = '';
+      hide(moreEl);
+      listErrorTextEl.textContent =
+        err instanceof SubmissionError && err.status === 401
+          ? '登录已失效，请重新登录后再查看申请。'
+          : messageOf(err);
+      show(listErrorEl);
+    } finally {
+      hide(loadingEl);
+      isLoading = false;
+    }
+  }
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const body = collectForm();
+    const invalid = validateForm(body);
+    if (invalid) {
+      setFeedback(invalid, '', 'error');
+      return;
+    }
+    setBusy(true);
+    try {
+      if (editingItem) {
+        const id = editingItem.id;
+        await patchSubmission(id, patchFields(body));
+        const res = await resubmitSubmission(id);
+        setEditing(null);
+        showResult(res);
+      } else {
+        const res = await createSubmission(body);
+        if (res.status === 'pending_review') form.reset();
+        showResult(res);
+      }
+      await loadMine(true);
+    } catch (err) {
+      setFeedback(messageOf(err), '', 'error');
+    } finally {
+      setBusy(false);
+    }
+  });
+
+  cancelBtn.addEventListener('click', () => {
+    setEditing(null);
+    clearFeedback();
+  });
+
+  listEl.addEventListener('click', async (event) => {
+    const target = event.target as HTMLElement | null;
+    const btn = target?.closest<HTMLButtonElement>('button[data-act]');
+    if (!btn) return;
+    const item = items.find((x) => x.id === btn.dataset.id);
+    if (!item) return;
+
+    if (btn.dataset.act === 'edit') {
+      setEditing(item);
+      return;
+    }
+    if (btn.dataset.act === 'resubmit') {
+      btn.disabled = true;
+      setBusy(true);
+      try {
+        const res = await resubmitSubmission(item.id);
+        showResult(res);
+        await loadMine(true);
+      } catch (err) {
+        setFeedback(messageOf(err), '', 'error');
+      } finally {
+        setBusy(false);
+        btn.disabled = false;
+      }
+    }
+  });
+
+  loadMoreBtn.addEventListener('click', () => void loadMine(false));
+  listRetryBtn.addEventListener('click', () => void loadMine(true));
+
+  async function start() {
+    hide(guestEl);
+    hide(fatalEl);
+    hide(mainEl);
+    try {
+      const user = await me();
+      if (!user) {
+        show(guestEl);
+        return;
+      }
+      show(mainEl);
+      await loadMine(true);
+    } catch (err) {
+      fatalTextEl.textContent = `暂时无法确认登录状态：${messageOf(err)}`;
+      show(fatalEl);
+    }
+  }
+
+  fatalRetryBtn.addEventListener('click', () => void start());
+
+  if (appEl) void start();
+</script>
+
+<style is:global>
+  .apply-panel {
+    padding: 22px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+  }
+
+  .apply-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 20px;
+    margin-top: 16px;
+  }
+
+  .apply-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .apply-field--wide {
+    grid-column: 1 / -1;
+  }
+
+  .apply-label {
+    color: var(--ink-soft);
+    font-size: 13px;
+  }
+
+  .apply-label em {
+    margin-left: 4px;
+    color: var(--ink-mute);
+    font-size: 12px;
+    font-style: normal;
+  }
+
+  .apply-input {
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 12px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 14px;
+  }
+
+  .apply-input:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 12%, transparent);
+  }
+
+  .apply-input::placeholder {
+    color: var(--ink-mute);
+  }
+
+  .apply-textarea {
+    resize: vertical;
+    line-height: 1.6;
+  }
+
+  .apply-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-top: 18px;
+  }
+
+  .apply-busy {
+    color: var(--ink-mute);
+    font-size: 13px;
+  }
+
+  .apply-feedback {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin-top: 16px;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    color: var(--ink-soft);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  .apply-feedback strong {
+    font-weight: 600;
+  }
+
+  .apply-feedback[data-tone='ok'] {
+    background: var(--ok-bg);
+    border-color: var(--ok-fg);
+    color: var(--ok-fg);
+  }
+
+  .apply-feedback[data-tone='warn'] {
+    background: var(--warn-bg);
+    border-color: var(--warn-fg);
+    color: var(--warn-fg);
+  }
+
+  .apply-feedback[data-tone='error'] {
+    background: var(--bad-bg);
+    border-color: var(--bad-fg);
+    color: var(--bad-fg);
+  }
+
+  .apply-list {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-top: 16px;
+  }
+
+  .apply-card {
+    padding: 18px 20px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+  }
+
+  .apply-card-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .apply-card-heading {
+    min-width: 0;
+  }
+
+  .apply-card-name {
+    margin: 0;
+    color: var(--ink);
+    font-size: 15px;
+    font-weight: 600;
+  }
+
+  .apply-card-host,
+  .apply-card-meta,
+  .apply-card-note {
+    margin: 4px 0 0;
+    overflow-wrap: anywhere;
+    color: var(--ink-mute);
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
+
+  .apply-card-note {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+    color: var(--ink-soft);
+  }
+
+  .apply-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 14px;
+  }
+
+  .status.apply-status::before {
+    background: currentColor;
+  }
+
+  .apply-status[data-tone='ok'] {
+    background: var(--ok-bg);
+    color: var(--ok-fg);
+  }
+
+  .apply-status[data-tone='warn'] {
+    background: var(--warn-bg);
+    color: var(--warn-fg);
+  }
+
+  .apply-status[data-tone='error'] {
+    background: var(--bad-bg);
+    color: var(--bad-fg);
+  }
+
+  .apply-status[data-tone='info'] {
+    background: var(--paper-2);
+    color: var(--ink-soft);
+  }
+
+  @media (max-width: 640px) {
+    .apply-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .apply-panel {
+      padding: 16px;
+    }
+  }
+</style>

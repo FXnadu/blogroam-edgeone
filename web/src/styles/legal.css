@@ -1,0 +1,246 @@
+/* 法律文本页共用排版（服务条款 / 隐私政策）---------------------------------
+   两页结构相同：页首说明 + 就地目录 + 编号小节 + 条款式条目。
+   样式放在这里而不是各自 <style> 里，是为了避免两份 300 行 CSS 逐渐跑偏；
+   Astro 的 scoped style 无法跨页复用，所以用全局文件 + legal- 前缀隔离命名。
+   颜色一律取 global.css 的令牌，不引入新色值。 */
+
+.legal {
+  max-width: 780px;
+}
+
+/* 页首元信息行：日期与适用范围，等宽小字，弱于正文。 */
+.legal-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin: 18px 0 0;
+  color: var(--ink-mute);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.01em;
+}
+
+/* 目录：条款页的章节数（14 节）超过两屏，就地展开比折叠省下的滚动更划算。 */
+.legal-toc {
+  margin: 26px 0 4px;
+  padding: 18px 20px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: color-mix(in oklab, var(--paper-2) 55%, transparent);
+}
+
+.legal-toc h2 {
+  margin: 0 0 10px;
+  color: var(--ink-mute);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.legal-toc ol {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 28px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.legal-toc a {
+  display: flex;
+  gap: 10px;
+  padding: 5px 0;
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  line-height: 1.5;
+  transition: color 0.15s ease;
+}
+
+.legal-toc a:hover {
+  color: var(--accent-text);
+}
+
+.legal-toc-num {
+  flex: 0 0 18px;
+  color: var(--ink-mute);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.75;
+}
+
+/* 小节标题沿用全局 .section-title（含分隔线），这里只补页头遮挡的锚点偏移。 */
+.legal .section-title {
+  margin-top: 40px;
+  scroll-margin-top: 84px;
+}
+
+.legal-num {
+  flex: 0 0 auto;
+  color: var(--ink-mute);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+}
+
+.legal-body {
+  margin: 12px 0 0;
+  color: var(--ink-soft);
+  font-size: 15px;
+  line-height: 1.85;
+  text-wrap: pretty;
+}
+
+.legal-body strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.legal-body--muted {
+  color: var(--ink-mute);
+  font-size: 13.5px;
+  line-height: 1.75;
+}
+
+.legal-body code {
+  padding: 2px 5px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface-2);
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+}
+
+/* 正文里的跨页引用（条款 ↔ 隐私政策）。全局 a 是 color: inherit + 无下划线，
+   放在整段正文里会完全看不出是链接，这里补回可见提示。 */
+.legal-body a,
+.legal-list a {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in oklab, var(--accent-text) 45%, transparent);
+  transition: text-decoration-color 0.15s ease;
+}
+
+.legal-body a:hover,
+.legal-list a:hover {
+  text-decoration-color: var(--accent-text);
+}
+
+/* 条目：编号用等宽小字压到左侧栏，正文行高与关于页一致。 */
+.legal-list {
+  counter-reset: clause;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid color-mix(in oklab, var(--line) 62%, transparent);
+}
+
+.legal-list > li {
+  position: relative;
+  counter-increment: clause;
+  padding: 13px 0 13px 36px;
+  border-bottom: 1px solid color-mix(in oklab, var(--line) 62%, transparent);
+  color: var(--ink-soft);
+  font-size: 14.5px;
+  line-height: 1.82;
+  text-wrap: pretty;
+}
+
+.legal-list > li::before {
+  content: counter(clause, decimal-leading-zero);
+  position: absolute;
+  top: 13px;
+  left: 0;
+  color: var(--ink-mute);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 2.05;
+}
+
+.legal-list > li strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.legal-list > li code {
+  padding: 1px 4px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface-2);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+/* 提示块：单独强调的「需要你知道」，不参与条目编号。 */
+.legal-note {
+  margin: 18px 0 0;
+  padding: 14px 18px;
+  border-left: 2px solid var(--line-strong);
+  background: color-mix(in oklab, var(--paper-2) 48%, transparent);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.legal-note p {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  line-height: 1.78;
+  text-wrap: pretty;
+}
+
+.legal-contact {
+  margin: 14px 0 0;
+}
+
+.legal-contact a {
+  display: inline-block;
+  padding-bottom: 2px;
+  border-bottom: 1px solid var(--line-strong);
+  color: var(--accent-text);
+  font-family: var(--font-mono);
+  font-size: 15px;
+  transition: border-color 0.15s ease;
+}
+
+.legal-contact a:hover {
+  border-color: var(--accent-text);
+}
+
+.legal-end {
+  margin-top: 44px;
+  padding: 22px 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: color-mix(in oklab, var(--paper-2) 65%, transparent);
+}
+
+.legal-end p {
+  margin: 0 0 14px;
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+.legal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+@media (max-width: 680px) {
+  .legal-toc ol {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .legal-list > li {
+    padding-left: 30px;
+  }
+
+  .legal-end {
+    padding: 18px;
+  }
+}

@@ -3,6 +3,7 @@ export interface Article {
   title: string;
   blog_id: string;
   blog_name: string;
+  blog_icon_url: string | null;
   author: string | null;
   published_at: string;
   url: string;
@@ -27,6 +28,7 @@ export interface Blog {
   id: string;
   name: string;
   site_url: string;
+  icon_url: string | null;
   status: 'normal' | 'abnormal' | 'offline';
   last_success_at: string | null;
   description: string | null;
@@ -40,6 +42,7 @@ export interface BlogListItem extends Blog {
 export interface BlogsResponse {
   items: BlogListItem[];
   next_cursor: string | null;
+  total: number;
 }
 
 export interface BlogDetailResponse {

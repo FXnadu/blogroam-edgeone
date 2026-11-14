@@ -23,6 +23,15 @@ type FetchedItem struct {
 // FetchedFeed 是一次抓取解析的结果。
 type FetchedFeed struct {
 	Items []FetchedItem
+	// IconURL 是 feed 级站点图标（RSS channel image / Atom logo / JSON Feed
+	// icon 的绝对地址）；空 = feed 未声明，由 IconResolver 回落到首页解析。
+	IconURL string
+}
+
+// IconResolver 是站点图标的可选解析能力（由抓取适配器实现，结构 §4.1）。
+// ingest 仅在 blogs.icon_url 为空且 feed 未声明图标时调用；错误由调用方忽略。
+type IconResolver interface {
+	ResolveIcon(ctx context.Context, s *model.Source) (string, error)
 }
 
 // FeedFetcher 是抓取+解析端口：输入源，输出领域形态的元数据。

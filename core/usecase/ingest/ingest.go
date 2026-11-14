@@ -25,17 +25,30 @@ type UseCase struct {
 	articles port.ArticleWriter
 	bus      port.Publisher
 	clock    port.Clock
+	icons    port.IconStore
+}
+
+// Option 是可选的装配能力（保持既有 New 调用兼容）。
+type Option func(*UseCase)
+
+// WithIconStore 启用站点图标持久化（迁移 0004；未注入则跳过图标同步）。
+func WithIconStore(store port.IconStore) Option {
+	return func(uc *UseCase) { uc.icons = store }
 }
 
 // New 构造用例；手写装配，不引入 DI 框架（结构 §7）。
-func New(sources port.SourceRepository, fetcher port.FeedFetcher, articles port.ArticleWriter, bus port.Publisher, clock port.Clock) *UseCase {
-	return &UseCase{
+func New(sources port.SourceRepository, fetcher port.FeedFetcher, articles port.ArticleWriter, bus port.Publisher, clock port.Clock, opts ...Option) *UseCase {
+	uc := &UseCase{
 		sources:  sources,
 		fetcher:  fetcher,
 		articles: articles,
 		bus:      bus,
 		clock:    clock,
 	}
+	for _, opt := range opts {
+		opt(uc)
+	}
+	return uc
 }
 
 // RunStats 是一轮抓取的统计（口径对齐 X-02 crawl_runs：sources_due / sources_ok /
@@ -56,7 +69,8 @@ func (uc *UseCase) IngestSource(ctx context.Context, s *model.Source) (int, erro
 		return 0, fmt.Errorf("fetch source %s: %w", s.ID, err)
 	}
 	if feed == nil || len(feed.Items) == 0 {
-		return 0, nil // 304 或空 feed：无新文章，源视为健康
+		uc.syncIcon(ctx, s, feed) // 304 或空 feed：无新文章，仍尽量补全图标
+		return 0, nil             // 源视为健康
 	}
 	items := make([]*model.Article, 0, len(feed.Items))
 	for i := range feed.Items {
@@ -94,7 +108,54 @@ func (uc *UseCase) IngestSource(ctx context.Context, s *model.Source) (int, erro
 			)
 		}
 	}
+	// 图标同步放在文章落库之后，并拥有独立预算（见 syncIcon）：
+	// 首页解析慢不会挤占单源抓取超时，更不会把源判失败。
+	uc.syncIcon(ctx, s, feed)
 	return len(inserted), nil
+}
+
+// syncIcon 同步站点图标（迁移 0004）：feed 声明优先，缺失且库中为空时
+// 由适配器解析首页；失败只记日志，绝不影响抓取结果。
+func (uc *UseCase) syncIcon(ctx context.Context, s *model.Source, feed *port.FetchedFeed) {
+	if uc.icons == nil {
+		return
+	}
+	icon := ""
+	if feed != nil {
+		icon = feed.IconURL
+	}
+	if icon == "" && s.IconURL == "" {
+		resolver, ok := uc.fetcher.(port.IconResolver)
+		if !ok {
+			return
+		}
+		// 解析与落库各自独立预算：图标是展示增强，既不占 10s 抓取预算，
+		// 也不会因为首页慢而连兜底 URL 都写不进去。
+		resolveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		resolved, err := resolver.ResolveIcon(resolveCtx, s)
+		cancel()
+		if err != nil {
+			slog.DebugContext(ctx, "ingest_icon_resolve_failed",
+				"feature", "F-01",
+				"source_id", s.ID.String(),
+				"error", err.Error(),
+			)
+			return
+		}
+		icon = resolved
+	}
+	if icon == "" || icon == s.IconURL {
+		return
+	}
+	saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+	defer cancel()
+	if err := uc.icons.SaveIcon(saveCtx, s.ID, icon); err != nil {
+		slog.WarnContext(ctx, "ingest_icon_save_failed",
+			"feature", "F-01",
+			"source_id", s.ID.String(),
+			"error", err.Error(),
+		)
+	}
 }
 
 // RunRound 顺序执行一轮：ListDue → 逐源 IngestSource → 失败 MarkFailure。

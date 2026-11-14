@@ -16,7 +16,7 @@ const { id } = Astro.props;
   </div>
 
   <div id="blog-detail-error" class="state state--error" style="display: none;">
-    <span class="state-icon">!</span>
+    <span class="state-icon state-icon--alert"></span>
     <p>没能加载这个博客，可能已被移除或链接有误。</p>
     <button id="blog-detail-retry" class="btn">重新加载</button>
   </div>
@@ -35,7 +35,7 @@ const { id } = Astro.props;
 <script>
   import { fetchBlog, fetchBlogArticles, statusText } from '../lib/api.ts';
   import { formatRelativeTime } from '../lib/date.ts';
-  import { hostOf, monogramOf } from '../lib/site.ts';
+  import { avatarHtml, hostOf } from '../lib/site.ts';
   import type { Article, Blog, BlogDetailResponse } from '../types';
 
   // 注意：不能用 define:vars 传参——那会把脚本降级为内联经典脚本，
@@ -79,7 +79,7 @@ const { id } = Astro.props;
     return `
       <article class="blog-profile">
         <div class="blog-profile-top">
-          <span class="monogram" aria-hidden="true">${escapeHtml(monogramOf(blog.name))}</span>
+          ${avatarHtml(blog.name, blog.icon_url, 'monogram')}
           <div class="blog-profile-title">
             <h1 class="blog-profile-name">${escapeHtml(blog.name)}</h1>
             <div class="blog-profile-badges">
@@ -161,7 +161,7 @@ const { id } = Astro.props;
 
       if (data.items.length === 0 && !articlesListEl.innerHTML.trim()) {
         articlesListEl.innerHTML =
-          '<div class="state"><span class="state-icon">…</span><p>这个博客还没有抓取到文章。</p></div>';
+          '<div class="state"><span class="state-icon state-icon--dots"></span><p>这个博客还没有抓取到文章。</p></div>';
       } else {
         articlesListEl.insertAdjacentHTML('beforeend', data.items.map(renderArticle).join(''));
       }
