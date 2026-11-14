@@ -6,8 +6,21 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function mockFileFromPath(path) {
+  const pathname = path.split('?')[0];
+  const segments = pathname.replace(/^\/api\/v1\/?/, '').split('/').filter(Boolean);
+
+  if (segments[0] === 'blogs' && segments.length === 2) {
+    return 'blog';
+  }
+  if (segments[0] === 'blogs' && segments.length === 3 && segments[2] === 'articles') {
+    return 'blog-articles';
+  }
+  return segments[0] ?? 'unknown';
+}
+
 async function mockFetch(path) {
-  const file = path.replace('/api/v1/', '').replace(/\//g, '-');
+  const file = mockFileFromPath(path);
   const res = await fetch(`/mock/${file}.json`);
   if (!res.ok) throw new Error(`mock fetch failed: ${res.status}`);
   await sleep(MOCK_DELAY);
@@ -80,9 +93,13 @@ function formatDate(iso) {
   return date.toLocaleDateString('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' });
 }
 
+function beijingDateString(date) {
+  return (date ?? new Date()).toLocaleDateString('sv', { timeZone: 'Asia/Shanghai' });
+}
+
 function formatDayGroup(dayGroup) {
-  const today = new Date().toISOString().slice(0, 10);
-  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const today = beijingDateString();
+  const yesterday = beijingDateString(new Date(Date.now() - 86400000));
   if (dayGroup === today) return '今天';
   if (dayGroup === yesterday) return '昨天';
   const date = new Date(dayGroup);

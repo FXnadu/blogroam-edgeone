@@ -2,19 +2,47 @@
 ---
 
 <div id="search-app">
-  <form id="search-form" class="search-form">
-    <input id="search-input" type="text" placeholder="输入关键词搜索文章…" class="search-input" />
-    <button type="submit" class="btn">搜索</button>
+  <form id="search-form" class="search-bar" role="search">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <circle cx="11" cy="11" r="7"></circle>
+      <path d="m20 20-3.5-3.5" stroke-linecap="round"></path>
+    </svg>
+    <input
+      id="search-input"
+      type="search"
+      placeholder="搜索标题或摘要，比如「SQLite」「独立博客」…"
+      class="search-input"
+      autocomplete="off"
+      aria-label="搜索关键词"
+    />
+    <button type="submit" class="btn btn--primary">搜索</button>
   </form>
-  <div id="search-tag" class="search-tag" style="display: none;">
-    当前 tag：<span id="search-tag-name"></span>
-    <button id="search-clear-tag" type="button" class="btn-link">清除</button>
+
+  <div id="search-tag" class="search-filter" style="display: none;">
+    <span>正在按标签筛选：<strong id="search-tag-name"></strong></span>
+    <button id="search-clear-tag" type="button" class="btn-link">清除筛选</button>
   </div>
-  <div id="search-loading" class="loading" style="display: none;">搜索中…</div>
-  <div id="search-empty" class="empty" style="display: none;">没有找到相关文章，试试更短的关键词。</div>
-  <div id="search-error" class="error" style="display: none;">加载失败，<button id="search-retry" class="btn">重试</button></div>
-  <div id="search-results"></div>
-  <div id="search-more" style="text-align: center; margin: 1.5rem 0; display: none;">
+
+  <div id="search-loading" class="skeleton-list" style="display: none;" aria-hidden="true">
+    <div class="skeleton skeleton-row"></div>
+    <div class="skeleton skeleton-row"></div>
+    <div class="skeleton skeleton-row"></div>
+  </div>
+
+  <div id="search-empty" class="state" style="display: none;">
+    <span class="state-icon">?</span>
+    <p>没有找到相关文章。换个更短的关键词，或者去掉标签筛选再试试。</p>
+  </div>
+
+  <div id="search-error" class="state state--error" style="display: none;">
+    <span class="state-icon">!</span>
+    <p>搜索失败，请稍后再试。</p>
+    <button id="search-retry" class="btn">重新搜索</button>
+  </div>
+
+  <div id="search-results" class="timeline"></div>
+
+  <div id="search-more" class="more" style="display: none;">
     <button id="search-load-more" class="btn">加载更多</button>
   </div>
 </div>
@@ -22,7 +50,7 @@
 <script>
   import { searchArticles } from '../lib/api.ts';
   import { formatRelativeTime } from '../lib/date.ts';
-  import type { Article, SearchResponse } from '../types.ts';
+  import type { Article, SearchResponse } from '../types';
 
   const form = document.getElementById('search-form') as HTMLFormElement;
   const input = document.getElementById('search-input') as HTMLInputElement;
@@ -42,6 +70,14 @@
   let nextCursor: string | null = null;
   let isLoading = false;
 
+  function show(el: HTMLElement) {
+    el.style.display = '';
+  }
+
+  function hide(el: HTMLElement) {
+    el.style.display = 'none';
+  }
+
   function escapeHtml(text: string) {
     const div = document.createElement('div');
     div.textContent = text;
@@ -49,18 +85,25 @@
   }
 
   function renderArticle(article: Article) {
-    const tagsHtml = article.tags.map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join('');
+    const tagsHtml = article.tags
+      .map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`)
+      .join('');
+    const authorHtml =
+      article.author && article.author !== article.blog_name
+        ? `<span class="entry-sep"></span><span class="entry-author">${escapeHtml(article.author)}</span>`
+        : '';
+
     return `
-      <article class="result-card">
-        <a href="${escapeHtml(article.url)}" target="_blank" rel="noopener noreferrer" class="result-link">
-          <h3 class="result-title">${escapeHtml(article.title)}</h3>
-          <div class="result-meta">
-            <span class="result-source">${escapeHtml(article.blog_name)}</span>
-            ${article.author && article.author !== article.blog_name ? `<span>· ${escapeHtml(article.author)}</span>` : ''}
-            <span title="${escapeHtml(article.published_at)}">· ${formatRelativeTime(article.published_at)}</span>
+      <article class="entry">
+        <a href="${escapeHtml(article.url)}" target="_blank" rel="noopener noreferrer" class="entry-link">
+          <div class="entry-meta">
+            <span class="entry-source">${escapeHtml(article.blog_name)}</span>
+            ${authorHtml}
+            <span class="entry-time" title="${escapeHtml(article.published_at)}">${formatRelativeTime(article.published_at)}</span>
           </div>
-          ${article.summary ? `<p class="result-summary">${escapeHtml(article.summary)}</p>` : ''}
-          ${article.tags.length ? `<div class="result-tags">${tagsHtml}</div>` : ''}
+          <h3 class="entry-title">${escapeHtml(article.title)}</h3>
+          ${article.summary ? `<p class="entry-summary">${escapeHtml(article.summary)}</p>` : ''}
+          ${article.tags.length ? `<div class="entry-foot">${tagsHtml}</div>` : ''}
         </a>
       </article>
     `;
@@ -69,11 +112,13 @@
   async function doSearch(append = false) {
     if (isLoading) return;
     isLoading = true;
-    loadingEl.style.display = 'block';
-    errorEl.style.display = 'none';
+    loadMoreBtn.disabled = true;
+    show(loadingEl);
+    hide(errorEl);
     if (!append) {
       resultsEl.innerHTML = '';
       nextCursor = null;
+      hide(moreEl);
     }
 
     try {
@@ -81,21 +126,26 @@
       nextCursor = data.next_cursor;
 
       if (data.items.length === 0 && !append) {
-        emptyEl.style.display = 'block';
-        loadingEl.style.display = 'none';
+        hide(loadingEl);
+        show(emptyEl);
         return;
       }
 
-      emptyEl.style.display = 'none';
+      hide(emptyEl);
       resultsEl.insertAdjacentHTML('beforeend', data.items.map(renderArticle).join(''));
-      moreEl.style.display = nextCursor ? 'block' : 'none';
-      loadingEl.style.display = 'none';
+      hide(loadingEl);
+      if (nextCursor) {
+        show(moreEl);
+      } else {
+        hide(moreEl);
+      }
     } catch (err) {
       console.error(err);
-      loadingEl.style.display = 'none';
-      errorEl.style.display = 'block';
+      hide(loadingEl);
+      show(errorEl);
     } finally {
       isLoading = false;
+      loadMoreBtn.disabled = false;
     }
   }
 
@@ -107,20 +157,20 @@
 
   clearTagBtn.addEventListener('click', () => {
     currentTag = '';
-    tagEl.style.display = 'none';
+    hide(tagEl);
     doSearch(false);
   });
 
   loadMoreBtn.addEventListener('click', () => doSearch(true));
   retryBtn.addEventListener('click', () => doSearch(false));
 
-  // Check URL params for tag
+  // 从 URL 恢复查询条件（标签入口带 ?tag=，搜索结果可分享 ?q=）
   const params = new URLSearchParams(window.location.search);
   const tagParam = params.get('tag');
   if (tagParam) {
     currentTag = tagParam;
     tagNameEl.textContent = currentTag;
-    tagEl.style.display = 'block';
+    show(tagEl);
   }
   const qParam = params.get('q');
   if (qParam) {
@@ -129,87 +179,3 @@
   }
   doSearch(false);
 </script>
-
-<style>
-  .search-form {
-    display: flex;
-    gap: 0.5rem;
-    margin: 1.5rem 0;
-  }
-  .search-input {
-    flex: 1;
-    padding: 0.5rem 0.75rem;
-    border: 1px solid #d1d5db;
-    border-radius: 0.375rem;
-    font-size: 1rem;
-  }
-  .search-tag {
-    margin-bottom: 1rem;
-    font-size: 0.95rem;
-    color: #374151;
-  }
-  .btn-link {
-    margin-left: 0.5rem;
-    background: none;
-    border: none;
-    color: #2563eb;
-    cursor: pointer;
-    font-size: 0.9rem;
-  }
-  .result-card {
-    background: #fff;
-    border: 1px solid #e5e7eb;
-    border-radius: 0.5rem;
-    padding: 1rem;
-    margin-bottom: 0.75rem;
-    transition: box-shadow 0.15s ease;
-  }
-  .result-card:hover {
-    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
-  }
-  .result-link {
-    display: block;
-    text-decoration: none;
-    color: inherit;
-  }
-  .result-title {
-    margin: 0 0 0.5rem;
-    font-size: 1.05rem;
-    font-weight: 600;
-    color: #111827;
-    line-height: 1.4;
-  }
-  .result-meta {
-    font-size: 0.85rem;
-    color: #6b7280;
-    margin-bottom: 0.5rem;
-  }
-  .result-source {
-    color: #2563eb;
-    font-weight: 500;
-  }
-  .result-summary {
-    margin: 0.5rem 0 0;
-    font-size: 0.95rem;
-    color: #4b5563;
-    line-height: 1.5;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-  .result-tags {
-    margin-top: 0.75rem;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-  }
-  .tag {
-    display: inline-block;
-    padding: 0.15rem 0.5rem;
-    border-radius: 0.25rem;
-    background: #f3f4f6;
-    color: #4b5563;
-    font-size: 0.8rem;
-  }
-</style>

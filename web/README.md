@@ -1,6 +1,6 @@
-# BlogRoam Web
+# 博客漫游 · Web 前端
 
-Astro 静态外壳 + 岛屿 CSR 前端。
+Astro 静态外壳 + 岛屿 CSR 前端。中文名「博客漫游」，英文标识 `BlogRoam`。
 
 ## 目录
 
@@ -43,7 +43,13 @@ node static-preview/server.js
 
 ## 接口说明
 
-运行时数据来自 `/api/v1/*`，目前使用 `public/mock/*.json` 作为 mock。等后端真实 API 就绪后，修改 `src/lib/api.ts` 中的 `mockFetch` 为真实 fetch 即可。
+运行时默认请求后端 `/api/v1/*`。`npm run dev` 时 `astro.config.mjs` 已把 `/api` 代理到
+`http://127.0.0.1:8090`（先启动 `go run ./cmd/serve`）；生产环境由 `deploy/Caddyfile`
+反代同一路径，前后端同源，无需跨域配置。
+
+需要离线看效果时设 `PUBLIC_USE_MOCK=1`，`src/lib/api.ts` 会改读 `public/mock/*.json`
+（同源引用 `testdata/api/v1/`）。`static-preview/` 是独立的免构建静态预览，
+始终使用 mock 数据，仅用于效果验证，不参与联调。
 
 ## 边界
 

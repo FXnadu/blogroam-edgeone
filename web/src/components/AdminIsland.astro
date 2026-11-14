@@ -1,0 +1,488 @@
+---
+// 独立极简管理后台岛屿：数据全部 CSR 拉取，纯 DOM 渲染。
+// 列表 / 卡片节点由 innerHTML 注入，Astro scoped 样式不会命中这些节点，
+// 因此这里不写组件 <style>：结构复用 global.css 的全局类与设计令牌，
+// 少量布局差异用行内 style（配合 CSS 变量）表达，保持编辑纸感。
+---
+
+<div id="admin-app">
+  <!-- 加载骨架 -->
+  <div id="admin-loading" class="skeleton-list" aria-hidden="true">
+    <div class="skeleton skeleton-row"></div>
+    <div class="skeleton skeleton-row"></div>
+    <div class="skeleton skeleton-row"></div>
+  </div>
+
+  <!-- 401 / 403：未登录或非管理员 -->
+  <div id="admin-need-login" class="state" style="display: none;">
+    <span class="state-icon">·</span>
+    <p>请先登录管理员账号</p>
+  </div>
+
+  <!-- 加载失败 -->
+  <div id="admin-error" class="state state--error" style="display: none;">
+    <span class="state-icon">!</span>
+    <p id="admin-error-msg">加载失败，可能是网络或服务暂时不可用。</p>
+    <button id="admin-retry" class="btn" type="button">重新加载</button>
+  </div>
+
+  <div id="admin-content" style="display: none;">
+    <p id="admin-notice" role="status" aria-live="polite" style="min-height: 1.6em; margin: 0 0 4px; font-size: 13px; color: var(--ink-mute);"></p>
+
+    <h2 class="section-title">概览</h2>
+    <div id="admin-stats" class="blog-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));"></div>
+
+    <h2 class="section-title">手动加源</h2>
+    <form id="admin-add-form" style="display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin: 6px 0 4px;">
+      <label style="flex: 1 1 200px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-soft);">
+        <span>博客名称</span>
+        <div class="search-bar" style="margin: 0; padding: 2px 2px 2px 12px;">
+          <input class="search-input" name="blog_name" type="text" inputmode="text" placeholder="例如：某某的独立博客" required />
+        </div>
+      </label>
+      <label style="flex: 1 1 200px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-soft);">
+        <span>站点地址</span>
+        <div class="search-bar" style="margin: 0; padding: 2px 2px 2px 12px;">
+          <input class="search-input" name="site_url" type="text" inputmode="url" placeholder="https://example.com" required />
+        </div>
+      </label>
+      <label style="flex: 1 1 200px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-soft);">
+        <span>Feed 地址</span>
+        <div class="search-bar" style="margin: 0; padding: 2px 2px 2px 12px;">
+          <input class="search-input" name="feed_url" type="text" inputmode="url" placeholder="https://example.com/feed.xml" required />
+        </div>
+      </label>
+      <button class="btn btn--primary" type="submit" style="height: 40px;">添加源</button>
+    </form>
+
+    <h2 class="section-title">入驻审核队列</h2>
+    <div id="admin-submissions" style="display: flex; flex-direction: column; gap: 12px;"></div>
+
+    <h2 class="section-title">认领人工兜底队列</h2>
+    <div id="admin-claims" style="display: flex; flex-direction: column; gap: 12px;"></div>
+
+    <h2 class="section-title">异常源列表</h2>
+    <div id="admin-sources" style="display: flex; flex-direction: column; gap: 12px;"></div>
+  </div>
+</div>
+
+<script>
+  import {
+    AdminError,
+    getStats,
+    getSubmissionQueue,
+    getClaimQueue,
+    getAbnormalSources,
+    addSource,
+    decideSubmission,
+    decideClaim,
+    retrySource,
+    offlineSource,
+    updateSource,
+  } from '../lib/admin.ts';
+  import type {
+    AdminStats,
+    SubmissionItem,
+    ClaimItem,
+    SourceItem,
+  } from '../lib/admin.ts';
+  import { monogramOf } from '../lib/site.ts';
+
+  const appEl = document.getElementById('admin-app') as HTMLElement;
+  const loadingEl = document.getElementById('admin-loading') as HTMLElement;
+  const needLoginEl = document.getElementById('admin-need-login') as HTMLElement;
+  const errorEl = document.getElementById('admin-error') as HTMLElement;
+  const errorMsgEl = document.getElementById('admin-error-msg') as HTMLElement;
+  const retryBtn = document.getElementById('admin-retry') as HTMLButtonElement;
+  const contentEl = document.getElementById('admin-content') as HTMLElement;
+  const noticeEl = document.getElementById('admin-notice') as HTMLElement;
+  const statsEl = document.getElementById('admin-stats') as HTMLElement;
+  const submissionsEl = document.getElementById('admin-submissions') as HTMLElement;
+  const claimsEl = document.getElementById('admin-claims') as HTMLElement;
+  const sourcesEl = document.getElementById('admin-sources') as HTMLElement;
+  const addForm = document.getElementById('admin-add-form') as HTMLFormElement;
+
+  function show(el: HTMLElement) {
+    el.style.display = '';
+  }
+
+  function hide(el: HTMLElement) {
+    el.style.display = 'none';
+  }
+
+  /** 同时适用于文本与属性（含引号转义），避免注入到 href/value/title/data-* 时越界。 */
+  function escapeHtml(value: unknown): string {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  /** 仅允许 http(s) 链接，避免 href 被塞入 javascript: 等可执行协议。 */
+  function safeHttpUrl(url: string): string {
+    try {
+      const parsed = new URL(url);
+      return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : '';
+    } catch {
+      return '';
+    }
+  }
+
+  function isAuthError(err: unknown): boolean {
+    return err instanceof AdminError && (err.status === 401 || err.status === 403);
+  }
+
+  function messageOf(err: unknown): string {
+    return err instanceof AdminError ? err.message : '网络或服务暂时不可用，请稍后重试。';
+  }
+
+  function notice(text: string, kind: 'ok' | 'bad' | 'mute' = 'mute') {
+    noticeEl.textContent = text;
+    noticeEl.style.color =
+      kind === 'ok' ? 'var(--ok-fg)' : kind === 'bad' ? 'var(--bad-fg)' : 'var(--ink-mute)';
+  }
+
+  function setBusy(busy: boolean) {
+    appEl.querySelectorAll<HTMLButtonElement>('button').forEach((btn) => {
+      btn.disabled = busy;
+    });
+  }
+
+  /* ------------------------------- 渲染 ---------------------------------- */
+
+  function renderStats(stats: AdminStats) {
+    const cards: Array<[string, number]> = [
+      ['收录源数', stats.sources],
+      ['文章数', stats.articles],
+      ['异常源数', stats.abnormal],
+      ['认领数', stats.claims],
+    ];
+    statsEl.innerHTML = cards
+      .map(
+        ([label, value]) => `
+          <div class="blog-card">
+            <div class="blog-link">
+              <span style="font-size: 13px; color: var(--ink-mute);">${escapeHtml(label)}</span>
+              <div style="margin-top: 8px; font-family: var(--font-serif); font-size: 30px; font-weight: 700; line-height: 1.15; color: var(--ink);">${escapeHtml(value)}</div>
+            </div>
+          </div>
+        `
+      )
+      .join('');
+  }
+
+  function emptyHtml(text: string) {
+    return `<p style="margin: 0; color: var(--ink-mute); font-size: 13.5px;">${escapeHtml(text)}</p>`;
+  }
+
+  interface QueueCard {
+    monogram: string;
+    name: string;
+    host: string;
+    desc: string;
+    status: string;
+    createdAt: string;
+    id: string;
+  }
+
+  /** 入驻 / 认领共用卡片：通过 / 拒绝（拒绝时展开必填原因）。 */
+  function queueCardHtml(c: QueueCard): string {
+    return `
+      <div class="blog-card">
+        <div class="blog-link">
+          <div class="blog-top">
+            <span class="monogram">${escapeHtml(c.monogram)}</span>
+            <div class="blog-heading">
+              <h3 class="blog-name">${escapeHtml(c.name)}</h3>
+              <span class="blog-host" title="${escapeHtml(c.host)}">${escapeHtml(c.host)}</span>
+            </div>
+            <span class="status">${escapeHtml(c.status)}</span>
+          </div>
+          <p class="blog-desc">${escapeHtml(c.desc)}</p>
+          <div class="entry-meta" style="margin-top: 10px;">
+            <span>提交于 ${escapeHtml(c.createdAt)}</span>
+          </div>
+          <div class="search-bar" data-role="reason-bar" style="display: none; margin: 10px 0 0; padding: 3px 3px 3px 12px;">
+            <input class="search-input" type="text" data-role="reason" placeholder="拒绝原因（必填）" />
+          </div>
+          <div class="entry-foot" style="gap: 8px; margin-top: 12px;">
+            <button class="btn btn--primary" type="button" data-act="approve" data-id="${escapeHtml(c.id)}">通过</button>
+            <button class="btn" type="button" data-act="reject" data-id="${escapeHtml(c.id)}">拒绝</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderSubmissions(items: SubmissionItem[]) {
+    submissionsEl.innerHTML = items.length
+      ? items
+          .map((item) =>
+            queueCardHtml({
+              monogram: monogramOf(item.blog_name),
+              name: item.blog_name,
+              host: item.site_url,
+              desc: `Feed：${item.feed_url}`,
+              status: item.status,
+              createdAt: item.created_at,
+              id: item.id,
+            })
+          )
+          .join('')
+      : emptyHtml('队列为空，暂无待审核的入驻申请。');
+  }
+
+  function renderClaims(items: ClaimItem[]) {
+    claimsEl.innerHTML = items.length
+      ? items
+          .map((item) =>
+            queueCardHtml({
+              monogram: '领',
+              name: `认领 #${item.id.slice(0, 8)}`,
+              host: `blog_id：${item.blog_id} · user_id：${item.user_id}`,
+              desc: `方式：${item.method} · 验证内容：${item.challenge || '—'}`,
+              status: item.status,
+              createdAt: item.created_at,
+              id: item.id,
+            })
+          )
+          .join('')
+      : emptyHtml('队列为空，暂无待人工兜底的认领。');
+  }
+
+  function statusClass(status: string): string {
+    if (status === 'normal') return 'status--normal';
+    if (status === 'abnormal') return 'status--abnormal';
+    if (status === 'offline') return 'status--offline';
+    return '';
+  }
+
+  function statusLabel(status: string): string {
+    switch (status) {
+      case 'normal':
+        return '正常';
+      case 'abnormal':
+        return '异常';
+      case 'offline':
+        return '已下架';
+      default:
+        return status;
+    }
+  }
+
+  /** 异常源卡片：重试 / 编辑 feed / 下架，编辑时展开 Feed 输入框。 */
+  function sourceCardHtml(s: SourceItem): string {
+    const safeSite = safeHttpUrl(s.site_url);
+    const siteHtml = safeSite
+      ? `<a class="blog-host" href="${escapeHtml(safeSite)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(s.site_url)}">${escapeHtml(s.site_url)}</a>`
+      : `<span class="blog-host" title="${escapeHtml(s.site_url)}">${escapeHtml(s.site_url)}</span>`;
+    return `
+      <div class="blog-card">
+        <div class="blog-link">
+          <div class="blog-top">
+            <span class="monogram">${escapeHtml(monogramOf(s.name))}</span>
+            <div class="blog-heading">
+              <h3 class="blog-name">${escapeHtml(s.name)}</h3>
+              ${siteHtml}
+            </div>
+            <span class="status ${statusClass(s.status)}">${escapeHtml(statusLabel(s.status))}</span>
+          </div>
+          <p class="blog-desc">${escapeHtml(s.feed_url)}</p>
+          <div class="entry-meta" style="margin-top: 10px;">
+            <span>连续失败 ${escapeHtml(s.consecutive_failures)} 次</span>
+            <span class="entry-sep"></span>
+            <span>最近检查 ${escapeHtml(s.last_checked_at)}</span>
+          </div>
+          <p class="blog-desc" style="margin-top: 6px;">失败原因：${escapeHtml(s.last_failure_reason || '暂无')}</p>
+          <div class="search-bar" data-role="edit-bar" style="display: none; margin: 10px 0 0; padding: 3px 3px 3px 12px;">
+            <input class="search-input" type="text" data-role="edit-feed" value="${escapeHtml(s.feed_url)}" placeholder="新的 Feed 地址" />
+          </div>
+          <div class="entry-foot" style="gap: 8px; margin-top: 12px;">
+            <button class="btn" type="button" data-act="retry" data-id="${escapeHtml(s.id)}">重试</button>
+            <button class="btn" type="button" data-act="edit" data-id="${escapeHtml(s.id)}">编辑 feed</button>
+            <button class="btn btn--primary" type="button" data-act="save" data-id="${escapeHtml(s.id)}" style="display: none;">保存</button>
+            <button class="btn" type="button" data-act="offline" data-id="${escapeHtml(s.id)}">下架</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderSources(items: SourceItem[]) {
+    sourcesEl.innerHTML = items.length
+      ? items.map(sourceCardHtml).join('')
+      : emptyHtml('暂无异常源，一切正常。');
+  }
+
+  /* ------------------------- 加载 / 刷新 / 操作 ---------------------------- */
+
+  /** 拉取并渲染全部数据；initial=true 时管理加载/错误状态，否则只刷新列表。 */
+  async function loadAll(initial = false): Promise<boolean> {
+    if (initial) {
+      show(loadingEl);
+      hide(errorEl);
+      hide(needLoginEl);
+      hide(contentEl);
+    } else {
+      notice('正在刷新…', 'mute');
+    }
+    setBusy(true);
+    try {
+      const [stats, submissions, claims, sources] = await Promise.all([
+        getStats(),
+        getSubmissionQueue(),
+        getClaimQueue(),
+        getAbnormalSources(),
+      ]);
+      renderStats(stats);
+      renderSubmissions(submissions.items);
+      renderClaims(claims.items);
+      renderSources(sources.items);
+      if (initial) {
+        hide(loadingEl);
+        show(contentEl);
+      }
+      return true;
+    } catch (err) {
+      if (initial) hide(loadingEl);
+      if (isAuthError(err)) {
+        hide(contentEl);
+        show(needLoginEl);
+      } else if (initial) {
+        errorMsgEl.textContent = messageOf(err);
+        show(errorEl);
+      } else {
+        notice(messageOf(err), 'bad');
+      }
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  /** 执行写操作并在成功后刷新；统一处理鉴权失效与错误提示。 */
+  async function runAction(fn: () => Promise<unknown>, successText: string) {
+    try {
+      await fn();
+      const ok = await loadAll(false);
+      if (ok) notice(successText, 'ok');
+    } catch (err) {
+      if (isAuthError(err)) {
+        hide(contentEl);
+        show(needLoginEl);
+      } else {
+        notice(messageOf(err), 'bad');
+      }
+    }
+  }
+
+  function decideBody(approve: boolean, reason?: string) {
+    return reason ? { approve, reason } : { approve };
+  }
+
+  /** 队列：通过 / 拒绝，拒绝时展开原因输入框并校验必填。 */
+  function bindQueue(
+    container: HTMLElement,
+    decide: (id: string, approve: boolean, reason?: string) => Promise<unknown>
+  ) {
+    container.addEventListener('click', (event) => {
+      const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-act]');
+      if (!btn) return;
+      const card = btn.closest('.blog-card') as HTMLElement | null;
+      if (!card) return;
+      const id = btn.dataset.id ?? '';
+      const reasonBar = card.querySelector<HTMLElement>('[data-role="reason-bar"]');
+      const reasonInput = card.querySelector<HTMLInputElement>('[data-role="reason"]');
+
+      if (btn.dataset.act === 'approve') {
+        void runAction(() => decide(id, true), '已通过');
+        return;
+      }
+      if (btn.dataset.act === 'reject') {
+        if (reasonBar && reasonBar.style.display === 'none') {
+          reasonBar.style.display = '';
+          reasonInput?.focus();
+          return;
+        }
+        const reason = reasonInput?.value.trim() ?? '';
+        if (!reason) {
+          notice('请填写拒绝原因。', 'bad');
+          reasonInput?.focus();
+          return;
+        }
+        void runAction(() => decide(id, false, reason), '已拒绝');
+      }
+    });
+  }
+
+  bindQueue(submissionsEl, (id, approve, reason) =>
+    decideSubmission(id, decideBody(approve, reason))
+  );
+  bindQueue(claimsEl, (id, approve, reason) =>
+    decideClaim(id, decideBody(approve, reason))
+  );
+
+  /** 异常源：重试 / 编辑 feed / 下架。 */
+  sourcesEl.addEventListener('click', (event) => {
+    const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-act]');
+    if (!btn) return;
+    const card = btn.closest('.blog-card') as HTMLElement | null;
+    if (!card) return;
+    const id = btn.dataset.id ?? '';
+
+    switch (btn.dataset.act) {
+      case 'retry':
+        void runAction(() => retrySource(id), '已触发重试');
+        break;
+      case 'offline':
+        void runAction(() => offlineSource(id), '已下架');
+        break;
+      case 'edit': {
+        const editBar = card.querySelector<HTMLElement>('[data-role="edit-bar"]');
+        const saveBtn = card.querySelector<HTMLButtonElement>('[data-act="save"]');
+        if (editBar) editBar.style.display = '';
+        if (saveBtn) saveBtn.style.display = '';
+        card.querySelector<HTMLInputElement>('[data-role="edit-feed"]')?.focus();
+        break;
+      }
+      case 'save': {
+        const input = card.querySelector<HTMLInputElement>('[data-role="edit-feed"]');
+        const feedUrl = input?.value.trim() ?? '';
+        if (!feedUrl) {
+          notice('请填写 Feed 地址。', 'bad');
+          input?.focus();
+          return;
+        }
+        // PATCH 只发送 feed_url，绝不携带 tags（F-08 §6 / E-08-04）。
+        void runAction(() => updateSource(id, { feed_url: feedUrl }), '已保存');
+        break;
+      }
+    }
+  });
+
+  /** 手动加源：只有 blog_name / site_url / feed_url，没有 tag 字段。 */
+  addForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const data = new FormData(addForm);
+    const blogName = String(data.get('blog_name') ?? '').trim();
+    const siteUrl = String(data.get('site_url') ?? '').trim();
+    const feedUrl = String(data.get('feed_url') ?? '').trim();
+    if (!blogName || !siteUrl || !feedUrl) {
+      notice('请填写博客名称、站点地址与 Feed 地址。', 'bad');
+      return;
+    }
+    void runAction(async () => {
+      await addSource({ blog_name: blogName, site_url: siteUrl, feed_url: feedUrl });
+      addForm.reset();
+    }, '已添加');
+  });
+
+  retryBtn.addEventListener('click', () => {
+    void loadAll(true);
+  });
+
+  // 首屏加载：data 全部来自运行时 API，无需 define:vars。
+  void loadAll(true);
+</script>

@@ -1,0 +1,202 @@
+/**
+ * 认证端 API 封装（F-04 / UC-04-11 / X-01 / X-03）
+ * ---------------------------------------------------------------------------
+ * - 默认走运行时 /api/v1/auth/*（Go 后端，同源 HttpOnly cookie 会话）；
+ *   与 src/lib/api.ts 一致：PUBLIC_USE_MOCK=1 时用于无后端的离线联调。
+ * - 认证依赖真实 cookie 会话，mock 目录下没有（也不该有）账号 / 会话样例，
+ *   因此 mock 模式不伪造任何登录态或用户信息：me() 视为未登录，写操作仅让
+ *   前端流程可走通、不产生任何可展示数据（页面统一文案不依赖响应内容）。
+ * - 错误体遵循 X-03：{ error: { code, message, request_id } }，统一解析并
+ *   抛出携带 HTTP 状态与 code 的 AuthError（对齐 src/lib/admin.ts 的风格）。
+ * - redirect_to 白名单按 F-04 §6 / E-04-12：只允许站内相对路径，拒绝绝对
+ *   URL 与 // 协议相对地址；非法值回落到 /，不报错，防开放重定向。
+ */
+
+const USE_MOCK = import.meta.env.PUBLIC_USE_MOCK === '1';
+const BASE = '/api/v1/auth';
+
+/* ------------------------------- 响应类型 -------------------------------- */
+
+/** GET /api/v1/auth/me → { id, display_name, role }（F-04 §6）。 */
+export interface Me {
+  id: string;
+  display_name: string;
+  role: string;
+}
+
+export interface MagicLinkResult {
+  sent: boolean;
+}
+
+/** 携带 HTTP 状态与错误码，供 UI 区分 401/403/503 并展示 message。 */
+export class AuthError extends Error {
+  readonly status: number;
+  readonly code?: string;
+
+  constructor(status: number, message: string, code?: string) {
+    super(message);
+    this.name = 'AuthError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/* --------------------------- redirect_to 白名单 -------------------------- */
+
+/**
+ * F-04 §6 / E-04-12：只允许站内相对路径白名单
+ *   / 、/blogs（含子路径，对应博客详情页）、/dashboard（含 /dashboard/*）、
+ *   /admin（含子路径）。
+ * 绝对 URL、// 协议相对地址、反斜杠、控制字符一律回落到 /，不报错。
+ */
+export function normalizeRedirectTo(value: string | null | undefined): string {
+  const raw = (value ?? '').trim();
+  if (!raw || !raw.startsWith('/') || raw.startsWith('//')) return '/';
+  if (raw.includes('\\') || /[\u0000-\u001F\u007F]/.test(raw)) return '/';
+
+  // 只取 pathname 做白名单校验；站内 query / hash 原样保留为登录落点。
+  const qIndex = raw.search(/[?#]/);
+  const pathname = qIndex === -1 ? raw : raw.slice(0, qIndex);
+
+  const allowed =
+    pathname === '/' ||
+    pathname === '/blogs' || pathname.startsWith('/blogs/') ||
+    pathname === '/dashboard' || pathname.startsWith('/dashboard/') ||
+    pathname === '/admin' || pathname.startsWith('/admin/');
+  return allowed ? raw : '/';
+}
+
+/* ------------------------------- 内部工具 -------------------------------- */
+
+/** 所有认证端请求的唯一出口（同源 cookie 会话）。 */
+async function authFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers = new Headers(init.headers);
+  headers.set('Accept', 'application/json');
+  if (init.body) headers.set('Content-Type', 'application/json');
+
+  const res = await fetch(path, {
+    ...init,
+    credentials: 'same-origin',
+    headers,
+  });
+
+  if (!res.ok) {
+    // X-03 §1：{ error: { code, message, request_id } }，对外展示 message。
+    let message = `请求失败（${res.status}）`;
+    let code: string | undefined;
+    try {
+      const body = (await res.json()) as {
+        error?: { code?: string; message?: string };
+      };
+      if (body?.error?.message) message = body.error.message;
+      code = body?.error?.code;
+    } catch {
+      // 非 JSON 错误体，保留默认文案
+    }
+    throw new AuthError(res.status, message, code);
+  }
+
+  // logout 可能返回 200 且无响应体。
+  const text = await res.text();
+  if (!text || !text.trim()) return undefined as T;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return undefined as T;
+  }
+}
+
+/* -------------------------------- 端点函数 ------------------------------- */
+
+/** GET /auth/me；401（未登录 / 会话失效）返回 null，其余错误抛出。 */
+export async function me(): Promise<Me | null> {
+  // mock 模式没有真实会话，也不伪造账号：一律视为未登录。
+  if (USE_MOCK) return null;
+  try {
+    return await authFetch<Me>(`${BASE}/me`);
+  } catch (err) {
+    if (err instanceof AuthError && err.status === 401) return null;
+    throw err;
+  }
+}
+
+/**
+ * POST /auth/magic-link。后端无论账号是否存在都返回同一个 {"sent":true}
+ * （F-04 §6 防邮箱枚举），因此这里忽略响应体，UI 统一展示同一文案。
+ */
+export async function requestMagicLink(email: string, redirectTo: string): Promise<void> {
+  // 离线联调：不产生任何账号 / 会话 / 可展示数据，仅让前端流程可走通。
+  if (USE_MOCK) return;
+  await authFetch<MagicLinkResult>(`${BASE}/magic-link`, {
+    method: 'POST',
+    body: JSON.stringify({ email, redirect_to: redirectTo }),
+  });
+}
+
+/** POST /auth/logout → 清 cookie（F-04 §6 / B-04-07）。 */
+export async function logout(): Promise<void> {
+  if (USE_MOCK) return;
+  await authFetch<void>(`${BASE}/logout`, { method: 'POST' });
+}
+
+/* ------------------------------ GitHub 入口 ------------------------------ */
+
+/** GET /api/v1/auth/github/start 的站内相对 URL（正常返回 302 到 GitHub）。 */
+export function githubStartUrl(redirectTo: string): string {
+  const params = new URLSearchParams({ redirect_to: redirectTo });
+  return `${BASE}/github/start?${params.toString()}`;
+}
+
+export type GithubProbe =
+  | { kind: 'redirect'; url: string }
+  | { kind: 'unconfigured' }
+  | { kind: 'unavailable'; message: string };
+
+/**
+ * 探测 GitHub 登录是否可用，避免直接导航撞上 503 页面（既不友好也像崩溃）：
+ * - 已配置凭据 → 302（redirect:'manual' 下表现为 opaqueredirect）→ kind=redirect；
+ * - 未配置凭据 → 503 E-04-04 → kind=unconfigured（页面提示「GitHub 登录暂未配置」）；
+ * - 其它错误 / 网络异常 → kind=unavailable（「GitHub 暂时不可用，请稍后或用邮箱登录」）。
+ *
+ * 注意：探测本身会让后端写一次 oauth_state（F-04 §6），该 state 用后即焚、
+ * 不影响随后真正的导航登录；这是换取可理解提示的既定代价。
+ * opaqueredirect 无 body / Location 可读，故只判定「应跳转」，由页面用浏览器
+ * 导航重新发起该 URL 真正落地。
+ */
+export async function probeGithubLogin(redirectTo: string): Promise<GithubProbe> {
+  const url = githubStartUrl(redirectTo);
+  if (USE_MOCK) {
+    return { kind: 'unavailable', message: '当前为离线 mock 模式，GitHub 登录需连接后端。' };
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(url, { credentials: 'same-origin', redirect: 'manual' });
+  } catch {
+    return { kind: 'unavailable', message: 'GitHub 暂时不可用，请稍后或用邮箱登录。' };
+  }
+
+  // 302：手动重定向在浏览器里表现为 opaqueredirect（status 0，无 body）。
+  if (res.type === 'opaqueredirect' || res.status === 0 || res.ok) {
+    return { kind: 'redirect', url };
+  }
+
+  let code: string | undefined;
+  let message: string | undefined;
+  try {
+    const body = (await res.json()) as { error?: { code?: string; message?: string } };
+    code = body?.error?.code;
+    message = body?.error?.message;
+  } catch {
+    // 非 JSON 错误体，保留默认文案
+  }
+
+  // 未配置 GitHub 凭据：503 / E-04-04（任务约定，提示「GitHub 登录暂未配置」）。
+  if (res.status === 503 || code === 'E-04-04') {
+    return { kind: 'unconfigured' };
+  }
+  return {
+    kind: 'unavailable',
+    message: message || 'GitHub 暂时不可用，请稍后或用邮箱登录。',
+  };
+}

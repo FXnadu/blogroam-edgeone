@@ -2,23 +2,35 @@
 ---
 
 <div id="feed-app">
-  <div id="feed-loading" class="loading">加载中…</div>
-  <div id="feed-empty" class="empty" style="display: none;">
-    <p>暂时没有新文章，可以逛逛<a href="/blogs">博客目录</a>。</p>
+  <div id="feed-loading" class="skeleton-list" aria-hidden="true">
+    <div class="skeleton skeleton-row"></div>
+    <div class="skeleton skeleton-row"></div>
+    <div class="skeleton skeleton-row"></div>
+    <div class="skeleton skeleton-row"></div>
   </div>
-  <div id="feed-error" class="error" style="display: none;">
-    <p>加载失败，<button id="feed-retry" class="btn">点击重试</button></p>
+
+  <div id="feed-empty" class="state" style="display: none;">
+    <span class="state-icon">…</span>
+    <p>这段时间还没有新文章。可以去<a href="/blogs">博客目录</a>逛逛，或者稍后再来。</p>
   </div>
-  <div id="feed-list"></div>
-  <div id="feed-more" style="text-align: center; margin: 1.5rem 0; display: none;">
+
+  <div id="feed-error" class="state state--error" style="display: none;">
+    <span class="state-icon">!</span>
+    <p>加载失败，可能是网络或服务暂时不可用。</p>
+    <button id="feed-retry" class="btn">重新加载</button>
+  </div>
+
+  <div id="feed-list" class="timeline"></div>
+
+  <div id="feed-more" class="more" style="display: none;">
     <button id="feed-load-more" class="btn">加载更多</button>
   </div>
 </div>
 
 <script>
   import { fetchFeed } from '../lib/api.ts';
-  import { formatDayGroup } from '../lib/date.ts';
-  import type { Article, FeedResponse } from '../types.ts';
+  import { formatDayGroup, formatDayMeta, formatDayWeekday, formatRelativeTime } from '../lib/date.ts';
+  import type { Article, FeedResponse } from '../types';
 
   const loadingEl = document.getElementById('feed-loading') as HTMLElement;
   const emptyEl = document.getElementById('feed-empty') as HTMLElement;
@@ -31,22 +43,12 @@
   let nextCursor: string | null = null;
   let isLoading = false;
 
-  function renderArticle(article: Article) {
-    const tagsHtml = article.tags.map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join('');
-    return `
-      <article class="feed-card">
-        <a href="${escapeHtml(article.url)}" target="_blank" rel="noopener noreferrer" class="feed-card-link">
-          <h3 class="feed-title">${escapeHtml(article.title)}</h3>
-          <div class="feed-meta">
-            <span class="feed-source">${escapeHtml(article.blog_name)}</span>
-            ${article.author && article.author !== article.blog_name ? `<span>· ${escapeHtml(article.author)}</span>` : ''}
-            <span title="${escapeHtml(article.published_at)}">· ${formatDayGroup(article.day_group)}</span>
-          </div>
-          ${article.summary ? `<p class="feed-summary">${escapeHtml(article.summary)}</p>` : ''}
-          ${article.tags.length ? `<div class="feed-tags">${tagsHtml}</div>` : ''}
-        </a>
-      </article>
-    `;
+  function show(el: HTMLElement) {
+    el.style.display = '';
+  }
+
+  function hide(el: HTMLElement) {
+    el.style.display = 'none';
   }
 
   function escapeHtml(text: string) {
@@ -55,13 +57,44 @@
     return div.innerHTML;
   }
 
-  function renderGroup(dayGroup: string, articles: Article[]) {
-    const dayLabel = formatDayGroup(dayGroup);
-    const html = articles.map(renderArticle).join('');
+  function renderArticle(article: Article) {
+    const tagsHtml = article.tags
+      .map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`)
+      .join('');
+    const authorHtml =
+      article.author && article.author !== article.blog_name
+        ? `<span class="entry-sep"></span><span class="entry-author">${escapeHtml(article.author)}</span>`
+        : '';
+
     return `
-      <section class="day-group" data-day="${dayGroup}">
-        <h2 class="day-title">${escapeHtml(dayLabel)}</h2>
-        <div class="day-articles">${html}</div>
+      <article class="entry">
+        <a href="${escapeHtml(article.url)}" target="_blank" rel="noopener noreferrer" class="entry-link">
+          <div class="entry-meta">
+            <span class="entry-source">${escapeHtml(article.blog_name)}</span>
+            ${authorHtml}
+            <span class="entry-time" title="${escapeHtml(article.published_at)}">${formatRelativeTime(article.published_at)}</span>
+          </div>
+          <h3 class="entry-title">${escapeHtml(article.title)}</h3>
+          ${article.summary ? `<p class="entry-summary">${escapeHtml(article.summary)}</p>` : ''}
+          ${article.tags.length ? `<div class="entry-foot">${tagsHtml}</div>` : ''}
+        </a>
+      </article>
+    `;
+  }
+
+  function renderGroup(dayGroup: string, articles: Article[]) {
+    const label = formatDayGroup(dayGroup);
+    // 标题已是「今天/昨天」时补完整日期，否则只补星期，避免重复。
+    const meta =
+      label === '今天' || label === '昨天' ? formatDayMeta(dayGroup) : formatDayWeekday(dayGroup);
+
+    return `
+      <section class="day" data-day="${escapeHtml(dayGroup)}">
+        <div class="day-head">
+          <span class="day-label">${escapeHtml(label)}</span>
+          <span class="day-date">${escapeHtml(meta)}</span>
+        </div>
+        <div class="day-list">${articles.map(renderArticle).join('')}</div>
       </section>
     `;
   }
@@ -69,16 +102,17 @@
   async function loadFeed() {
     if (isLoading) return;
     isLoading = true;
-    loadingEl.style.display = 'block';
-    errorEl.style.display = 'none';
+    show(loadingEl);
+    hide(errorEl);
+    loadMoreBtn.disabled = true;
 
     try {
       const data: FeedResponse = await fetchFeed(nextCursor || undefined, 30);
       nextCursor = data.next_cursor;
 
       if (data.items.length === 0 && !listEl.innerHTML.trim()) {
-        emptyEl.style.display = 'block';
-        loadingEl.style.display = 'none';
+        hide(loadingEl);
+        show(emptyEl);
         return;
       }
 
@@ -95,21 +129,26 @@
         if (!articles) continue;
         const existing = listEl.querySelector(`[data-day="${dayGroup}"]`);
         if (existing) {
-          const container = existing.querySelector('.day-articles') as HTMLElement;
+          const container = existing.querySelector('.day-list') as HTMLElement;
           container.insertAdjacentHTML('beforeend', articles.map(renderArticle).join(''));
         } else {
           listEl.insertAdjacentHTML('beforeend', renderGroup(dayGroup, articles));
         }
       }
 
-      loadingEl.style.display = 'none';
-      moreEl.style.display = nextCursor ? 'block' : 'none';
+      hide(loadingEl);
+      if (nextCursor) {
+        show(moreEl);
+      } else {
+        hide(moreEl);
+      }
     } catch (err) {
       console.error(err);
-      loadingEl.style.display = 'none';
-      errorEl.style.display = 'block';
+      hide(loadingEl);
+      show(errorEl);
     } finally {
       isLoading = false;
+      loadMoreBtn.disabled = false;
     }
   }
 
@@ -118,77 +157,3 @@
 
   loadFeed();
 </script>
-
-<style>
-  .day-group {
-    margin-bottom: 2rem;
-  }
-  .day-title {
-    font-size: 1.1rem;
-    font-weight: 700;
-    color: #374151;
-    margin: 0 0 0.75rem;
-    padding-bottom: 0.5rem;
-    border-bottom: 1px solid #e5e7eb;
-  }
-  .day-articles {
-    display: flex;
-    flex-direction: column;
-    gap: 0.75rem;
-  }
-  .feed-card {
-    background: #fff;
-    border: 1px solid #e5e7eb;
-    border-radius: 0.5rem;
-    padding: 1rem;
-    transition: box-shadow 0.15s ease;
-  }
-  .feed-card:hover {
-    box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
-  }
-  .feed-card-link {
-    display: block;
-    text-decoration: none;
-    color: inherit;
-  }
-  .feed-title {
-    margin: 0 0 0.5rem;
-    font-size: 1.05rem;
-    font-weight: 600;
-    color: #111827;
-    line-height: 1.4;
-  }
-  .feed-meta {
-    font-size: 0.85rem;
-    color: #6b7280;
-    margin-bottom: 0.5rem;
-  }
-  .feed-source {
-    color: #2563eb;
-    font-weight: 500;
-  }
-  .feed-summary {
-    margin: 0.5rem 0 0;
-    font-size: 0.95rem;
-    color: #4b5563;
-    line-height: 1.5;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-  .feed-tags {
-    margin-top: 0.75rem;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-  }
-  .tag {
-    display: inline-block;
-    padding: 0.15rem 0.5rem;
-    border-radius: 0.25rem;
-    background: #f3f4f6;
-    color: #4b5563;
-    font-size: 0.8rem;
-  }
-</style>

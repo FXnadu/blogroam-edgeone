@@ -1,13 +1,33 @@
 import type { FeedResponse, SearchResponse, BlogsResponse, BlogDetailResponse, BlogListItem } from '../types';
 
+// 数据来源（T-3.5 / 选型 2.6）：默认走运行时 /api/v1/*（Go 后端）；
+// 设 PUBLIC_USE_MOCK=1 时回落 /mock/*.json（仅前端联调 / 无后端环境）。
+// 生产形态由 Caddy 静态直发 dist 并把 /api 反代到 Go（deploy/Caddyfile）；
+// astro dev 的 /api 代理见 astro.config.mjs。
+const USE_MOCK = import.meta.env.PUBLIC_USE_MOCK === '1';
+
 const MOCK_DELAY = 300;
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+function mockFileFromPath(path: string): string {
+  // strip query string
+  const pathname = path.split('?')[0];
+  const segments = pathname.replace(/^\/api\/v1\/?/, '').split('/').filter(Boolean);
+
+  if (segments[0] === 'blogs' && segments.length === 2) {
+    return 'blog';
+  }
+  if (segments[0] === 'blogs' && segments.length === 3 && segments[2] === 'articles') {
+    return 'blog-articles';
+  }
+  return segments[0] ?? 'unknown';
+}
+
 async function mockFetch<T>(path: string): Promise<T> {
-  const file = path.replace('/api/v1/', '').replace(/\//g, '-');
+  const file = mockFileFromPath(path);
   const res = await fetch(`/mock/${file}.json`);
   if (!res.ok) {
     throw new Error(`mock fetch failed: ${res.status}`);
@@ -16,11 +36,34 @@ async function mockFetch<T>(path: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+// apiFetch 是唯一出口：真实走 /api/v1/*（契约 X-01 v1.0），mock 走
+// web/public/mock/*.json（与 testdata/api/v1/ 同源的共享样例）。
+async function apiFetch<T>(path: string): Promise<T> {
+  if (USE_MOCK) {
+    return mockFetch<T>(path);
+  }
+  const res = await fetch(path, { headers: { Accept: 'application/json' } });
+  if (!res.ok) {
+    // X-03 §1：错误体 {error:{code,message,request_id}}；展示 message。
+    let message = `请求失败（${res.status}）`;
+    try {
+      const body = (await res.json()) as { error?: { message?: string } };
+      if (body.error?.message) {
+        message = body.error.message;
+      }
+    } catch {
+      // 非 JSON 错误体，保留默认文案
+    }
+    throw new Error(message);
+  }
+  return res.json() as Promise<T>;
+}
+
 export async function fetchFeed(cursor: string | null = null, limit: number = 30): Promise<FeedResponse> {
   const params = new URLSearchParams();
   if (cursor) params.set('cursor', cursor);
   params.set('limit', String(limit));
-  return mockFetch<FeedResponse>(`/api/v1/feed?${params.toString()}`);
+  return apiFetch<FeedResponse>(`/api/v1/feed?${params.toString()}`);
 }
 
 export async function searchArticles(
@@ -34,7 +77,7 @@ export async function searchArticles(
   if (tag) params.set('tag', tag);
   if (cursor) params.set('cursor', cursor);
   params.set('limit', String(limit));
-  return mockFetch<SearchResponse>(`/api/v1/search?${params.toString()}`);
+  return apiFetch<SearchResponse>(`/api/v1/search?${params.toString()}`);
 }
 
 export async function fetchBlogs(cursor: string | null = null, tag: string = '', limit: number = 30): Promise<BlogsResponse> {
@@ -42,11 +85,11 @@ export async function fetchBlogs(cursor: string | null = null, tag: string = '',
   if (cursor) params.set('cursor', cursor);
   if (tag) params.set('tag', tag);
   params.set('limit', String(limit));
-  return mockFetch<BlogsResponse>(`/api/v1/blogs?${params.toString()}`);
+  return apiFetch<BlogsResponse>(`/api/v1/blogs?${params.toString()}`);
 }
 
 export async function fetchBlog(id: string): Promise<BlogDetailResponse> {
-  return mockFetch<BlogDetailResponse>(`/api/v1/blogs/${id}`);
+  return apiFetch<BlogDetailResponse>(`/api/v1/blogs/${id}`);
 }
 
 export async function fetchBlogArticles(
@@ -58,7 +101,7 @@ export async function fetchBlogArticles(
   if (cursor) params.set('cursor', cursor);
   params.set('limit', String(limit));
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return mockFetch<any>(`/api/v1/blogs/${id}/articles?${params.toString()}`);
+  return apiFetch<any>(`/api/v1/blogs/${id}/articles?${params.toString()}`);
 }
 
 export function statusText(status: BlogListItem['status']) {

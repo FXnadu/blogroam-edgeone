@@ -6,23 +6,42 @@ export interface Props {
 const { id } = Astro.props;
 ---
 
-<div id="blog-detail-app">
-  <div id="blog-detail-loading" class="loading">加载中…</div>
-  <div id="blog-detail-error" class="error" style="display: none;">加载失败，<button id="blog-detail-retry" class="btn">重试</button></div>
+<div id="blog-detail-app" data-blog-id={id}>
+  <a href="/blogs" class="back-link"><span aria-hidden="true">←</span> 返回博客目录</a>
+
+  <div id="blog-detail-loading" class="skeleton-list" aria-hidden="true">
+    <div class="skeleton" style="height: 168px; border-radius: 18px;"></div>
+    <div class="skeleton skeleton-row"></div>
+    <div class="skeleton skeleton-row"></div>
+  </div>
+
+  <div id="blog-detail-error" class="state state--error" style="display: none;">
+    <span class="state-icon">!</span>
+    <p>没能加载这个博客，可能已被移除或链接有误。</p>
+    <button id="blog-detail-retry" class="btn">重新加载</button>
+  </div>
+
   <div id="blog-detail-content"></div>
+
   <div id="blog-articles-section" style="display: none;">
-    <h2 class="articles-title">文章列表</h2>
-    <div id="blog-articles-list"></div>
-    <div id="blog-articles-more" style="text-align: center; margin: 1.5rem 0; display: none;">
+    <h2 class="section-title">最近文章</h2>
+    <div id="blog-articles-list" class="timeline"></div>
+    <div id="blog-articles-more" class="more" style="display: none;">
       <button id="blog-articles-load-more" class="btn">加载更多</button>
     </div>
   </div>
 </div>
 
-<script define:vars={{ id }}>
+<script>
   import { fetchBlog, fetchBlogArticles, statusText } from '../lib/api.ts';
   import { formatRelativeTime } from '../lib/date.ts';
-  import type { Article, Blog, BlogDetailResponse } from '../types.ts';
+  import { hostOf, monogramOf } from '../lib/site.ts';
+  import type { Article, Blog, BlogDetailResponse } from '../types';
+
+  // 注意：不能用 define:vars 传参——那会把脚本降级为内联经典脚本，
+  // 其中的 import 会直接语法报错，整个 island 静默失效。
+  const appEl = document.getElementById('blog-detail-app') as HTMLElement;
+  const id = appEl.dataset.blogId ?? '';
 
   const loadingEl = document.getElementById('blog-detail-loading') as HTMLElement;
   const errorEl = document.getElementById('blog-detail-error') as HTMLElement;
@@ -37,6 +56,14 @@ const { id } = Astro.props;
   let isLoading = false;
   let blogStatus: Blog['status'] = 'normal';
 
+  function show(el: HTMLElement) {
+    el.style.display = '';
+  }
+
+  function hide(el: HTMLElement) {
+    el.style.display = 'none';
+  }
+
   function escapeHtml(text: string) {
     const div = document.createElement('div');
     div.textContent = text;
@@ -44,80 +71,111 @@ const { id } = Astro.props;
   }
 
   function renderBlogDetail(blog: Blog, claimed: boolean, tags: string[]) {
+    const host = hostOf(blog.site_url);
+    const tagsHtml = tags
+      .map((tag) => `<a class="tag tag--link" href="/search?tag=${encodeURIComponent(tag)}">${escapeHtml(tag)}</a>`)
+      .join('');
+
     return `
-      <div class="blog-detail-card">
-        <div class="blog-detail-header">
-          <h1 class="blog-detail-name">${escapeHtml(blog.name)}</h1>
-          ${claimed ? '<span class="blog-detail-claimed">已认领</span>' : ''}
-          <span class="blog-detail-status ${blog.status}">${statusText(blog.status)}</span>
+      <article class="blog-profile">
+        <div class="blog-profile-top">
+          <span class="monogram" aria-hidden="true">${escapeHtml(monogramOf(blog.name))}</span>
+          <div class="blog-profile-title">
+            <h1 class="blog-profile-name">${escapeHtml(blog.name)}</h1>
+            <div class="blog-profile-badges">
+              <span class="status status--${escapeHtml(blog.status)}">${escapeHtml(statusText(blog.status))}</span>
+              ${claimed ? '<span class="badge-claimed">已认领</span>' : ''}
+            </div>
+          </div>
+          <a class="btn blog-profile-cta" href="${escapeHtml(blog.site_url)}" target="_blank" rel="noopener noreferrer">
+            访问站点 <span aria-hidden="true">↗</span>
+          </a>
         </div>
-        <p class="blog-detail-desc">${blog.description ? escapeHtml(blog.description) : '暂无简介'}</p>
-        <div class="blog-detail-meta">
-          <a href="${escapeHtml(blog.site_url)}" target="_blank" rel="noopener noreferrer">访问站点</a>
-          <span>· 最近更新：${blog.last_success_at ? formatRelativeTime(blog.last_success_at) : '无'}</span>
+        ${
+          blog.description
+            ? `<p class="blog-profile-desc">${escapeHtml(blog.description)}</p>`
+            : ''
+        }
+        <div class="blog-profile-meta">
+          ${host ? `<span class="blog-profile-host">${escapeHtml(host)}</span>` : ''}
+          <span>${blog.last_success_at ? `最近抓取 ${formatRelativeTime(blog.last_success_at)}` : '尚未成功抓取'}</span>
         </div>
-        ${tags.length ? `<div class="blog-detail-tags">${tags.map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join('')}</div>` : ''}
-      </div>
+        ${tagsHtml ? `<div class="blog-profile-tags">${tagsHtml}</div>` : ''}
+      </article>
     `;
   }
 
   function renderArticle(article: Article) {
     return `
-      <article class="article-card">
-        <a href="${escapeHtml(article.url)}" target="_blank" rel="noopener noreferrer" class="article-link">
-          <h3 class="article-title">${escapeHtml(article.title)}</h3>
-          <div class="article-meta">
-            ${article.author ? `<span>${escapeHtml(article.author)} · </span>` : ''}
-            <span>${formatRelativeTime(article.published_at)}</span>
+      <article class="entry">
+        <a href="${escapeHtml(article.url)}" target="_blank" rel="noopener noreferrer" class="entry-link">
+          <div class="entry-meta">
+            ${article.author ? `<span class="entry-author">${escapeHtml(article.author)}</span>` : '<span class="entry-source">原文</span>'}
+            <span class="entry-time" title="${escapeHtml(article.published_at)}">${formatRelativeTime(article.published_at)}</span>
           </div>
-          ${article.summary ? `<p class="article-summary">${escapeHtml(article.summary)}</p>` : ''}
+          <h3 class="entry-title">${escapeHtml(article.title)}</h3>
+          ${article.summary ? `<p class="entry-summary">${escapeHtml(article.summary)}</p>` : ''}
+          ${
+            article.tags.length
+              ? `<div class="entry-foot">${article.tags
+                  .map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`)
+                  .join('')}</div>`
+              : ''
+          }
         </a>
       </article>
     `;
   }
 
   async function loadDetail() {
-    loadingEl.style.display = 'block';
-    errorEl.style.display = 'none';
+    show(loadingEl);
+    hide(errorEl);
     try {
       const data: BlogDetailResponse = await fetchBlog(id);
       blogStatus = data.blog.status;
       contentEl.innerHTML = renderBlogDetail(data.blog, data.claimed, data.tags);
-      loadingEl.style.display = 'none';
+      hide(loadingEl);
 
       if (blogStatus === 'offline') {
-        articlesSection.style.display = 'none';
+        hide(articlesSection);
         return;
       }
 
-      articlesSection.style.display = 'block';
+      show(articlesSection);
       loadArticles();
     } catch (err) {
       console.error(err);
-      loadingEl.style.display = 'none';
-      errorEl.style.display = 'block';
+      hide(loadingEl);
+      show(errorEl);
     }
   }
 
   async function loadArticles() {
     if (isLoading) return;
     isLoading = true;
+    articlesLoadMoreBtn.disabled = true;
 
     try {
       const data = await fetchBlogArticles(id, nextCursor || undefined, 30);
       nextCursor = data.next_cursor;
 
       if (data.items.length === 0 && !articlesListEl.innerHTML.trim()) {
-        articlesListEl.innerHTML = '<p class="empty">这个博客还没有抓取到文章。</p>';
+        articlesListEl.innerHTML =
+          '<div class="state"><span class="state-icon">…</span><p>这个博客还没有抓取到文章。</p></div>';
       } else {
         articlesListEl.insertAdjacentHTML('beforeend', data.items.map(renderArticle).join(''));
       }
 
-      articlesMoreEl.style.display = nextCursor ? 'block' : 'none';
+      if (nextCursor) {
+        show(articlesMoreEl);
+      } else {
+        hide(articlesMoreEl);
+      }
     } catch (err) {
       console.error(err);
     } finally {
       isLoading = false;
+      articlesLoadMoreBtn.disabled = false;
     }
   }
 
@@ -126,115 +184,3 @@ const { id } = Astro.props;
 
   loadDetail();
 </script>
-
-<style>
-  .blog-detail-card {
-    background: #fff;
-    border: 1px solid #e5e7eb;
-    border-radius: 0.5rem;
-    padding: 1.5rem;
-    margin-bottom: 1.5rem;
-  }
-  .blog-detail-header {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    margin-bottom: 0.75rem;
-    flex-wrap: wrap;
-  }
-  .blog-detail-name {
-    margin: 0;
-    font-size: 1.5rem;
-    font-weight: 700;
-    color: #111827;
-  }
-  .blog-detail-claimed {
-    font-size: 0.8rem;
-    padding: 0.15rem 0.5rem;
-    border-radius: 0.25rem;
-    background: #d1fae5;
-    color: #065f46;
-  }
-  .blog-detail-status {
-    font-size: 0.8rem;
-    padding: 0.15rem 0.5rem;
-    border-radius: 0.25rem;
-    background: #f3f4f6;
-    color: #4b5563;
-  }
-  .blog-detail-status.abnormal {
-    background: #fef3c7;
-    color: #92400e;
-  }
-  .blog-detail-status.offline {
-    background: #fee2e2;
-    color: #991b1b;
-  }
-  .blog-detail-desc {
-    margin: 0 0 1rem;
-    font-size: 1rem;
-    color: #4b5563;
-    line-height: 1.6;
-  }
-  .blog-detail-meta {
-    font-size: 0.9rem;
-    color: #6b7280;
-    margin-bottom: 0.75rem;
-  }
-  .blog-detail-meta a {
-    color: #2563eb;
-    text-decoration: none;
-  }
-  .blog-detail-tags {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-  }
-  .articles-title {
-    font-size: 1.1rem;
-    font-weight: 700;
-    margin: 0 0 1rem;
-    color: #374151;
-  }
-  .article-card {
-    background: #fff;
-    border: 1px solid #e5e7eb;
-    border-radius: 0.5rem;
-    padding: 1rem;
-    margin-bottom: 0.75rem;
-  }
-  .article-link {
-    display: block;
-    text-decoration: none;
-    color: inherit;
-  }
-  .article-title {
-    margin: 0 0 0.5rem;
-    font-size: 1rem;
-    font-weight: 600;
-    color: #111827;
-  }
-  .article-meta {
-    font-size: 0.85rem;
-    color: #6b7280;
-    margin-bottom: 0.5rem;
-  }
-  .article-summary {
-    margin: 0;
-    font-size: 0.95rem;
-    color: #4b5563;
-    line-height: 1.5;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-  .tag {
-    display: inline-block;
-    padding: 0.15rem 0.5rem;
-    border-radius: 0.25rem;
-    background: #f3f4f6;
-    color: #4b5563;
-    font-size: 0.8rem;
-  }
-</style>

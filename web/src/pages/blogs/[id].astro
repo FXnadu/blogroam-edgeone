@@ -2,9 +2,15 @@
 import Layout from '../../layouts/Layout.astro';
 import BlogDetailIsland from '../../components/BlogDetailIsland.astro';
 
+export async function getStaticPaths() {
+  // 静态构建时预生成已知的 mock 博客详情页
+  const ids = ['01JDYFZK2MABC9X7Y6Z5W4V3U2', '01JDYFZM3NBVDE8F7G6H5J4K3L', '01JDYFZP4NCFGH9I0J1K2L3M4N'];
+  return ids.map((id) => ({ params: { id } }));
+}
+
 const { id } = Astro.params;
 ---
 
-<Layout title="博客详情 | BlogRoam">
+<Layout title="博客详情 | 博客漫游">
   {id ? <BlogDetailIsland id={id} /> : <p class="empty">博客 ID 缺失</p>}
 </Layout>

@@ -3,7 +3,13 @@ import Layout from '../../layouts/Layout.astro';
 import BlogsIsland from '../../components/BlogsIsland.astro';
 ---
 
-<Layout title="博客目录 | BlogRoam">
-  <h1 class="page-title">博客目录</h1>
+<Layout title="博客目录 | 博客漫游">
+  <header class="hero hero--compact">
+    <p class="kicker">Directory</p>
+    <h1>值得订阅的<em>独立博客</em></h1>
+    <p class="hero-lede">
+      这里的源都经过人工确认：有稳定的 RSS、持续更新、内容不是搬运。发现好博客？欢迎推荐。
+    </p>
+  </header>
   <BlogsIsland />
 </Layout>
