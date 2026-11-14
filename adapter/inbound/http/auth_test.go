@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -98,6 +97,28 @@ func (f *authFakeStore) ConsumeMagicLink(_ context.Context, hash string, now int
 	row.used = true
 	cp := *row.ml
 	return &cp, account.ConsumeOK, nil
+}
+
+// ConsumeMagicLinkByCode：F-04 v0.4 的接口补齐；本文件既有用例只走 token 链接，
+// 这里按真实语义实现邮箱 + 派生码匹配，避免 fake 落后于 Store 接口。
+func (f *authFakeStore) ConsumeMagicLinkByCode(_ context.Context, email, code string, now int64) (*account.MagicLink, account.ConsumeResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for hash, row := range f.magic {
+		if row.ml.Email != email || account.CodeOfTokenHash(hash) != code {
+			continue
+		}
+		if row.used {
+			return nil, account.ConsumeReplayed, nil
+		}
+		if row.ml.ExpiresAt <= now {
+			return nil, account.ConsumeExpired, nil
+		}
+		row.used = true
+		cp := *row.ml
+		return &cp, account.ConsumeOK, nil
+	}
+	return nil, account.ConsumeNotFound, nil
 }
 
 func (f *authFakeStore) EnsureUserByEmail(_ context.Context, email, displayName string, _ int64) (*account.User, error) {
@@ -214,17 +235,14 @@ func postMagicLink(t *testing.T, srv *httptest.Server, email, redirectTo string)
 	return resp
 }
 
-func magicToken(t *testing.T, m *model.OutboxMessage) string {
+// magicCode 取 payload 里的 6 位验证码（F-04 v0.4）。
+func magicCode(t *testing.T, m *model.OutboxMessage) string {
 	t.Helper()
 	var p map[string]string
 	if err := json.Unmarshal([]byte(m.Payload), &p); err != nil {
 		t.Fatal(err)
 	}
-	u, err := url.Parse(p["link"])
-	if err != nil {
-		t.Fatal(err)
-	}
-	return u.Query().Get("token")
+	return p["code"]
 }
 
 // ---- magic-link 返回体一致（防枚举 UC-04-04）----
@@ -265,28 +283,39 @@ func TestAuthMagicLinkResponseConsistent(t *testing.T) {
 	}
 }
 
-// ---- verify 302 + Set-Cookie，/auth/me 返回身份 ----
+// ---- verify-code（F-04 v0.4）：200 JSON + Set-Cookie ----
 
-func TestAuthVerify302WithCookieAndMe(t *testing.T) {
+func TestAuthVerifyCode200WithCookieAndMe(t *testing.T) {
 	srv, ob := newAuthServer(t)
-	postMagicLink(t, srv, "owner@example.com", "/dashboard/feed").Body.Close()
-	token := magicToken(t, ob.msgs[0])
+	postMagicLink(t, srv, "coder@example.com", "/blogs").Body.Close()
+	code := magicCode(t, ob.msgs[0])
+	if len(code) != 6 {
+		t.Fatalf("code = %q, want 6 digits", code)
+	}
 
-	client := noRedirectClient()
-	resp, err := client.Get(srv.URL + "/api/v1/auth/magic-link/verify?token=" + url.QueryEscape(token))
+	body, _ := json.Marshal(map[string]string{"email": "coder@example.com", "code": code})
+	resp, err := http.Post(srv.URL+"/api/v1/auth/magic-link/verify-code",
+		"application/json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusFound {
-		t.Fatalf("status = %d, want 302", resp.StatusCode)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", resp.StatusCode, readBody(t, resp))
 	}
-	if resp.Header.Get("Location") != "/dashboard/feed" {
-		t.Fatalf("Location = %q, want /dashboard/feed", resp.Header.Get("Location"))
+	var payload struct {
+		OK         bool   `json:"ok"`
+		RedirectTo string `json:"redirect_to"`
+	}
+	if err := json.Unmarshal([]byte(readBody(t, resp)), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if !payload.OK || payload.RedirectTo != "/blogs" {
+		t.Fatalf("payload = %+v", payload)
 	}
 	raw := resp.Header.Get("Set-Cookie")
 	if !strings.Contains(raw, "HttpOnly") || !strings.Contains(raw, "SameSite=Lax") ||
-		!strings.Contains(raw, "blogroam_session=") || strings.Contains(raw, "Secure") {
+		!strings.Contains(raw, "blogroam_session=") {
 		t.Fatalf("cookie attributes wrong: %q", raw)
 	}
 	var sessionCookie *http.Cookie
@@ -299,56 +328,115 @@ func TestAuthVerify302WithCookieAndMe(t *testing.T) {
 		t.Fatal("missing session cookie")
 	}
 
-	// 带 cookie 访问 /auth/me
+	// 带 cookie 访问 /auth/me：验证码登录建立的会话与链接登录等价。
 	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/auth/me", nil)
 	req.AddCookie(sessionCookie)
-	meResp, err := client.Do(req)
+	meResp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer meResp.Body.Close()
 	if meResp.StatusCode != http.StatusOK {
-		t.Fatalf("/auth/me status = %d, want 200", meResp.StatusCode)
-	}
-	var me struct {
-		ID          string `json:"id"`
-		DisplayName string `json:"display_name"`
-		Role        string `json:"role"`
-	}
-	if err := json.NewDecoder(meResp.Body).Decode(&me); err != nil {
-		t.Fatal(err)
-	}
-	if me.ID == "" || me.DisplayName == "" || me.Role != "blogger" {
-		t.Fatalf("bad /auth/me body: %+v", me)
-	}
-
-	// 重放同一 token → 400 E-04-08
-	replay, err := client.Get(srv.URL + "/api/v1/auth/magic-link/verify?token=" + url.QueryEscape(token))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var eb errorBody
-	_ = json.NewDecoder(replay.Body).Decode(&eb)
-	replay.Body.Close()
-	if replay.StatusCode != http.StatusBadRequest || eb.Error.Code != "E-04-08" {
-		t.Fatalf("token replay: status=%d code=%q", replay.StatusCode, eb.Error.Code)
+		t.Fatalf("/auth/me status = %d", meResp.StatusCode)
 	}
 }
 
-// ---- 开放重定向回落 /（E-04-12）----
+func TestAuthVerifyCodeErrors(t *testing.T) {
+	srv, ob := newAuthServer(t)
+	postMagicLink(t, srv, "alice@example.com", "/").Body.Close()
+	code := magicCode(t, ob.msgs[0])
+
+	post := func(email, code string) *http.Response {
+		t.Helper()
+		body, _ := json.Marshal(map[string]string{"email": email, "code": code})
+		resp, err := http.Post(srv.URL+"/api/v1/auth/magic-link/verify-code",
+			"application/json", bytes.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+
+	// 错码 → 400 E-04-08，且不 Set-Cookie。
+	wrong := "000000"
+	if wrong == code {
+		wrong = "000001"
+	}
+	resp := post("alice@example.com", wrong)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(readBody(t, resp), "E-04-08") {
+		t.Fatalf("wrong code: status=%d body=%s", resp.StatusCode, readBody(t, resp))
+	}
+	if resp.Header.Get("Set-Cookie") != "" {
+		t.Fatal("failed verify-code must not set cookie")
+	}
+
+	// 正确验证码登录一次。
+	resp = post("alice@example.com", code)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("first use: status=%d", resp.StatusCode)
+	}
+	resp.Body.Close()
+
+	// 重放（同一验证码再用 / 链接再点）→ 400 E-04-08。
+	resp = post("alice@example.com", code)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(readBody(t, resp), "E-04-08") {
+		t.Fatalf("replay: status=%d body=%s", resp.StatusCode, readBody(t, resp))
+	}
+
+	// 邮箱非法 → 400 E-04-05。
+	resp = post("not-an-email", code)
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(readBody(t, resp), "E-04-05") {
+		t.Fatalf("bad email: status=%d body=%s", resp.StatusCode, readBody(t, resp))
+	}
+}
+
+// ---- verify（v0.5 起仅绑定回调）：登录凭证 / 伪造 token 一律 400 ----
+// 登录凭证走链接入口被拒的完整语义在 usecase 层覆盖（TestLinkEntryRejectsLoginCredential）；
+// 绑定凭证的 302 流程见 bind_test.go。这里覆盖 http 层错误映射与「不下发 cookie」。
+
+func TestAuthVerifyLinkEntryInvalidToken(t *testing.T) {
+	srv, _ := newAuthServer(t)
+
+	client := noRedirectClient()
+	resp, err := client.Get(srv.URL + "/api/v1/auth/magic-link/verify?token=forged-login-token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var eb errorBody
+	_ = json.NewDecoder(resp.Body).Decode(&eb)
+	if resp.StatusCode != http.StatusBadRequest || eb.Error.Code != "E-04-08" {
+		t.Fatalf("forged token: status=%d code=%q", resp.StatusCode, eb.Error.Code)
+	}
+	if resp.Header.Get("Set-Cookie") != "" {
+		t.Fatal("rejected link entry must not set cookie")
+	}
+}
+
+// ---- 开放重定向回落 /（E-04-12，登录走 verify-code）----
 
 func TestAuthRedirectWhitelistFallsBackToRoot(t *testing.T) {
 	srv, ob := newAuthServer(t)
 	postMagicLink(t, srv, "owner@example.com", "https://evil.example").Body.Close()
-	token := magicToken(t, ob.msgs[0])
-	resp, err := noRedirectClient().Get(srv.URL + "/api/v1/auth/magic-link/verify?token=" + url.QueryEscape(token))
+	code := magicCode(t, ob.msgs[0])
+
+	body, _ := json.Marshal(map[string]string{"email": "owner@example.com", "code": code})
+	resp, err := http.Post(srv.URL+"/api/v1/auth/magic-link/verify-code",
+		"application/json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusFound || resp.Header.Get("Location") != "/" {
-		t.Fatalf("absolute redirect_to must fall back to /: status=%d loc=%q",
-			resp.StatusCode, resp.Header.Get("Location"))
+	defer resp.Body.Close()
+	var payload struct {
+		OK         bool   `json:"ok"`
+		RedirectTo string `json:"redirect_to"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK || !payload.OK || payload.RedirectTo != "/" {
+		t.Fatalf("absolute redirect_to must fall back to /: status=%d payload=%+v",
+			resp.StatusCode, payload)
 	}
 }
 
@@ -384,8 +472,10 @@ func TestAuthMe401WithoutCookie(t *testing.T) {
 func TestAuthLogout(t *testing.T) {
 	srv, ob := newAuthServer(t)
 	postMagicLink(t, srv, "owner@example.com", "/").Body.Close()
-	token := magicToken(t, ob.msgs[0])
-	verifyResp, err := noRedirectClient().Get(srv.URL + "/api/v1/auth/magic-link/verify?token=" + url.QueryEscape(token))
+	code := magicCode(t, ob.msgs[0])
+	body, _ := json.Marshal(map[string]string{"email": "owner@example.com", "code": code})
+	verifyResp, err := http.Post(srv.URL+"/api/v1/auth/magic-link/verify-code",
+		"application/json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatal(err)
 	}

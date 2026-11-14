@@ -82,9 +82,9 @@ func authError(err error) (status int, code, message string) {
 	case errors.Is(err, account.ErrOAuthNotConfigured):
 		return http.StatusServiceUnavailable, "E-04-04", "GitHub 登录尚未配置，请稍后或用邮箱登录"
 	case errors.Is(err, account.ErrMagicTokenReplay), errors.Is(err, account.ErrMagicTokenInvalid):
-		return http.StatusBadRequest, "E-04-08", "该链接已被使用，请重新申请"
+		return http.StatusBadRequest, "E-04-08", "验证码或链接已失效，请重新申请"
 	case errors.Is(err, account.ErrMagicTokenExpired):
-		return http.StatusBadRequest, "E-04-09", "链接已过期，请重新申请"
+		return http.StatusBadRequest, "E-04-09", "验证码或链接已过期，请重新申请"
 	case errors.Is(err, account.ErrUnauthenticated), errors.Is(err, account.ErrBindForbidden):
 		return http.StatusUnauthorized, "E-04-10", "请先登录"
 	// F-04 v0.2 登录态绑定 / P0 身份冲突（409，X-03 §1 状态映射）。
@@ -224,7 +224,7 @@ func (s *server) handleMagicLink(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, map[string]any{"sent": true})
 }
 
-// ---- GET /api/v1/auth/magic-link/verify ----
+// ---- GET /api/v1/auth/magic-link/verify（v0.5 起仅绑定回调；登录凭证一律 400）----
 
 func (s *server) handleMagicLinkVerify(w http.ResponseWriter, r *http.Request) {
 	uc, ok := s.authUC(w, r)
@@ -244,6 +244,36 @@ func (s *server) handleMagicLinkVerify(w http.ResponseWriter, r *http.Request) {
 	s.setSessionCookie(w, uc, res)
 	r = r.WithContext(WithPrincipal(r.Context(), res.Principal))
 	http.Redirect(w, r, res.RedirectTo, http.StatusFound)
+}
+
+// ---- POST /api/v1/auth/magic-link/verify-code（F-04 v0.4，X-01 v1.3）----
+
+func (s *server) handleMagicLinkVerifyCode(w http.ResponseWriter, r *http.Request) {
+	uc, ok := s.authUC(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Email string `json:"email"`
+		Code  string `json:"code"`
+	}
+	// 非法 / 空 body 统一落到邮箱格式校验（E-04-05），不泄露解析细节。
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	res, err := uc.VerifyMagicCodeFor(r.Context(), req.Email, req.Code, s.bindActorID(r, uc))
+	if err != nil {
+		s.writeAuthError(w, r, err)
+		return
+	}
+	// 绑定意图：不建会话、不下发 cookie；前端按 redirect_to 跳转（/account?bind=email&ok=1）。
+	if !res.BindOnly {
+		s.setSessionCookie(w, uc, res)
+		r = r.WithContext(WithPrincipal(r.Context(), res.Principal))
+	}
+	// XHR 端点不 302：返回 JSON，跳转由前端执行（redirect_to 已是白名单内路径）。
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"ok":          true,
+		"redirect_to": res.RedirectTo,
+	})
 }
 
 // ---- GET /api/v1/auth/me ----

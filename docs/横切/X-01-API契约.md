@@ -1,9 +1,9 @@
-# X-01 API 契约 v1.1
+# X-01 API 契约 v1.3
 
 > **定位**：所有 `/api/v1/*` 端点的**唯一总表**与通用约定。各 F-xx 只描述自己端点的业务语义，字段命名、分页、错误体、限流一律以本文为准。
 > **上游依据**：《需求文档 v0.2》F-1–F-8、4.2；《技术选型 v0.2》2.1 / 2.6；《项目结构设计 v0.2》4（`adapter/inbound/http`）
 > **变更影响**：全部 F-xx、X-03、X-04、验收清单
-> **状态**：**v1.0 已冻结（T-0.2，2026-11-13）**；**v1.1（2026-11-14）** 按用户裁决增补 F-04 v0.2「登录态手动绑定」的两个入口与 `/auth/me` 身份标记，其余契约不变。前后端并行开发以本版为准；共享样例数据见 `testdata/api/v1/`（后端接口测试与前端 mock 同源，字段不一致两边都算缺陷）。
+> **状态**：**v1.0 已冻结（T-0.2，2026-11-13）**；**v1.1（2026-11-14）** 按用户裁决增补 F-04 v0.2「登录态手动绑定」的两个入口与 `/auth/me` 身份标记，其余契约不变；**v1.2（2026-11-14）** 按用户增补新增 F-13 关注端点（全部需登录、不进缓存），并明确 `FOLLOW_MAX_COUNT` 上限口径；**v1.3（2026-11-14）** 按用户裁决增补 F-04 v0.4「邮箱验证码登录」端点 `POST /auth/magic-link/verify-code`；**v1.4（2026-11-14）** 按用户裁决收敛登录方式：**邮箱登录只保留验证码**，登录邮件不再含链接，`GET /auth/magic-link/verify` 仅作为绑定回调保留。前后端并行开发以本版为准；共享样例数据见 `testdata/api/v1/`（后端接口测试与前端 mock 同源，字段不一致两边都算缺陷）。
 
 ---
 
@@ -25,7 +25,7 @@
 
 ### 1.1 通用响应包络（冻结）
 
-- **列表端点**（`/feed`、`/search`、`/blogs`、`/blogs/{id}/articles`、`/submissions/mine`、`/notifications`、`/admin/queues`、`/admin/sources`）统一返回：
+- **列表端点**（`/feed`、`/search`、`/blogs`、`/blogs/{id}/articles`、`/following`、`/following/articles`、`/submissions/mine`、`/notifications`、`/admin/queues`、`/admin/sources`）统一返回：
 
 ```json
 { "items": [ /* 条目对象，字段见各 F-xx */ ], "next_cursor": "…" }
@@ -58,8 +58,9 @@
 | --- | --- | --- | --- |
 | `/api/v1/auth/github/start` | GET | F-04 | 302 → GitHub |
 | `/api/v1/auth/github/callback` | GET | F-04 | 302 + `Set-Cookie` |
-| `/api/v1/auth/magic-link` | POST | F-04 | 申请魔法链接 |
-| `/api/v1/auth/magic-link/verify` | GET | F-04 | 302 + `Set-Cookie` |
+| `/api/v1/auth/magic-link` | POST | F-04 | 申请登录验证码（邮件只含 6 位验证码；v1.4） |
+| `/api/v1/auth/magic-link/verify` | GET | F-04 | **仅绑定回调**：只接受带绑定意图的凭证，登录凭证一律 400（v1.4） |
+| `/api/v1/auth/magic-link/verify-code` | POST | F-04 | 邮箱验证码登录（唯一邮箱登录入口）；200 JSON + `Set-Cookie`（v1.3） |
 | `/api/v1/auth/logout` | POST | F-04 | 注销当前会话 |
 | `/api/v1/auth/me` | GET | F-04 | 当前身份；v1.1 追加 `email` / `has_github` / `has_email` |
 | `/api/v1/auth/github/bind/start` | GET | F-04 v0.2 | 需登录；302 → GitHub（绑定意图） |
@@ -67,6 +68,8 @@
 
 - `/auth/me`、`/auth/logout`、`/auth/github/bind/start`、`/auth/email/bind` 需登录；未登录返回 401（F-04 E-04-10）。
 - **绑定意图复用两个既有回调**（`/auth/github/callback`、`/auth/magic-link/verify`）：凭证由服务端在已认证会话下签发，回调时核对当前会话的 `user_id` 与凭证目标一致，不一致 401；命中绑定意图时**不建会话、不下发 `Set-Cookie`**，只重定向 `/account?bind=<kind>&ok=1`。字段与异常语义见 F-04 §6 / §8（E-04-16 / E-04-17）。
+- **验证码登录（v1.3，v1.4 起为唯一邮箱登录方式）**：`POST /auth/magic-link/verify-code`，body `{"email":"...","code":"123456"}`；验证码由服务端从凭证派生（6 位数字，同一 `magic_links` 记录、同一 TTL、用后即焚）。成功 200 `{"ok":true,"redirect_to":"/"}` + `Set-Cookie`；凭证带绑定意图时同样不下发 cookie，`redirect_to` 为 `/account?bind=email&ok=1`。错误码复用 E-04-05/08/09/10。
+- **链接登录已移除（v1.4）**：登录邮件不再含链接，只含验证码；`GET /auth/magic-link/verify` 保留但**只接受带绑定意图的凭证**（GitHub 账号绑定邮箱的第二步），普通登录凭证命中该入口一律 400 `E-04-08` 并消费作废。
 
 ### 博主功能
 
@@ -83,6 +86,20 @@
 | `/api/v1/blogs/{id}` | PATCH | F-03 | 改资料（名称 / 站点 / 简介；**不含 tag**；feed 走 `/feed`） |
 | `/api/v1/notifications` | GET | F-11 | 站内通知列表 |
 | `/api/v1/notifications/{id}/read` | POST | F-11 | 标记已读 |
+
+### 关注（F-13；全部需登录，用户态响应不可缓存）
+
+| 端点 | 方法 | 归属 | 说明 |
+| --- | --- | --- | --- |
+| `/api/v1/following` | GET | F-13 | 我的关注列表；`?cursor=&limit=`，含每博客 `latest_article` |
+| `/api/v1/following/articles` | GET | F-13 | 关注更新流（发布时间倒序）；`?cursor=&limit=` |
+| `/api/v1/following/{blog_id}` | GET | F-13 | 当前用户对某博客的关注状态 + 全局 `follower_count` |
+| `/api/v1/following/{blog_id}` | POST | F-13 | 关注（幂等；下架 409 `E-13-02`、超上限 409 `E-13-01`） |
+| `/api/v1/following/{blog_id}` | DELETE | F-13 | 取消关注（幂等；允许清理已下架博客） |
+
+- 关注目标是 `blogs`（发布源）而不是账号，字段与业务语义见 F-13 §4 / §6。
+- 全部端点未登录 401 `E-04-10`；写操作过同源校验（`E-90-04`）。
+- `/following*` **不进入 F-12 缓存**（用户态，E-12-06），见本文 §4。
 
 ### 管理端（一律 `role=admin`，服务端鉴权）
 
@@ -113,7 +130,7 @@ F-09 抓取调度、F-10 解析入库、F-12 缓存：只有子命令 / 内部�
 
 | 档位 | 适用 | 约束（按 IP + 端点，窗口 1 分钟） |
 | --- | --- | --- |
-| 严格 | `/auth/magic-link`、`/auth/email/bind`、`/auth/*/verify`、`/submissions`、`/search` | 10 次/分 |
+| 严格 | `/auth/magic-link`、`/auth/magic-link/verify-code`、`/auth/email/bind`、`/auth/*/verify`、`/submissions`、`/search` | 10 次/分 |
 | 中等 | 其余写端点、管理端 | 60 次/分 |
 | 宽松 | 公开读 | 300 次/分 |
 
@@ -127,6 +144,7 @@ F-09 抓取调度、F-10 解析入库、F-12 缓存：只有子命令 / 内部�
 | `blog_name` / `author_name` 长度 | ≤ 100 | F-06 / F-08 |
 | `description` 长度 | ≤ 500 | F-03 / F-06 |
 | `contact` 长度 | ≤ 200 | F-06 |
+| 单用户关注上限 | `FOLLOW_MAX_COUNT` | F-13；默认值见 X-05 §1.2，超上限 409 `E-13-01` |
 
 - 限流按 `IP + 端点` 计数；阈值可由环境变量覆盖，键名见 X-05，默认值以本表为准。
 - `redirect_to` 白名单、`tags` 字段禁止写入：见 F-04 / F-08 各自第 6、8 节。
@@ -138,9 +156,9 @@ F-09 抓取调度、F-10 解析入库、F-12 缓存：只有子命令 / 内部�
 
 | 可缓存 | 不可缓存 |
 | --- | --- |
-| 第 2 节「公开读」5 个端点 | `/auth/*`、`/admin/*`、`/notifications*`、所有写操作、`/healthz` |
+| 第 2 节「公开读」5 个端点 | `/auth/*`、`/admin/*`、`/notifications*`、**`/following*`**、所有写操作、`/healthz` |
 
-理由：用户态响应一旦进缓存会造成串号（F-12 E-12-06）。白名单在中间件层强制，不靠调用方自觉。
+理由：用户态响应一旦进缓存会造成串号（F-12 E-12-06）。白名单在中间件层强制，不靠调用方自觉。F-13 的 `/following*` 额外登记为显式黑名单，即使将来放宽可缓存前缀也不会被误缓存。
 
 ---
 
@@ -157,4 +175,4 @@ F-09 抓取调度、F-10 解析入库、F-12 缓存：只有子命令 / 内部�
 
 无。Q-08 已于 2026-11-13 定案（统一升 v0.2）。详见 `docs/README.md` 第 7 节。
 
-**变更记录**：v0.1 初稿 · 2026-11-13 · 依据四份 v0.2 定稿总纲。｜ v1.0 冻结 · 2026-11-13 · T-0.2：新增 §1.1 通用响应包络；修正第 2 节博主功能表方法列重复；登记共享 fixtures 位置 `testdata/api/v1/`。此后契约变更先改本文再改实现。｜ **v1.1 · 2026-11-14 · F-04 v0.2 登录态绑定**：§2 认证表新增 `/auth/github/bind/start` 与 `/auth/email/bind`、`/auth/me` 追加三个身份标记字段；§3 严格档纳入 `/auth/email/bind`；明确两个既有回调在绑定意图下不签发会话。不新增编号、不改既有端点语义。
+**变更记录**：v0.1 初稿 · 2026-11-13 · 依据四份 v0.2 定稿总纲。｜ v1.0 冻结 · 2026-11-13 · T-0.2：新增 §1.1 通用响应包络；修正第 2 节博主功能表方法列重复；登记共享 fixtures 位置 `testdata/api/v1/`。此后契约变更先改本文再改实现。｜ **v1.1 · 2026-11-14 · F-04 v0.2 登录态绑定**：§2 认证表新增 `/auth/github/bind/start` 与 `/auth/email/bind`、`/auth/me` 追加三个身份标记字段；§3 严格档纳入 `/auth/email/bind`；明确两个既有回调在绑定意图下不签发会话。不新增编号、不改既有端点语义。｜ **v1.2 · 2026-11-14 · F-13 关注**：§1.1 列表包络纳入 `/following` 与 `/following/articles`；§2 新增「关注」端点组（5 个，全部需登录）；§3 登记 `FOLLOW_MAX_COUNT` 上限；§4 不可缓存清单显式加入 `/following*`。不改任何既有端点的字段与语义。

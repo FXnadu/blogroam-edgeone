@@ -34,9 +34,15 @@ const { id } = Astro.props;
 
 <script>
   import { fetchBlog, fetchBlogArticles, statusText } from '../lib/api.ts';
+  import {
+    fetchFollowStatus,
+    followBlog,
+    unfollowBlog,
+    FollowError,
+  } from '../lib/follow.ts';
   import { formatRelativeTime } from '../lib/date.ts';
   import { avatarHtml, hostOf } from '../lib/site.ts';
-  import type { Article, Blog, BlogDetailResponse } from '../types';
+  import type { Article, Blog, BlogDetailResponse, FollowStatus } from '../types';
 
   // 注意：不能用 define:vars 传参——那会把脚本降级为内联经典脚本，
   // 其中的 import 会直接语法报错，整个 island 静默失效。
@@ -55,6 +61,7 @@ const { id } = Astro.props;
   let nextCursor: string | null = null;
   let isLoading = false;
   let blogStatus: Blog['status'] = 'normal';
+  let followState: FollowStatus | null = null;
 
   function show(el: HTMLElement) {
     el.style.display = '';
@@ -90,6 +97,7 @@ const { id } = Astro.props;
           <a class="btn blog-profile-cta" href="${escapeHtml(blog.site_url)}" target="_blank" rel="noopener noreferrer">
             访问站点 <span aria-hidden="true">↗</span>
           </a>
+          <div id="blog-follow" class="blog-follow" hidden></div>
         </div>
         ${
           blog.description
@@ -127,6 +135,74 @@ const { id } = Astro.props;
     `;
   }
 
+  function renderFollowSignedOut(slot: HTMLElement) {
+    const redirect = encodeURIComponent(window.location.pathname + window.location.search);
+    slot.innerHTML = `<a class="btn follow-btn" href="/login?redirect_to=${redirect}">登录后关注</a>`;
+  }
+
+  function renderFollowButton(slot: HTMLElement, st: FollowStatus) {
+    followState = st;
+    const countText = st.follower_count > 0 ? `${st.follower_count} 人关注` : '暂无关注';
+    slot.innerHTML = `
+      <button id="blog-follow-btn" type="button" class="btn follow-btn${st.following ? ' is-following' : ''}" aria-pressed="${st.following ? 'true' : 'false'}">${st.following ? '已关注' : '关注'}</button>
+      <span class="follow-count">${countText}</span>
+      <span class="follow-error" role="status" aria-live="polite"></span>
+    `;
+
+    const btn = slot.querySelector<HTMLButtonElement>('#blog-follow-btn');
+    const errorEl = slot.querySelector<HTMLElement>('.follow-error');
+    btn?.addEventListener('click', async () => {
+      if (!followState || btn.disabled) return;
+      const next = !followState.following;
+      btn.disabled = true;
+      btn.textContent = next ? '关注中…' : '取消中…';
+      if (errorEl) errorEl.textContent = '';
+      try {
+        const updated = next ? await followBlog(id) : await unfollowBlog(id);
+        renderFollowButton(slot, updated);
+        // 按钮节点被重建：把焦点还给新按钮，键盘用户不会掉回 body。
+        slot.querySelector<HTMLButtonElement>('#blog-follow-btn')?.focus();
+      } catch (err) {
+        console.error('[blog-detail] follow toggle failed', err);
+        btn.disabled = false;
+        btn.textContent = followState.following ? '已关注' : '关注';
+        if (errorEl) {
+          errorEl.textContent =
+            err instanceof FollowError ? err.message : '操作失败，请稍后再试。';
+        }
+      }
+    });
+  }
+
+  /**
+   * 关注按钮（F-13）：未登录时给登录入口（带 redirect_to 回本页）；
+   * 下架博客不给关注入口；其余情况显示「关注 / 已关注 + 关注者数」。
+   * 关注状态是用户态接口，不进缓存；每次进入详情页都重新取一次。
+   */
+  async function renderFollowControl(blog: Blog) {
+    const slot = document.getElementById('blog-follow') as HTMLElement | null;
+    if (!slot) return;
+    slot.hidden = false;
+
+    if (blog.status === 'offline') {
+      slot.innerHTML = '<span class="follow-hint">该博客已下架，暂不可关注。</span>';
+      return;
+    }
+
+    slot.innerHTML = '<span class="follow-hint">关注状态加载中…</span>';
+    try {
+      const st = await fetchFollowStatus(id);
+      if (!st) {
+        renderFollowSignedOut(slot);
+        return;
+      }
+      renderFollowButton(slot, st);
+    } catch (err) {
+      console.error('[blog-detail] follow status failed', err);
+      slot.innerHTML = '<span class="follow-hint">关注状态加载失败，可刷新重试。</span>';
+    }
+  }
+
   async function loadDetail() {
     show(loadingEl);
     hide(errorEl);
@@ -135,6 +211,7 @@ const { id } = Astro.props;
       blogStatus = data.blog.status;
       contentEl.innerHTML = renderBlogDetail(data.blog, data.claimed, data.tags);
       hide(loadingEl);
+      void renderFollowControl(data.blog);
 
       if (blogStatus === 'offline') {
         hide(articlesSection);

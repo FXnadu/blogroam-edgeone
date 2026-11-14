@@ -293,20 +293,28 @@ func TestPublicMagicLinkRejectsForgedBindRedirect(t *testing.T) {
 		t.Fatalf("伪造绑定意图未回落 /：%q", payload["redirect_to"])
 	}
 
-	// 点击后是普通登录（302 / + Set-Cookie），不是绑定。
+	// v0.5：公开申请伪造的绑定意图被回落为**普通登录凭证**——payload 只有
+	// code、不含 link（link 仅服务端签发的绑定凭证携带），天然无法走绑定分支。
+	if payload["link"] != "" {
+		t.Fatalf("伪造凭证不得携带 link：%q", payload["link"])
+	}
+	if payload["code"] == "" {
+		t.Fatal("回落为登录凭证后 payload 应含 code")
+	}
+	// 链接入口只放行绑定凭证；伪造 token 走该入口一律 400，不下发 cookie。
 	req2, _ := http.NewRequest(http.MethodGet,
-		srv.URL+"/api/v1/auth/magic-link/verify?token="+url.QueryEscape(bindToken(t, ob.msgs[0])), nil)
+		srv.URL+"/api/v1/auth/magic-link/verify?token=forged-bind-token", nil)
 	req2.AddCookie(cookie)
 	res2, err := client.Do(req2)
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = res2.Body.Close()
-	if got := res2.Header.Get("Location"); got != "/" {
-		t.Fatalf("伪造凭证落点应为 /，got %q", got)
+	if res2.StatusCode != http.StatusBadRequest {
+		t.Fatalf("伪造凭证走链接入口应 400，got %d", res2.StatusCode)
 	}
-	if len(res2.Cookies()) == 0 {
-		t.Fatal("普通登录应下发 session cookie（证明没被误判为绑定）")
+	if len(res2.Cookies()) != 0 {
+		t.Fatal("被拒的链接入口不得下发 session cookie")
 	}
 }
 

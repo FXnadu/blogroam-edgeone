@@ -122,6 +122,11 @@ type Config struct {
 	ClaimMissThreshold int
 	// ClaimReviewInterval 复查间隔（本文 2026-11-14 补登记，默认 24h 假定值）。
 	ClaimReviewInterval time.Duration
+
+	// ---- 关注（F-13 / X-05 §1.2）----
+	// FollowMaxCount 单用户关注上限（FOLLOW_MAX_COUNT，默认 200）。
+	// 给小内存单机确定容量上界，并防止脚本无限灌关注关系行。
+	FollowMaxCount int
 }
 
 // SmtpConfigured 报告邮件通道凭据是否齐备：Host / Username / Password 三者
@@ -180,6 +185,8 @@ const (
 	DefaultRateLimitLoose      = 300
 	DefaultClaimMissThreshold  = 3
 	DefaultClaimReviewInterval = 24 * time.Hour
+	// F-13：单用户关注上限（X-05 FOLLOW_MAX_COUNT）。
+	DefaultFollowMaxCount = 200
 )
 
 // DefaultCrawlUA 引用 rss 包的默认 UA（避免 platform 反向依赖 adapter，
@@ -289,6 +296,7 @@ func Load() (*Config, error) {
 		RateLimitLoose:      getInt("RATE_LIMIT_LOOSE", DefaultRateLimitLoose),
 		ClaimMissThreshold:  getInt("CLAIM_MISS_THRESHOLD", DefaultClaimMissThreshold),
 		ClaimReviewInterval: getDuration("CLAIM_REVIEW_INTERVAL", DefaultClaimReviewInterval),
+		FollowMaxCount:      getInt("FOLLOW_MAX_COUNT", DefaultFollowMaxCount),
 	}, nil
 }
 

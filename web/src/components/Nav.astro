@@ -6,6 +6,7 @@ const links = [
   { href: '/', label: '文章' },
   { href: '/blogs', label: '博客目录' },
   { href: '/search', label: '标签' },
+  { href: '/following', label: '关注' },
   { href: '/submit', label: '提交博客' },
 ];
 
@@ -34,5 +35,23 @@ function isActive(href: string): boolean {
       </ul>
     </nav>
     <AccountIsland />
+    {/* 外观快捷按钮：三态循环（跟随系统 → 深色 → 浅色），图标表示当前生效外观。
+        完整的三态选择在页脚；两者由 Layout 引入的 lib/theme.ts 统一同步。
+        放在账户区之后，不干扰 .account-slot 的 -18px 间距补偿。 */}
+    <button
+      type="button"
+      class="theme-toggle"
+      data-theme-toggle
+      aria-label="外观：跟随系统"
+      title="外观：跟随系统"
+    >
+      <svg data-icon="light" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+        <circle cx="12" cy="12" r="4"></circle>
+        <path d="M12 2.5v2.2M12 19.3v2.2M4.2 4.2l1.6 1.6M18.2 18.2l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.2 19.8l1.6-1.6M18.2 5.8l1.6-1.6"></path>
+      </svg>
+      <svg data-icon="dark" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+        <path d="M20.3 14.8A8.7 8.7 0 0 1 9.2 3.7a8.7 8.7 0 1 0 11.1 11.1Z"></path>
+      </svg>
+    </button>
   </div>
 </header>

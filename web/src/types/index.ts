@@ -50,3 +50,41 @@ export interface BlogDetailResponse {
   claimed: boolean;
   tags: string[];
 }
+
+/* ------------------------------- 关注（F-13） ------------------------------ */
+
+export interface FollowStatus {
+  blog_id: string;
+  following: boolean;
+  follower_count: number;
+}
+
+export interface LatestArticle {
+  id: string;
+  title: string;
+  url: string;
+  published_at: string;
+}
+
+export interface FollowedBlog {
+  blog_id: string;
+  name: string;
+  site_url: string;
+  icon_url: string | null;
+  description: string | null;
+  status: 'normal' | 'abnormal' | 'offline';
+  followed_at: string;
+  latest_article: LatestArticle | null;
+}
+
+export interface FollowingResponse {
+  items: FollowedBlog[];
+  next_cursor: string | null;
+  total: number;
+}
+
+export interface FollowingArticlesResponse {
+  items: Article[];
+  next_cursor: string | null;
+  day_groups: string[];
+}

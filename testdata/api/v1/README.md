@@ -1,7 +1,7 @@
 # testdata/api/v1 · 共享契约样例（T-0.2 冻结配套）
 
 > **用途**：后端接口测试与前端 mock **同源引用**这批 JSON（《协作分工与任务切割 v0.2》第 6 节）。
-> 字段以《docs/横切/X-01-API契约.md》v1.0 与对应 F-xx 为准；**改契约的顺序是 X-01 → 本目录 fixtures → 两边实现**，跳过任何一步，联调必炸。
+> 字段以《docs/横切/X-01-API契约.md》v1.2 与对应 F-xx 为准；**改契约的顺序是 X-01 → 本目录 fixtures → 两边实现**，跳过任何一步，联调必炸。
 
 | 文件 | 对应端点 | 响应形态出处 |
 | --- | --- | --- |
@@ -12,6 +12,8 @@
 | `blog.articles.get.json` | `GET /api/v1/blogs/{id}/articles` | F-03 §6（卡片投影复用 F-01 §4） |
 | `notifications.get.json` | `GET /api/v1/notifications` | F-11 §6 |
 | `auth.me.get.json` | `GET /api/v1/auth/me` | F-04 §6（401 时返回 `error.json` 形态） |
+| `following.get.json` | `GET /api/v1/following` | F-13 §6.1（关注列表 + latest_article） |
+| `following-articles.get.json` | `GET /api/v1/following/articles` | F-13 §6.2（卡片投影复用 F-01） |
 | `error.json` | 所有端点的错误响应体 | X-03 §1 |
 
 ## 冻结口径速记
@@ -22,5 +24,6 @@
 - `day_groups`：北京时间 `YYYY-MM-DD` 字符串数组，倒序，仅本页覆盖的日期（F-01 §6）。
 - 公开博客投影**不含 `feed_url`**（可缓存端点不暴露 feed 地址；博主读取自己 feed 的端点随认领/入驻功能扩展，见 F-03 §6 备注）。
 - `claimed` 与博客维度 `tags[]` 都是派生值，不落库（F-03 §4）。
+- 关注列表的 `latest_article` 可为 `null`（博客无可展示文章或已下架）；`follower_count` 是全局聚合值（F-13 §4）。
 - 错误体统一 `{"error": {code, message, request_id, details}}`（X-03 §1）。
 - 样例中的 id、URL、博客名均为虚构，不含任何真实源数据。

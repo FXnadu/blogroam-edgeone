@@ -1,0 +1,512 @@
+/* ==========================================================================
+   博客漫游 · 移动端适配层（独立、可整层移除）
+   --------------------------------------------------------------------------
+   设计约定：
+   - 本文件是既有页面的移动端样式来源（新增的 /me 页自带 styles/mine.css）。
+     除「默认隐藏」与「打印兜底」两条零视觉影响的规则外，所有规则都在
+     @media (max-width: 767px) 内：桌面端（≥768px）不产生任何生效声明，
+     现有 global.css / 页面 scoped 样式 / island 样式一行未改。
+   - 覆盖既有 global.css 规则时统一加 `body` 前缀（或更高的 main.page 前缀），
+     让优先级与打包顺序无关；新增的 .m-* 类不与任何既有类名冲突。
+   - 颜色全部取 global.css 的令牌，不引入新色值；深浅色、reduced-motion 自动继承。
+   - 移除这一层需删掉 Layout.astro 的 import 与两个组件挂载、components/ 下两个
+     移动组件、lib/mobile-session.ts、pages/me.astro 与 styles/mine.css，并还原
+     底部栏与页脚标记；其它文件一行不用改。
+   ========================================================================== */
+
+/* 0. 默认隐藏：桌面端 DOM 里存在但完全不渲染、也不进入读屏器可访问树。 */
+.m-mobile-nav,
+.m-feed-tools {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  /* 1. 本层局部令牌 -------------------------------------------------------
+     html:root 比 global.css 的 :root 多一个类型选择器，保证 --gutter 覆盖
+     不依赖打包顺序。--m-safe-bottom 需要 viewport-fit=cover 才有非零值。 */
+  html:root {
+    --gutter: 16px;
+    --m-bar-h: 56px;
+    --m-safe-bottom: env(safe-area-inset-bottom, 0px);
+    --m-bar-total: calc(var(--m-bar-h) + var(--m-safe-bottom));
+  }
+
+  /* 2. 顶部桌面头部退场；手机端唯一的主导航是底部栏 ---------------------- */
+  body .site-header {
+    display: none;
+  }
+
+  /* 固定底栏会盖住视口下沿，给文档末尾留出等高的可滚动空间，保证页脚最后
+     一行能滚到栏上方。overflow-x: clip 不创建滚动容器，不会破坏 fixed / sticky。 */
+  body {
+    padding-bottom: var(--m-bar-total);
+    overflow-x: clip;
+  }
+  html {
+    overflow-x: clip;
+    scroll-padding-bottom: var(--m-bar-total);
+  }
+
+  /* 3. 底部栏本体 ---------------------------------------------------------
+     五个入口都是页面链接，无浮层。纯色纸底 + 顶边线，深浅色自动跟随；
+     不用 backdrop-filter，避免 fixed 定位产生额外包含块。
+     「进驻」由登录态门控：见 3.1，未登录时底栏是四格等分。 */
+  body .m-mobile-nav {
+    display: block;
+  }
+  body .m-tabbar {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 50;
+    padding-bottom: var(--m-safe-bottom);
+    border-top: 1px solid var(--line);
+    background: var(--paper);
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+  body .m-tabs {
+    display: grid;
+    /* 默认按「未登录」四格排布；确认登录后由 3.1 的规则切回五格。 */
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    height: var(--m-bar-h);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  body .m-tab {
+    position: relative;
+    min-width: 0;
+    height: 100%;
+  }
+  body .m-tab-link {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1px;
+    width: 100%;
+    height: 100%;
+    min-height: 44px;
+    padding: 4px 2px;
+    border-radius: 8px;
+    color: var(--ink-mute);
+    font-size: 10.5px;
+    line-height: 1.25;
+    text-align: center;
+    transition: color 0.15s ease, background 0.15s ease;
+  }
+  body .m-tab-label {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  body .m-tab-icon,
+  body .m-tab-icon svg {
+    display: block;
+    width: 22px;
+    height: 22px;
+  }
+  body .m-tab-link:active {
+    background: var(--paper-2);
+  }
+  body .m-tab-link:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+    border-radius: 8px;
+  }
+
+  /* 选中态：文字转石板蓝 + 顶部 2px 指示线，只有一个入口带彩色，维持低彩密度。 */
+  body .m-tab.is-active .m-tab-link {
+    color: var(--accent-text);
+    font-weight: 600;
+  }
+  body .m-tab.is-active::before {
+    content: '';
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 20px;
+    height: 2px;
+    border-radius: 0 0 2px 2px;
+    background: var(--accent);
+  }
+
+  /* 第五格「我的」是普通链接，跳到独立的 /me 页：登录态、退出登录与次级入口
+     全部由该页自理，本层不再持有任何浮层。 */
+
+  /* 3.1 登录态门控 ---------------------------------------------------------
+     静态构建读不到 cookie，登录态由 MobileTabBar 的探针脚本写到
+     html[data-m-signed]。标记缺失（禁用 JS / 请求未回 / 401 / 网络异常）时
+     一律按未登录处理（fail-closed），不显示「进驻」格，也不让四格留出空位。
+     规则只在本 767px 媒体块内：桌面端底栏隐藏，页脚保持站点原样。 */
+  body .m-tab--gated {
+    display: none;
+  }
+  html[data-m-signed='true'] body .m-tabs {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  html[data-m-signed='true'] body .m-tab--gated {
+    display: block;
+  }
+
+  /* 3.5 首页顶部搜索 / 标签入口 -------------------------------------------
+     移动端「首页即标签页」：把原来单独占一格的标签能力收回首页。搜索表单
+     直接 GET /search?q=，标签按钮进 /search 的标签云，两者都归「首页」选中态。 */
+  body .m-feed-tools {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 12px 0 2px;
+  }
+  body .m-feed-search {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    padding: 0 6px 0 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    transition: border-color 0.15s ease;
+  }
+  body .m-feed-search:focus-within {
+    border-color: var(--accent);
+  }
+  body .m-feed-search-icon {
+    flex: none;
+    width: 17px;
+    height: 17px;
+    color: var(--ink-mute);
+  }
+  body .m-feed-input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 16px; /* iOS 聚焦不缩放 */
+    outline: none;
+  }
+  body .m-feed-input::placeholder {
+    color: var(--ink-mute);
+  }
+  body .m-feed-submit {
+    flex: none;
+    height: 32px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--radius-pill);
+    background: var(--accent-wash);
+    color: var(--accent-text);
+    font-family: inherit;
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  body .m-feed-tags {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 5px;
+    height: 44px;
+    padding: 0 11px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-pill);
+    background: var(--surface);
+    color: var(--ink-soft);
+    font-size: 13px;
+    text-decoration: none;
+  }
+  body .m-feed-tags svg {
+    width: 16px;
+    height: 16px;
+  }
+  body .m-feed-tags:active {
+    background: var(--paper-2);
+  }
+  /* index.astro 的 scoped .feed-home 有 padding-top:40px；搜索条出现后压掉，
+     避免信息流被推低。main.page 前缀用于压过页面 scoped 选择器。 */
+  body main.page .feed-home {
+    padding-top: 4px;
+  }
+
+  /* 4. 页面骨架、页脚与悬浮回顶 ------------------------------------------- */
+  body .page {
+    padding-bottom: 40px;
+  }
+  body .footer-inner {
+    grid-template-columns: 1fr;
+    gap: 22px;
+    padding: 28px var(--gutter) 20px;
+  }
+  body .footer-desc {
+    font-size: 13px;
+    line-height: 1.75;
+  }
+  body .footer-links {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 12px;
+  }
+  body .footer-links a {
+    display: flex;
+    align-items: center;
+    min-height: 40px;
+    font-size: 13px;
+  }
+  /* 移动端页脚的「提交博客 / 入驻」与底栏同口径门控；桌面端不受影响。 */
+  body .footer-links [data-m-gated-footer] {
+    display: none;
+  }
+  html[data-m-signed='true'] body .footer-links [data-m-gated-footer] {
+    display: block;
+  }
+  body .footer-bottom {
+    padding: 14px var(--gutter) 20px;
+    font-size: 12px;
+  }
+  /* 回顶按钮抬到底栏之上，触控区补足 44px；z-index 仍低于底栏。 */
+  body .to-top {
+    right: 16px;
+    bottom: calc(var(--m-bar-total) + 14px);
+    width: 44px;
+    height: 44px;
+  }
+
+  /* 5. 页首与字阶 --------------------------------------------------------- */
+  body .hero {
+    padding: 26px 0 18px;
+  }
+  body .hero--compact {
+    padding: 22px 0 14px;
+  }
+  body .hero--directory {
+    margin-bottom: 18px;
+    padding: 26px 0 18px;
+  }
+  body .hero h1 {
+    font-size: clamp(1.55rem, 7.2vw, 2rem);
+    letter-spacing: -0.018em;
+  }
+  body .hero-lede {
+    margin-top: 12px;
+    font-size: 14px;
+    line-height: 1.75;
+  }
+  body .section-title {
+    margin-top: 30px;
+    font-size: 14.5px;
+  }
+
+  /* 6. 信息流条目：贴近全宽、缩短标题占用、摘要仍留 2 行 ------------------ */
+  body .timeline {
+    padding-top: 4px;
+  }
+  body .day {
+    /* global.css 的 `1fr` 等于 minmax(auto,1fr)：摘要里出现长 URL 这种不可断
+       词条时，轨道会被 min-content 撑到 479px，整列内容被裁到视口外。
+       minmax(0,1fr) 把轨道锁回容器宽度，配合下面的 overflow-wrap 让长词换行。 */
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    padding-top: 18px;
+  }
+  body .day:first-child {
+    padding-top: 8px;
+  }
+  body .day-head,
+  body .day-list {
+    min-width: 0;
+  }
+  body .day-label {
+    font-size: 14px;
+  }
+  body .day-date {
+    font-size: 10.5px;
+  }
+  body .entry-link {
+    padding: 14px 4px 15px;
+    border-radius: var(--radius-sm);
+  }
+  body .entry-title-link::after {
+    border-radius: var(--radius-sm);
+  }
+  body .entry-meta {
+    gap: 6px;
+    min-width: 0;
+    margin-bottom: 6px;
+    font-size: 11.5px;
+  }
+  body .entry-source {
+    min-width: 0;
+    max-width: 14ch;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  body .entry-author {
+    max-width: 11ch;
+  }
+  body .entry-time {
+    font-size: 10.5px;
+  }
+  body .entry-title,
+  body .entry-summary {
+    overflow-wrap: anywhere;
+  }
+  body .entry-title {
+    font-size: 16px;
+    line-height: 1.5;
+  }
+  body .entry-summary {
+    font-size: 13.5px;
+    line-height: 1.68;
+  }
+  body .entry-foot {
+    gap: 5px;
+    margin-top: 9px;
+  }
+
+  /* 7. 卡片、目录与详情 --------------------------------------------------- */
+  body .blog-grid {
+    columns: 1;
+    column-gap: 0;
+  }
+  body .blog-card {
+    margin-bottom: 12px;
+  }
+  body .blog-link {
+    padding: 15px 16px 14px;
+  }
+  body .blog-profile {
+    padding: 18px 16px;
+    border-radius: var(--radius);
+  }
+  body .blog-profile-top {
+    gap: 10px;
+  }
+  body .blog-profile .monogram {
+    width: 44px;
+    height: 44px;
+    font-size: 20px;
+  }
+  body .blog-profile-name {
+    font-size: 1.3rem;
+  }
+  body .blog-profile-cta {
+    width: 100%;
+    margin-left: 0;
+  }
+  body .follow-item {
+    padding: 16px;
+  }
+  body .follow-unfollow {
+    min-height: 36px;
+  }
+  body .follow-item-actions {
+    flex-wrap: wrap;
+  }
+
+  /* 8. 表单与按钮 ---------------------------------------------------------
+     iOS Safari 在输入字号 <16px 时会自动放大整页，这里统一抬到 16px；
+     .btn / .search-input / 标签 chip 的触控区按 Apple HIG / Material 补到 44px。 */
+  /* main.page 前缀用于压过 SubmitIsland 的 .apply-input（font-size:14px），
+     否则带专属样式的输入框仍会触发 iOS 聚焦缩放。 */
+  body main.page input,
+  body main.page textarea,
+  body main.page select {
+    font-size: 16px;
+  }
+  body .search-bar {
+    padding: 5px 5px 5px 13px;
+  }
+  body .search-input {
+    height: 44px;
+    font-size: 16px;
+  }
+  body .search-filter {
+    padding: 10px 12px;
+    font-size: 12.5px;
+  }
+  body .btn {
+    min-height: 44px;
+    padding: 0 16px;
+  }
+  body .more {
+    padding: 22px 0 8px;
+  }
+  body .tag-chip {
+    min-height: 38px;
+    padding: 6px 14px;
+    font-size: 12.5px;
+  }
+  body .tag-cloud {
+    gap: 8px;
+  }
+  body .ab-form-row .search-input {
+    flex: 1 1 100%;
+  }
+  body .ab-form-row .btn {
+    width: 100%;
+  }
+  body .apply-panel {
+    padding: 16px;
+  }
+
+  /* 9. 长文本与窄屏内边距 -------------------------------------------------
+     用 main.page 前缀压过 about.astro / account.astro 的 scoped 属性选择器，
+     保证这些页面专属块在手机上不会白占左右各 24px。 */
+  body .hero-lede,
+  body .footer-desc,
+  body .blog-profile-desc,
+  body .about-body,
+  body .legal-body {
+    overflow-wrap: anywhere;
+  }
+  body main.page :is(.about-end, .legal-end, .signin-note, .ab-root) {
+    padding: 16px;
+  }
+  body .legal-toc {
+    padding: 14px 16px 12px;
+  }
+  body .legal-list > li {
+    padding-left: 28px;
+    font-size: 14px;
+  }
+  body .about-actions,
+  body .legal-actions {
+    gap: 8px;
+  }
+
+  /* 10. 横屏 / 矮屏：压低栏高与图标，给内容多留垂直空间 ------------------- */
+  @media (max-height: 480px) {
+    html:root {
+      --m-bar-h: 46px;
+    }
+    body .m-tab-icon,
+    body .m-tab-icon svg {
+      width: 19px;
+      height: 19px;
+    }
+    body .m-tab-link {
+      gap: 0;
+      font-size: 9.5px;
+    }
+  }
+}
+
+/* 11. 打印兜底：无论打印视口宽窄，底栏都不进纸质稿，文档也不留底栏空白。 */
+@media print {
+  html body .m-mobile-nav {
+    display: none;
+  }
+  html body {
+    padding-bottom: 0;
+  }
+}

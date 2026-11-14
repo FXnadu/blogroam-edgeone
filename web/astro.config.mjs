@@ -7,6 +7,9 @@ import { defineConfig } from 'astro/config';
 const apiTarget = process.env.API_PROXY_TARGET || 'http://127.0.0.1:8090';
 
 export default defineConfig({
+  // 关闭 dev 模式下页面底部自动浮出的 Astro Dev Toolbar（astro 图标那条悬浮栏）。
+  // 只影响 `astro dev`，生产构建（astro build）本来就不注入它。
+  devToolbar: { enabled: false },
   server: {
     port: 4321,
     host: true,

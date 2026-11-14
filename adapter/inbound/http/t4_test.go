@@ -20,6 +20,8 @@ import (
 	"blogroam/core/model"
 	"blogroam/core/port"
 	"blogroam/core/usecase/claim"
+	"blogroam/core/usecase/directory"
+	"blogroam/core/usecase/follow"
 	"blogroam/core/usecase/health"
 	"blogroam/core/usecase/notify"
 	"blogroam/core/usecase/submission"
@@ -150,9 +152,14 @@ VALUES ('n1', 'u2', 'claim_result', 'c-owned', '{}', ?)`, now); err != nil {
 	claimUC := claim.New(sqlite.NewClaimStore(db), verifier, notifyUC, idgen.New, t4Clock)
 	subUC := submission.New(sqlite.NewSubmissionStore(db), checker, notifyUC, idgen.New, t4Clock)
 	healthUC := health.New(repo, notifyUC, nil, disc, 5, t4Clock)
+	// F-13：关注上限设为 2，便于覆盖「第三个关注被上限拒绝」的 HTTP 映射，
+	// 同时允许一个用户关注两个博客以验证合并更新流。
+	dirUC := directory.New(repo)
+	followUC := follow.New(repo, follow.Config{MaxFollowing: 2})
 
 	deps := Deps{
 		Options:     DefaultOptions(),
+		Directory:   dirUC,
 		Claims:      claimUC,
 		Submissions: subUC,
 		Notify:      notifyUC,
@@ -160,6 +167,7 @@ VALUES ('n1', 'u2', 'claim_result', 'c-owned', '{}', ?)`, now); err != nil {
 		Admin:       repo,
 		FeedCheck:   checker,
 		Clock:       t4Clock,
+		Follow:      followUC,
 	}
 	return &testEnv{handler: New(deps), db: db, checker: checker, verifier: verifier, disc: disc}
 }

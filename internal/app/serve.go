@@ -37,6 +37,7 @@ import (
 	"blogroam/core/usecase/claim"
 	"blogroam/core/usecase/directory"
 	"blogroam/core/usecase/feed"
+	"blogroam/core/usecase/follow"
 	"blogroam/core/usecase/health"
 	"blogroam/core/usecase/notify"
 	"blogroam/core/usecase/search"
@@ -137,6 +138,8 @@ func RunServe() error {
 	claimUC := claim.New(claimStore, probe, notifyUC, idgen.New, clk)
 	submissionUC := submission.New(submissionStore, probe, notifyUC, idgen.New, clk)
 	healthUC := health.New(repo, notifyUC, bus, probe, cfg.SourceFailureThreshold, clk)
+	// F-13：关注（关注目标是 blogs 行；repo 结构性满足 follow.Store）。
+	followUC := follow.New(repo, follow.Config{MaxFollowing: cfg.FollowMaxCount})
 	// T-4.4：认领定期复查。调度只在常驻的 serve 进程注册（与发信 worker 同
 	// 模式），crawl 是一次性抓取进程、不持有认领用例，结构与 F-09 不冲突。
 	claimReviewer := claim.NewReviewer(claimStore, probe, notifyUC, clk).
@@ -217,6 +220,7 @@ func RunServe() error {
 		Admin:       repo,
 		FeedCheck:   probe,
 		Clock:       clk,
+		Follow:      followUC,
 		// T-3.3 剩余 / X-04：三档限流 + 写操作同源校验。反代后浏览器
 		// Origin 是公共域名，故把 PUBLIC_BASE_URL 登记为额外可信来源。
 		Security: httpapi.SecurityConfig{

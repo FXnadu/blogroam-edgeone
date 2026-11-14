@@ -93,6 +93,7 @@ func (s *server) securityClass(r *http.Request) (class string, limit int) {
 	p := r.URL.Path
 	strict := p == "/api/v1/search" ||
 		p == "/api/v1/auth/magic-link" ||
+		p == "/api/v1/auth/magic-link/verify-code" || // F-04 v0.4 验证码登录（X-01 §3 严格档）
 		(strings.HasPrefix(p, "/api/v1/auth/") && strings.HasSuffix(p, "/verify")) ||
 		p == "/api/v1/submissions" || strings.HasPrefix(p, "/api/v1/submissions/")
 	switch {

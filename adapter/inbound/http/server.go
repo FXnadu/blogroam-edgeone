@@ -28,6 +28,7 @@ var taskHints = []struct {
 	{"/api/v1/claims", "T-4.3"},
 	{"/api/v1/submissions", "T-4.1"},
 	{"/api/v1/notifications", "T-2.4"},
+	{"/api/v1/following", "T-7.1"},
 	{"/api/v1/admin", "T-5.1"},
 }
 
@@ -73,6 +74,7 @@ func New(deps Deps) http.Handler {
 	r.Get("/api/v1/auth/github/callback", s.handleGitHubCallback)
 	r.Post("/api/v1/auth/magic-link", s.handleMagicLink)
 	r.Get("/api/v1/auth/magic-link/verify", s.handleMagicLinkVerify)
+	r.Post("/api/v1/auth/magic-link/verify-code", s.handleMagicLinkVerifyCode) // F-04 v0.4
 	r.Post("/api/v1/auth/logout", s.handleLogout)
 	r.Get("/api/v1/auth/me", s.handleMe)
 	// F-04 v0.2 登录态绑定：两个入口需登录；回调复用上方 callback / verify。
@@ -106,6 +108,14 @@ func New(deps Deps) http.Handler {
 		r.Get("/api/v1/notifications", s.handleListNotifications)
 		r.Post("/api/v1/notifications/{id}/read", s.handleMarkReadNotification)  // X-01 §2
 		r.Patch("/api/v1/notifications/{id}/read", s.handleMarkReadNotification) // 任务别名
+	}
+	// F-13 关注：全部需登录、用户态响应不进缓存。静态路由 /articles 先注册。
+	if deps.Follow != nil {
+		r.Get("/api/v1/following", s.handleListFollowing)
+		r.Get("/api/v1/following/articles", s.handleFollowingArticles)
+		r.Get("/api/v1/following/{blog_id}", s.handleFollowStatus)
+		r.Post("/api/v1/following/{blog_id}", s.handleFollow)
+		r.Delete("/api/v1/following/{blog_id}", s.handleUnfollow)
 	}
 	if deps.Health != nil {
 		r.Patch("/api/v1/blogs/{id}/feed", s.handleChangeFeed)

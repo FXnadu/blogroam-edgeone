@@ -63,7 +63,7 @@
 | `kind` | TEXT | 调用方 | 枚举：`magic_link` / `claim_result` / `submission_result` / `source_unhealthy` / `source_recovered` | 是 | 决定模板 |
 | `ref_id` | TEXT NULL | 调用方 | 关联业务实体 id | 是 | 排障与幂等 |
 | `recipient` | TEXT | F-04 / 业务 | `user:<id>` 或 `email:<小写地址>`，幂等键；日志脱敏 | 是 | 发送时按前缀解析 |
-| `payload` | JSON | 调用方 | **不含正文、不含 token 明文** | 是 | 模板变量 |
+| `payload` | JSON | 调用方 | **不含正文、不含 token 明文**（唯一登记例外：`magic_link` **绑定**凭证的 `link` 必须携带一次性 token，否则邮件无法投递；登录凭证只含派生 `code`，F-04 v0.5） | 是 | 模板变量 |
 | `channel` | TEXT | 系统 | `inbox` / `email` / `both` | 是 | 需求 8 第 5 项 |
 | `status` | TEXT | 状态机 | 见第 5 节 | 是 | — |
 | `attempts` / `next_retry_at` | INT / TS | worker | 退避策略见 X-05 配置键 | 是 | — |

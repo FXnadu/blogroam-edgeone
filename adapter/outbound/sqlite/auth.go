@@ -148,6 +148,69 @@ FROM magic_links WHERE token_hash = ?`, tokenHash).Scan(
 	return nil, account.ConsumeNotFound, nil
 }
 
+// ConsumeMagicLinkByCode 按「邮箱 + 6 位验证码」消费凭证（F-04 v0.4）。
+// 验证码由 token_hash 派生（account.CodeOfTokenHash），不落库；实现取该邮箱
+// 的凭证行（含已消费 / 已过期的，用于区分 E-04-08/09），按 created_at 倒序
+// 找第一条派生码匹配的行：未消费未过期 → 条件更新消费（与 ConsumeMagicLink
+// 同口径）；已消费 → Replay；过期 → Expired；无匹配 → NotFound。
+// 同邮箱行数受 X-01 §3 严格限流（10 次/分）与 15 分钟 TTL 约束，扫描量级
+// 安全；LIMIT 200 作防御上限（覆盖限流口径下 20 分钟以上的累积窗口绰绰有余）。
+func (s *AccountStore) ConsumeMagicLinkByCode(ctx context.Context, email, code string, now int64) (*account.MagicLink, account.ConsumeResult, error) {
+	rows, err := s.db.Read().QueryContext(ctx, `
+SELECT token_hash, email, redirect_to, created_at, expires_at, used_at
+FROM magic_links WHERE email = ? ORDER BY created_at DESC LIMIT 200`, email)
+	if err != nil {
+		return nil, account.ConsumeNotFound, fmt.Errorf("lookup magic links by email: %w", err)
+	}
+	defer rows.Close()
+
+	type candidate struct {
+		ml   account.MagicLink
+		used sql.NullInt64
+	}
+	var match *candidate
+	for rows.Next() {
+		var c candidate
+		if err := rows.Scan(&c.ml.TokenHash, &c.ml.Email, &c.ml.RedirectTo,
+			&c.ml.CreatedAt, &c.ml.ExpiresAt, &c.used); err != nil {
+			return nil, account.ConsumeNotFound, fmt.Errorf("scan magic link: %w", err)
+		}
+		if account.CodeOfTokenHash(c.ml.TokenHash) == code {
+			// created_at 倒序：第一条匹配即最新凭证，命中后不再看更旧的。
+			match = &c
+			break
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, account.ConsumeNotFound, fmt.Errorf("iterate magic links: %w", err)
+	}
+	if match == nil {
+		return nil, account.ConsumeNotFound, nil
+	}
+	if match.used.Valid {
+		return nil, account.ConsumeReplayed, nil
+	}
+	if match.ml.ExpiresAt <= now {
+		return nil, account.ConsumeExpired, nil
+	}
+	res, err := s.db.Write().ExecContext(ctx, `
+UPDATE magic_links SET used_at = ?
+WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?`,
+		now, match.ml.TokenHash, now)
+	if err != nil {
+		return nil, account.ConsumeNotFound, fmt.Errorf("consume magic link by code: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return nil, account.ConsumeNotFound, err
+	}
+	if n != 1 {
+		// 并发窗口：另一个请求刚把这条凭证消费掉（用码或点链接）。
+		return nil, account.ConsumeReplayed, nil
+	}
+	return &match.ml, account.ConsumeOK, nil
+}
+
 // ---- users ----
 
 // EnsureUserByGitHub 首次登录隐式建号（role=blogger / status=active），

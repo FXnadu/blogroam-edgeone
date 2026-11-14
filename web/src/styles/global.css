@@ -7,7 +7,8 @@
      源健康与审核状态徽章。
    - 所有卡片类样式必须放在这里（island 用 innerHTML 注入的节点没有 Astro
      scope 标记，写在 <style> 里的规则不会命中）。
-   - 支持浅色 / 深色（prefers-color-scheme）与 prefers-reduced-motion。
+   - 外观三态：跟随系统（默认）/ 浅色 / 深色，由 html[data-theme] 选择；
+     禁用 JS 时由 prefers-color-scheme 单独兜底。另支持 prefers-reduced-motion。
    ========================================================================== */
 
 /* 1. 设计令牌 ------------------------------------------------------------- */
@@ -44,6 +45,8 @@
   --radius-pill: 999px;
 
   --shadow-sm: 0 1px 2px rgba(26, 28, 30, 0.04), 0 10px 22px -18px rgba(26, 28, 30, 0.4);
+  --shadow-float: 0 1px 2px rgba(26, 28, 30, 0.05), 0 8px 20px -12px rgba(26, 28, 30, 0.4);
+  --shadow-float-hover: 0 1px 2px rgba(26, 28, 30, 0.06), 0 10px 26px -12px rgba(26, 28, 30, 0.45);
 
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC',
     'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', Roboto, sans-serif;
@@ -56,35 +59,105 @@
   --gutter: 24px;
 }
 
+/* 1.1 深色值只在这一处定义。下面两条「生效条件」仅做 var() 映射，避免
+       @media 路径与 [data-theme] 路径各自维护一份色值、日后调色时漂移。 */
+:root {
+  --dk-paper: #111214;
+  --dk-paper-2: #1a1d20;
+  --dk-surface: #1b1d20;
+  --dk-surface-2: #22252a;
+
+  --dk-ink: #eff1f3;
+  --dk-ink-soft: #b9bec4;
+  --dk-ink-mute: #949aa2;
+
+  --dk-line: #2c3034;
+  --dk-line-strong: #3e4349;
+
+  --dk-accent: #8faecb;
+  --dk-accent-strong: #b0c8de;
+  --dk-accent-wash: #1c2731;
+  --dk-accent-text: #9fbbd6;
+
+  --dk-ok-bg: #173026;
+  --dk-ok-fg: #86ccab;
+  --dk-warn-bg: #33260f;
+  --dk-warn-fg: #e3bc74;
+  --dk-bad-bg: #341913;
+  --dk-bad-fg: #eaa08d;
+
+  --dk-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 22px -18px rgba(0, 0, 0, 0.9);
+  --dk-shadow-float: 0 1px 2px rgba(0, 0, 0, 0.45), 0 8px 20px -12px rgba(0, 0, 0, 0.85);
+  --dk-shadow-float-hover: 0 1px 2px rgba(0, 0, 0, 0.5), 0 10px 26px -12px rgba(0, 0, 0, 0.9);
+}
+
+/* 1.2 生效条件 ①：用户显式选择「深色」，无视系统偏好。 */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+
+  --paper: var(--dk-paper);
+  --paper-2: var(--dk-paper-2);
+  --surface: var(--dk-surface);
+  --surface-2: var(--dk-surface-2);
+
+  --ink: var(--dk-ink);
+  --ink-soft: var(--dk-ink-soft);
+  --ink-mute: var(--dk-ink-mute);
+
+  --line: var(--dk-line);
+  --line-strong: var(--dk-line-strong);
+
+  --accent: var(--dk-accent);
+  --accent-strong: var(--dk-accent-strong);
+  --accent-wash: var(--dk-accent-wash);
+  --accent-text: var(--dk-accent-text);
+
+  --ok-bg: var(--dk-ok-bg);
+  --ok-fg: var(--dk-ok-fg);
+  --warn-bg: var(--dk-warn-bg);
+  --warn-fg: var(--dk-warn-fg);
+  --bad-bg: var(--dk-bad-bg);
+  --bad-fg: var(--dk-bad-fg);
+
+  --shadow-sm: var(--dk-shadow-sm);
+  --shadow-float: var(--dk-shadow-float);
+  --shadow-float-hover: var(--dk-shadow-float-hover);
+}
+
+/* 1.3 生效条件 ②：没有手动覆盖时跟随系统。覆盖「偏好 = system」与
+       「引导脚本未执行（禁用 JS）」两种情形；显式排除 light / dark，
+       避免与 ① 在同一元素上产生两条同源覆盖。 */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme='light']):not([data-theme='dark']) {
     color-scheme: dark;
 
-    --paper: #111214;
-    --paper-2: #1a1d20;
-    --surface: #1b1d20;
-    --surface-2: #22252a;
+    --paper: var(--dk-paper);
+    --paper-2: var(--dk-paper-2);
+    --surface: var(--dk-surface);
+    --surface-2: var(--dk-surface-2);
 
-    --ink: #eff1f3;
-    --ink-soft: #b9bec4;
-    --ink-mute: #949aa2;
+    --ink: var(--dk-ink);
+    --ink-soft: var(--dk-ink-soft);
+    --ink-mute: var(--dk-ink-mute);
 
-    --line: #2c3034;
-    --line-strong: #3e4349;
+    --line: var(--dk-line);
+    --line-strong: var(--dk-line-strong);
 
-    --accent: #8faecb;
-    --accent-strong: #b0c8de;
-    --accent-wash: #1c2731;
-    --accent-text: #9fbbd6;
+    --accent: var(--dk-accent);
+    --accent-strong: var(--dk-accent-strong);
+    --accent-wash: var(--dk-accent-wash);
+    --accent-text: var(--dk-accent-text);
 
-    --ok-bg: #173026;
-    --ok-fg: #86ccab;
-    --warn-bg: #33260f;
-    --warn-fg: #e3bc74;
-    --bad-bg: #341913;
-    --bad-fg: #eaa08d;
+    --ok-bg: var(--dk-ok-bg);
+    --ok-fg: var(--dk-ok-fg);
+    --warn-bg: var(--dk-warn-bg);
+    --warn-fg: var(--dk-warn-fg);
+    --bad-bg: var(--dk-bad-bg);
+    --bad-fg: var(--dk-bad-fg);
 
-    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4), 0 10px 22px -18px rgba(0, 0, 0, 0.9);
+    --shadow-sm: var(--dk-shadow-sm);
+    --shadow-float: var(--dk-shadow-float);
+    --shadow-float-hover: var(--dk-shadow-float-hover);
   }
 }
 
@@ -143,6 +216,19 @@ svg {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
   border-radius: 6px;
+}
+
+/* 仅供读屏器：外观切换后的状态播报节点，不占布局、不可见。 */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -284,6 +370,69 @@ svg {
   font-weight: 500;
 }
 
+/* 3.1 外观切换：页头图标按钮 ---------------------------------------------
+   默认不渲染——禁用 JS 时按钮点了没反应，不如不出现；head 的引导脚本会
+   同步给 html 加 .js，只有控制器可用时才显示。图标只表示「当前生效外观」，
+   偏好的三态由 aria-label / title 与页脚控件说明。 */
+.theme-toggle {
+  display: none;
+}
+
+html.js .theme-toggle {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--ink-mute);
+  line-height: 1;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+html.js .theme-toggle:hover {
+  border-color: var(--line);
+  background: var(--paper-2);
+  color: var(--ink);
+}
+
+.theme-toggle svg {
+  width: 17px;
+  height: 17px;
+}
+
+/* 图标由 CSS 按「实际生效的外观」决定，不依赖控制器往按钮上写状态：
+   这样首帧（模块脚本尚未执行）也不会在深色下先闪出一个太阳。 */
+.theme-toggle [data-icon] {
+  display: none;
+}
+
+.theme-toggle [data-icon='light'] {
+  display: block;
+}
+
+:root[data-theme='dark'] .theme-toggle [data-icon='light'] {
+  display: none;
+}
+
+:root[data-theme='dark'] .theme-toggle [data-icon='dark'] {
+  display: block;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']):not([data-theme='dark']) .theme-toggle [data-icon='light'] {
+    display: none;
+  }
+
+  :root:not([data-theme='light']):not([data-theme='dark']) .theme-toggle [data-icon='dark'] {
+    display: block;
+  }
+}
+
 /* 4. 骨架：页面容器与页脚 ------------------------------------------------ */
 
 .page {
@@ -404,6 +553,58 @@ svg {
   text-transform: uppercase;
 }
 
+/* 4.1 外观设置：页脚的三态完整入口，与页头快捷按钮共用同一控制器。
+       选中态沿用 .tag-chip.is-active 的中性反色，不引入任何新色相。 */
+.appearance {
+  display: none;
+  align-items: center;
+  gap: 9px;
+  /* 吃掉 footer-bottom 的剩余空间：版权靠左，外观与签名一起靠右，
+     不把「Curated by hand」从原来的右下角位置挤走。 */
+  margin-left: auto;
+  color: var(--ink-mute);
+  font-size: 12.5px;
+}
+
+html.js .appearance {
+  display: inline-flex;
+}
+
+.appearance-label {
+  white-space: nowrap;
+}
+
+.appearance-options {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+}
+
+.appearance-choice {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--ink-mute);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.appearance-choice:hover {
+  color: var(--ink);
+}
+
+.appearance-choice[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--paper);
+}
+
 /* 条件出现的悬浮回顶入口 --------------------------------------------------
    哨兵脱离文档流、覆盖文档首屏；IntersectionObserver 判断它是否离开视口。
    短页面滚不过一屏，按钮自然不出现，无需按路径维护页面白名单。 */
@@ -432,7 +633,7 @@ svg {
   border: 1px solid var(--line);
   border-radius: var(--radius-pill);
   background: var(--surface);
-  box-shadow: 0 1px 2px rgba(26, 28, 30, 0.05), 0 8px 20px -12px rgba(26, 28, 30, 0.4);
+  box-shadow: var(--shadow-float);
   color: var(--ink-mute);
   line-height: 1;
   opacity: 0;
@@ -456,7 +657,7 @@ svg {
 
 .to-top:hover {
   border-color: var(--line-strong);
-  box-shadow: 0 1px 2px rgba(26, 28, 30, 0.06), 0 10px 26px -12px rgba(26, 28, 30, 0.45);
+  box-shadow: var(--shadow-float-hover);
   color: var(--accent-text);
 }
 
@@ -1448,7 +1649,201 @@ svg {
   }
 }
 
-/* 14. 响应式 ------------------------------------------------------------- */
+/* 14. 关注（F-13） ------------------------------------------------------- */
+
+/* 博客详情页的关注入口：与「访问站点」并排；窄屏自动换行。 */
+.blog-follow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.follow-btn.is-following {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+  color: var(--accent-text);
+}
+
+.follow-btn.is-following:hover {
+  border-color: var(--accent-strong);
+}
+
+.follow-count {
+  color: var(--ink-mute);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.follow-hint {
+  color: var(--ink-mute);
+  font-size: 12.5px;
+}
+
+.follow-error {
+  color: var(--bad-fg);
+  font-size: 12.5px;
+}
+
+/* 关注页：更新流复用 .timeline / .day / .entry；下面是关注列表与页内状态。 */
+.following-count {
+  color: var(--ink-mute);
+  font-size: 12.5px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.following-action-status {
+  margin: 14px 0 0;
+  min-height: 1.4em;
+  color: var(--ink-mute);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.following-action-status[data-tone='error'] {
+  color: var(--bad-fg);
+}
+
+.following-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.follow-item {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 18px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.follow-item-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.follow-item-top .monogram {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  font-size: 18px;
+}
+
+.follow-item-heading {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.follow-item-name {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.follow-item-name:hover {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.follow-item-host {
+  overflow: hidden;
+  color: var(--ink-mute);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.follow-item-latest {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--paper-2);
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  line-height: 1.6;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.follow-item-latest > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.follow-item-latest:hover {
+  background: var(--accent-wash);
+  color: var(--accent-text);
+}
+
+.follow-item-latest-label {
+  margin-right: 6px;
+  color: var(--accent-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.follow-item-latest-time {
+  flex: 0 0 auto;
+  color: var(--ink-mute);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.follow-item-latest--empty {
+  margin: 0;
+  color: var(--ink-mute);
+  font-size: 13px;
+}
+
+.follow-item-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.follow-item-time {
+  color: var(--ink-mute);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.follow-unfollow {
+  height: 30px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+/* 15. 响应式 ------------------------------------------------------------- */
 
 @media (max-width: 900px) {
   :root {
@@ -1556,6 +1951,18 @@ svg {
     padding: 0 14px;
   }
 
+  .following-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .follow-item-actions {
+    flex-wrap: wrap;
+  }
+
+  .blog-follow {
+    width: 100%;
+  }
+
   .footer-inner {
     grid-template-columns: 1fr;
     gap: 26px;
@@ -1564,5 +1971,10 @@ svg {
 
   .footer-bottom {
     gap: 8px 16px;
+  }
+
+  /* 窄屏三项会换行，复位自动左边距，避免外观控件单独一行时被推到最右。 */
+  .appearance {
+    margin-left: 0;
   }
 }

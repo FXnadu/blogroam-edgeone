@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -112,6 +113,10 @@ type Store interface {
 	ConsumeOAuthState(ctx context.Context, stateHash string, now int64) (*OAuthState, ConsumeResult, error)
 	CreateMagicLink(ctx context.Context, m *MagicLink) error
 	ConsumeMagicLink(ctx context.Context, tokenHash string, now int64) (*MagicLink, ConsumeResult, error)
+	// ConsumeMagicLinkByCode 按「邮箱 + 6 位验证码」消费凭证（F-04 v0.4）。
+	// code 是明文输入；实现内部逐条比对未消费凭证的派生码（CodeOfTokenHash），
+	// 命中后与 ConsumeMagicLink 同样条件更新（用后即焚），链接与验证码同时作废。
+	ConsumeMagicLinkByCode(ctx context.Context, email, code string, now int64) (*MagicLink, ConsumeResult, error)
 	EnsureUserByGitHub(ctx context.Context, githubID, displayName, email string, now int64) (*User, error)
 	EnsureUserByEmail(ctx context.Context, email, displayName string, now int64) (*User, error)
 	// BindGitHub / BindEmail 在登录态把第二种身份补到**当前** users 行（F-04 v0.2）。
@@ -422,19 +427,29 @@ func (uc *UseCase) issueMagicLink(ctx context.Context, email, redirectTo string)
 	return nil
 }
 
-// enqueueMagicLink 写一条 kind=magic_link 的 outbox 记录。payload 必须含登录
-// 链接（F-04 §4 / UC-04-02「从 outbox 取出邮件链接」），这是 X-02 通用
-// 「payload 不含 token 明文」的例外——否则邮件无法投递。RefID 用 tokenHash
-// 保证同一邮箱重复申请各自成条（F-04 §5：不撤销旧 token、多链接并存）。
+// enqueueMagicLink 写一条 kind=magic_link 的 outbox 记录。payload 按**凭证用途**
+// 分流（F-04 v0.5）：登录凭证只含 code（验证码登录是唯一邮箱登录方式，邮件
+// 不再出现链接）；绑定凭证只含 link（绑定意图必须点链接确认，且要求与申请时
+// 相同的登录会话在场）。link 是 X-02「payload 不含 token 明文」的唯一登记
+// 例外（F-11 §3）——否则绑定邮件无法投递。code 由 token_hash 派生，不另存库。
+// RefID 用 tokenHash 保证同一邮箱重复申请各自成条（F-04 §5：不撤销旧 token、多凭证并存）。
 func (uc *UseCase) enqueueMagicLink(ctx context.Context, tokenHash, token, email, redirectTo string) {
 	if uc.outbox == nil {
 		return
 	}
-	link := uc.cfg.PublicBaseURL + verifyPath + "?token=" + url.QueryEscape(token)
-	payload, err := json.Marshal(map[string]string{
-		"link":        link,
-		"redirect_to": redirectTo,
-	})
+	var payload []byte
+	var err error
+	if _, _, isBind, _ := bindIntent(redirectTo); isBind {
+		payload, err = json.Marshal(map[string]string{
+			"link":        uc.cfg.PublicBaseURL + verifyPath + "?token=" + url.QueryEscape(token),
+			"redirect_to": redirectTo,
+		})
+	} else {
+		payload, err = json.Marshal(map[string]string{
+			"code":        CodeOfTokenHash(tokenHash),
+			"redirect_to": redirectTo,
+		})
+	}
 	if err != nil {
 		// map[string]string 的 Marshal 不会失败；保留兜底避免污染登录主链路。
 		warn(ctx, "auth_magic_link_payload_failed", "magic_link_payload_failed")
@@ -454,13 +469,16 @@ func (uc *UseCase) enqueueMagicLink(ctx context.Context, tokenHash, token, email
 	}
 }
 
-// VerifyMagicLink 是普通登录入口；保留原签名供既有调用方与单测使用。
+// VerifyMagicLink 是链接入口的便捷包装；v0.5 起仅绑定凭证有效（见 VerifyMagicLinkFor）。
 func (uc *UseCase) VerifyMagicLink(ctx context.Context, token string) (*LoginResult, error) {
 	return uc.VerifyMagicLinkFor(ctx, token, "")
 }
 
-// VerifyMagicLinkFor 条件消费 token（用后即焚）→ 建/取账号 → 建会话。
-// actorID 是当前会话的 user_id（空 = 未登录），仅绑定意图凭证需要比对。
+// VerifyMagicLinkFor 条件消费 token（用后即焚）→ 识别绑定意图。v0.5 起**仅接受
+// 带绑定意图的凭证**（GitHub 账号绑定邮箱的确认动作）：链接登录已移除，普通
+// 登录凭证命中本入口一律拒绝并消费作废（token 明文不再出现在登录邮件中，
+// 该路径只可能来自旧邮件残留或伪造）。actorID 是当前会话的 user_id
+// （空 = 未登录），绑定凭证要求它与凭证目标一致，防账号接管。
 func (uc *UseCase) VerifyMagicLinkFor(ctx context.Context, token, actorID string) (*LoginResult, error) {
 	if token == "" {
 		return nil, ErrMagicTokenInvalid
@@ -484,6 +502,49 @@ func (uc *UseCase) VerifyMagicLinkFor(ctx context.Context, token, actorID string
 	if ml == nil {
 		return nil, ErrMagicTokenInvalid
 	}
+	if _, _, isBind, _ := bindIntent(ml.RedirectTo); !isBind {
+		warn(ctx, "auth_link_login_disabled", "link_login_disabled")
+		return nil, ErrMagicTokenInvalid
+	}
+	return uc.finishMagicLink(ctx, ml, actorID, now)
+}
+
+// VerifyMagicCodeFor 是验证码登录入口（F-04 v0.4）：按「邮箱 + 6 位验证码」
+// 消费凭证。语义与 VerifyMagicLinkFor 完全一致——同一条 magic_links 记录、
+// 同一 TTL、用后即焚（验证码用掉后链接同样作废，反之亦然）；错误口径也一致
+// （码错 / 无凭证 → E-04-08、过期 → E-04-09），只是多了邮箱格式前置校验。
+func (uc *UseCase) VerifyMagicCodeFor(ctx context.Context, rawEmail, code, actorID string) (*LoginResult, error) {
+	email := normalizeEmail(rawEmail)
+	if !validEmail(email) {
+		return nil, ErrInvalidEmail
+	}
+	if !validCode(code) {
+		return nil, ErrMagicTokenInvalid
+	}
+	now := uc.clock.Now().Unix()
+	ml, res, err := uc.store.ConsumeMagicLinkByCode(ctx, email, code, now)
+	if err != nil {
+		return nil, fmt.Errorf("account: consume magic code: %w", err)
+	}
+	switch res {
+	case ConsumeReplayed:
+		warn(ctx, "auth_token_replay", "token_replay")
+		return nil, ErrMagicTokenReplay
+	case ConsumeExpired:
+		slog.InfoContext(ctx, "auth_token_expired", "feature", "F-04", "auth", "token_expired")
+		return nil, ErrMagicTokenExpired
+	case ConsumeNotFound:
+		warn(ctx, "auth_token_invalid", "token_invalid")
+		return nil, ErrMagicTokenInvalid
+	}
+	if ml == nil {
+		return nil, ErrMagicTokenInvalid
+	}
+	return uc.finishMagicLink(ctx, ml, actorID, now)
+}
+
+// finishMagicLink 是凭证消费成功后的公共尾部：绑定意图分流 → 建/取账号 → 建会话。
+func (uc *UseCase) finishMagicLink(ctx context.Context, ml *MagicLink, actorID string, now int64) (*LoginResult, error) {
 	// 服务端生成的绑定意图：走绑定分支，不建会话、不下发 cookie。
 	// 带前缀但格式不合法 → 明确拒绝，绝不降级成普通登录。
 	if kind, targetUser, isBind, valid := bindIntent(ml.RedirectTo); isBind {
@@ -498,6 +559,31 @@ func (uc *UseCase) VerifyMagicLinkFor(ctx context.Context, token, actorID string
 		return nil, fmt.Errorf("account: ensure email user: %w", err)
 	}
 	return uc.issueSession(ctx, user, ml.RedirectTo)
+}
+
+// CodeOfTokenHash 由 token_hash 派生 6 位数字验证码（F-04 v0.4）：取
+// SHA-256(token_hash) 前 4 字节大端 uint32 mod 10^6，十进制左侧补零。
+// 派生自哈希而非明文 token，因此库中无需新增列（零迁移）；生成时算出放进
+// outbox payload，校验时由 Store 实现对同邮箱未消费凭证逐条重派生比对。
+// 熵为 10^6，配合 X-01 §3 严格限流（10 次/分）与 15 分钟 TTL，在线爆破
+// 在窗口内至多约 150 次尝试，不可行。
+func CodeOfTokenHash(tokenHash string) string {
+	sum := sha256.Sum256([]byte(tokenHash))
+	v := binary.BigEndian.Uint32(sum[:4]) % 1_000_000
+	return fmt.Sprintf("%06d", v)
+}
+
+// validCode 只接受恰好 6 位数字（ASCII），其余形态一律 E-04-08 口径拒绝。
+func validCode(code string) bool {
+	if len(code) != 6 {
+		return false
+	}
+	for i := 0; i < len(code); i++ {
+		if code[i] < '0' || code[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // ---- 会话 ----
@@ -661,6 +747,7 @@ func sanitizeRedirect(raw string) (clean string, rejected bool) {
 	}
 	allowed := path == "/" ||
 		path == accountPath || // F-04 v0.2 账号页（精确路径；/account/* 不接受）
+		path == "/following" || // F-13 关注页（精确路径）
 		path == "/blogs" || strings.HasPrefix(path, "/blogs/") ||
 		path == "/dashboard" || strings.HasPrefix(path, "/dashboard/") ||
 		path == "/admin" || strings.HasPrefix(path, "/admin/") ||

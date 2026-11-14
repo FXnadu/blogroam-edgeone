@@ -57,14 +57,21 @@ func TestRenderMessage(t *testing.T) {
 		wantErr    bool
 	}{
 		{
-			name:     "magic_link",
+			name:     "magic_link 登录凭证（只含 code，v0.5）",
 			kind:     model.OutboxKindMagicLink,
-			payload:  `{"link":"https://example.com/verify?token=x","redirect_to":"/"}`,
-			wantSubj: "博客漫游 · 登录链接（15 分钟内有效）",
-			wantBody: []string{"https://example.com/verify?token=x", "只能使用一次", "忽略这封邮件"},
+			payload:  `{"code":"918871","redirect_to":"/"}`,
+			wantSubj: "博客漫游 · 登录验证码（15 分钟内有效）",
+			wantBody: []string{"登录验证码：918871", "只能使用一次", "忽略这封邮件"},
 		},
 		{
-			name:    "magic_link 缺 link",
+			name:     "magic_link 绑定凭证（只含 link，v0.5）",
+			kind:     model.OutboxKindMagicLink,
+			payload:  `{"link":"https://example.com/verify?token=x","redirect_to":"/account/bind/email/u1"}`,
+			wantSubj: "博客漫游 · 确认绑定邮箱（15 分钟内有效）",
+			wantBody: []string{"https://example.com/verify?token=x", "绑定为第二种登录方式", "只能使用一次", "忽略这封邮件"},
+		},
+		{
+			name:    "magic_link 缺 link 与 code",
 			kind:    model.OutboxKindMagicLink,
 			payload: `{"redirect_to":"/"}`,
 			wantErr: true,

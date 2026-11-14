@@ -104,7 +104,10 @@ func TestCacheMiddlewareSkipsNonWhitelist(t *testing.T) {
 	defer ts.Close()
 
 	// E-12-06：用户态端点一律不缓存，直接透传。
-	for _, path := range []string{"/api/v1/auth/me", "/api/v1/notifications", "/api/v1/admin/stats"} {
+	for _, path := range []string{
+		"/api/v1/auth/me", "/api/v1/notifications", "/api/v1/admin/stats",
+		"/api/v1/following", "/api/v1/following/articles", "/api/v1/following/b1",
+	} {
 		resp, err := http.Get(ts.URL + path)
 		if err != nil {
 			t.Fatalf("get %s: %v", path, err)

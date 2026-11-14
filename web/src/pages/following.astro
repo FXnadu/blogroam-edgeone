@@ -1,0 +1,22 @@
+---
+import Layout from '../layouts/Layout.astro';
+import FollowingIsland from '../components/FollowingIsland.astro';
+---
+
+<Layout title="我的关注 | 博客漫游" description="关注喜欢的独立博客，把新文章按时间收在一起。">
+  <header class="hero hero--compact">
+    <h1>关注，<em>你挑的</em>。</h1>
+    <p class="hero-lede">
+      把喜欢的博主收进一个列表；他们发布新文章时，这里按发布时间倒序更新。关注只记录「你关注了哪个博客」，不抓取正文，也不会替你排序。
+    </p>
+  </header>
+
+  <FollowingIsland />
+
+  <noscript>
+    <div class="state state--error" style="margin-top: 24px;">
+      <span class="state-icon state-icon--alert"></span>
+      <p>关注列表与更新流需要启用 JavaScript；静态的博客目录不受影响。</p>
+    </div>
+  </noscript>
+</Layout>

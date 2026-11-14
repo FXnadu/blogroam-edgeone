@@ -1,6 +1,12 @@
 ---
 import Nav from '../components/Nav.astro';
+import MobileTabBar from '../components/MobileTabBar.astro';
+import MobileFeedTools from '../components/MobileFeedTools.astro';
 import '../styles/global.css';
+// 移动端独立层：桌面端零生效规则。整层移除需删掉本行、下面两个组件挂载、
+// components/ 下两个移动组件、lib/mobile-session.ts、pages/me.astro、
+// styles/mine.css，以及页脚的 data-m-gated-footer 标记。
+import '../styles/mobile.css';
 
 export interface Props {
   title: string;
@@ -15,19 +21,61 @@ const year = new Date().getFullYear();
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="description" content={description} />
     <meta name="application-name" content="博客漫游" />
     <meta property="og:site_name" content="博客漫游" />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)" />
+    <script is:inline>
+      // 外观引导：必须在首次绘制前同步执行，否则深色用户会先撞见一帧浅色（FOUC）。
+      // 这里只做三件事：读偏好 → 写 html[data-theme] / html.js → 同步 theme-color；
+      // 完整交互由页面末尾的控制器（lib/theme.ts）接管。禁用 JS 时本段不执行，
+      // html 上没有 data-theme，CSS 仍按 prefers-color-scheme 跟随系统。
+      (function () {
+        var root = document.documentElement;
+        root.classList.add('js');
+        // 与 lib/theme.ts 的 STORAGE_KEY 保持一致；引导脚本无法 import 模块。
+        var KEY = 'blogroam:theme';
+        var pref = 'system';
+        try {
+          var saved = localStorage.getItem(KEY);
+          if (saved === 'system' || saved === 'light' || saved === 'dark') pref = saved;
+        } catch (e) {}
+        root.setAttribute('data-theme', pref);
+
+        var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var mode = pref === 'system' ? (dark ? 'dark' : 'light') : pref;
+
+        // 深浅两色只以 head 里已有的 meta 为准，缓存给控制器复用，避免再抄一份色值。
+        var lightMeta = document.querySelector('meta[name="theme-color"][media="(prefers-color-scheme: light)"]');
+        var darkMeta = document.querySelector('meta[name="theme-color"][media="(prefers-color-scheme: dark)"]');
+        var lightColor = lightMeta ? lightMeta.content : '#ffffff';
+        var darkColor = darkMeta ? darkMeta.content : '#111214';
+        root.dataset.themeColorLight = lightColor;
+        root.dataset.themeColorDark = darkColor;
+
+        // 无 media 的 meta 排在所有 theme-color meta 之前：浏览器取文档顺序里
+        // 第一个匹配环境的一条，于是手动覆盖也能改变状态栏颜色。禁用 JS 时它
+        // 不存在，上面两条带 media 的 meta 继续按系统偏好生效。
+        var meta = document.createElement('meta');
+        meta.setAttribute('name', 'theme-color');
+        meta.setAttribute('content', mode === 'dark' ? darkColor : lightColor);
+        var first = document.querySelector('meta[name="theme-color"]');
+        if (first) document.head.insertBefore(meta, first);
+      })();
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>{title}</title>
   </head>
   <body id="top">
     <div id="to-top-sentinel" class="to-top-sentinel" aria-hidden="true"></div>
     <Nav />
+    {/* 放在主内容之前：视觉上固定在视口底部，读屏器仍先遇到导航。 */}
+    <MobileTabBar />
     <main class="page" tabindex="-1">
+      {/* 只在移动端首页生效：构建期按 pathname 渲染，桌面端由 mobile.css 隐藏。 */}
+      <MobileFeedTools />
       <slot />
     </main>
     <footer class="site-footer">
@@ -46,7 +94,9 @@ const year = new Date().getFullYear();
             <li><a href="/">文章信息流</a></li>
             <li><a href="/blogs">博客目录</a></li>
             <li><a href="/search">搜索文章</a></li>
-            <li><a href="/submit">提交博客 / 入驻</a></li>
+            <li><a href="/following">我的关注</a></li>
+            {/* 移动端按登录态门控（mobile.css 3.1 + 4 节），桌面端该标记零影响。 */}
+            <li data-m-gated-footer><a href="/submit">提交博客 / 入驻</a></li>
             <li><a href="/login">博主登录 / 认领</a></li>
             <li><a href="/about">关于我们</a></li>
             <li><a href="/terms">服务条款</a></li>
@@ -58,6 +108,16 @@ const year = new Date().getFullYear();
         <span class="footer-copy">
           © <span data-year>{year}</span> 博客漫游 · 文章内容版权归原作者
         </span>
+        {/* 三态完整入口；页头图标按钮是它的快捷方式，两者共用同一控制器。
+            默认 display:none，只有引导脚本加上 html.js 后才出现。 */}
+        <div class="appearance" role="group" aria-label="外观设置">
+          <span class="appearance-label" aria-hidden="true">外观</span>
+          <div class="appearance-options">
+            <button type="button" class="appearance-choice" data-theme-choice="system" aria-pressed="false">跟随系统</button>
+            <button type="button" class="appearance-choice" data-theme-choice="light" aria-pressed="false">浅色</button>
+            <button type="button" class="appearance-choice" data-theme-choice="dark" aria-pressed="false">深色</button>
+          </div>
+        </div>
         <span class="footer-meta">Curated by hand</span>
       </div>
     </footer>
@@ -74,6 +134,11 @@ const year = new Date().getFullYear();
         aria-hidden="true"
         focusable="false"><path d="M12 19V5"></path><path d="m5 12 7-7 7 7"></path></svg>
     </a>
+    <span id="theme-announce" class="sr-only" role="status" aria-live="polite"></span>
+    <script>
+      import { initTheme } from '../lib/theme.ts';
+      initTheme();
+    </script>
     <script is:inline>
       // 静态外壳的构建期年份跨年会过期，客户端校正一次；禁用 JS 时保留构建期年份。
       (function () {

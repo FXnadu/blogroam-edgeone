@@ -99,6 +99,75 @@ func TestAccountStoreMagicLinkConditionalUpdateHitsOnce(t *testing.T) {
 	}
 }
 
+func TestAccountStoreConsumeMagicLinkByCode(t *testing.T) {
+	ctx := context.Background()
+	db, _ := openTestDB(t)
+	store := NewAccountStore(db)
+	now := clk.t.Unix()
+
+	// 同邮箱两条有效凭证 + 一条别的邮箱的（验证按 email 过滤）。
+	for i, tok := range []string{"code-token-1", "code-token-2"} {
+		if err := store.CreateMagicLink(ctx, &account.MagicLink{
+			TokenHash: testHash(tok), Email: "coder@example.com", RedirectTo: "/blogs",
+			CreatedAt: now - int64(i), ExpiresAt: now + 900,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	otherHash := testHash("other-email-token")
+	if err := store.CreateMagicLink(ctx, &account.MagicLink{
+		TokenHash: otherHash, Email: "other@example.com", RedirectTo: "/",
+		CreatedAt: now, ExpiresAt: now + 900,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 错码 → NotFound；别的邮箱用同码也不得命中（按 email + code 联合匹配）。
+	_, res, err := store.ConsumeMagicLinkByCode(ctx, "coder@example.com", "000000", now)
+	if err != nil || res != account.ConsumeNotFound {
+		t.Fatalf("wrong code: res=%v err=%v", res, err)
+	}
+	otherCode := account.CodeOfTokenHash(otherHash)
+	_, res, err = store.ConsumeMagicLinkByCode(ctx, "coder@example.com", otherCode, now)
+	if err != nil || res != account.ConsumeNotFound {
+		t.Fatalf("other email's code must not match: res=%v err=%v", res, err)
+	}
+
+	// 正确验证码（取较旧一条，验证「倒序匹配最新」不误伤旧凭证可用性）→ OK。
+	olderCode := account.CodeOfTokenHash(testHash("code-token-1"))
+	ml, res, err := store.ConsumeMagicLinkByCode(ctx, "coder@example.com", olderCode, now)
+	if err != nil || res != account.ConsumeOK || ml == nil {
+		t.Fatalf("valid code: res=%v err=%v ml=%+v", res, err, ml)
+	}
+	if ml.Email != "coder@example.com" || ml.TokenHash != testHash("code-token-1") {
+		t.Fatalf("consumed wrong row: %+v", ml)
+	}
+
+	// 用后即焚：验证码重放 → Replay；链接也同时作废 → Replay。
+	_, res, err = store.ConsumeMagicLinkByCode(ctx, "coder@example.com", olderCode, now)
+	if err != nil || res != account.ConsumeReplayed {
+		t.Fatalf("code replay: res=%v err=%v", res, err)
+	}
+	_, res, err = store.ConsumeMagicLink(ctx, testHash("code-token-1"), now)
+	if err != nil || res != account.ConsumeReplayed {
+		t.Fatalf("link after code: res=%v err=%v", res, err)
+	}
+
+	// 过期凭证：码对但已过 TTL → Expired。
+	expiredHash := testHash("code-expired")
+	if err := store.CreateMagicLink(ctx, &account.MagicLink{
+		TokenHash: expiredHash, Email: "coder@example.com", RedirectTo: "/",
+		CreatedAt: now - 1000, ExpiresAt: now - 1,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, res, err = store.ConsumeMagicLinkByCode(ctx, "coder@example.com",
+		account.CodeOfTokenHash(expiredHash), now)
+	if err != nil || res != account.ConsumeExpired {
+		t.Fatalf("expired code: res=%v err=%v", res, err)
+	}
+}
+
 func TestAccountStoreOAuthStateConditionalUpdateHitsOnce(t *testing.T) {
 	ctx := context.Background()
 	db, _ := openTestDB(t)

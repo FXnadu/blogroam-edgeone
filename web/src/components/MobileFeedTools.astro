@@ -1,0 +1,65 @@
+---
+/**
+ * 移动端首页顶部的搜索 / 标签入口（移动端适配层的一部分）
+ * ---------------------------------------------------------------------------
+ * 解耦约定：
+ * - 新增组件，不修改 index.astro / FeedIsland.astro / SearchIsland.astro 等任何
+ *   既有页面与 island；只在 Layout.astro 的 main.page 内单点挂载。
+ * - 构建期按 Astro.url.pathname 判断，只有首页 `/` 才输出 DOM；桌面端由
+ *   mobile.css 的基础规则隐藏，767px 内才显示，桌面端零视觉影响。
+ * - 纯 HTML 表单，无客户端脚本：GET /search?q=... 直接交给既有标签页的
+ *   SearchIsland 读取（它原生支持 q / tag 两个 URL 参数）。
+ * - 移动端「首页即标签页」：底栏不再给 /search 单独一格，标签入口收到这里；
+ *   /search 页仍由 MobileTabBar 高亮「首页」，语义上归属首页。
+ *
+ * 配套样式全部在 ../styles/mobile.css，颜色一律取 global.css 令牌。
+ */
+
+const { pathname } = Astro.url;
+const isHome = pathname === '/';
+---
+
+{isHome && (
+  <div class="m-feed-tools" data-m-feed-tools>
+    <form class="m-feed-search" action="/search" method="get" role="search">
+      <svg
+        class="m-feed-search-icon"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.9"
+        stroke-linecap="round"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <circle cx="11" cy="11" r="7"></circle>
+        <path d="m20 20-3.5-3.5"></path>
+      </svg>
+      <input
+        class="m-feed-input"
+        name="q"
+        type="search"
+        placeholder="搜索标题或摘要"
+        aria-label="搜索文章"
+        autocomplete="off"
+      />
+      <button class="m-feed-submit" type="submit">搜索</button>
+    </form>
+    <a class="m-feed-tags" href="/search">
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.7"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+        focusable="false"
+      >
+        <path d="M3.7 11.1V4.8a1.1 1.1 0 0 1 1.1-1.1h6.3a1.1 1.1 0 0 1 .8.3l8 8a1.1 1.1 0 0 1 0 1.6l-6.4 6.4a1.1 1.1 0 0 1-1.6 0l-8-8a1.1 1.1 0 0 1-.2-.9Z"></path>
+        <circle cx="7.8" cy="7.8" r="1.25"></circle>
+      </svg>
+      <span>标签</span>
+    </a>
+  </div>
+)}

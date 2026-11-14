@@ -1,30 +1,71 @@
 #!/usr/bin/env bash
-# local-dev.sh · 用「本地可用」参数启动后端 serve（2026-11-14 补）
+# local-dev.sh · 用「本地可用」参数启动后端 serve（2026-11-14 补，v2 支持配置文件）
 #
 # 背景：config.Load 的默认值为 PUBLIC_BASE_URL=""、COOKIE_SECURE=true。
 # 直接 `go run ./cmd/serve` 会导致：
 #   ① outbox 里的登录链接是相对路径 /api/v1/...（真实邮件里点不开）；
 #   ② 本地 http 的会话 cookie 带 Secure，浏览器可能不落盘（点了链接仍显示未登录）。
-# 本脚本把这两项固化在启动命令里；Q-09 邮件通道仍未接，本地登录请用 local-login.py。
 #
-# 用法：bash deploy/local-dev.sh
-# 可覆盖：PUBLIC_BASE_URL（默认 http://127.0.0.1:4323）、GO_BIN
-# 约束：只启动后端；前端 dev server（4323）保持现状，vite 把 /api 反代到 8090。
-#       **不停止任何已有进程**：8090 已占用时直接报错退出，因为配置只在进程启动时读取。
+# v2 变化：
+#   - 默认读仓库根的 .env.local（gitignored，模板 .env.example），经 BLOGROAM_CONFIG
+#     交给 config.Load；环境变量仍然优先于文件。没有该文件时回落旧行为（直接导出
+#     下面两个变量），不影响既有用法。
+#   - 先 `go build` 出 data/blogfeed-serve.exe 再 exec，进程可辨识（不再是一串
+#     Temp\go-build... 的临时 exe）。
+#   - 新增 --restart：显式允许停掉占用 8090 的旧后端；不带参数时仍然只报错退出，
+#     不替用户杀进程。
+#
+# 用法：
+#   bash deploy/local-dev.sh              # 8090 空闲才启动
+#   bash deploy/local-dev.sh --restart    # 先停掉 8090 上的进程再启动（配置改动后必须重启才生效）
+#   BLOGROAM_ENV_FILE=/path/to/xx.env bash deploy/local-dev.sh   # 换配置文件
+# 约束：只启动后端；前端 dev server 保持现状，vite 把 /api 反代到 8090。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-BASE="${PUBLIC_BASE_URL:-http://127.0.0.1:4323}"
+RESTART=0
+for arg in "$@"; do
+  case "$arg" in
+    --restart) RESTART=1 ;;
+    -h|--help) sed -n '2,26p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    *) echo "未知参数：$arg（可用：--restart）" >&2; exit 2 ;;
+  esac
+done
 
+# ---- 8090 占用检查 ----
 if curl -fsS --noproxy '*' --max-time 2 http://127.0.0.1:8090/healthz >/dev/null 2>&1; then
-  echo "错误：8090 已有后端在运行，本脚本不会替你停止它。" >&2
-  echo "请先手动停止该进程再重跑；否则下面两个参数不会生效：" >&2
-  echo "  PUBLIC_BASE_URL=$BASE  COOKIE_SECURE=false" >&2
-  exit 1
+  if [ "$RESTART" != "1" ]; then
+    echo "错误：8090 已有后端在运行，本脚本默认不会替你停止它。" >&2
+    echo "配置只在进程启动时读取，改完 .env.local 需要重启才生效：" >&2
+    echo "  bash deploy/local-dev.sh --restart" >&2
+    exit 1
+  fi
+  pid="$(netstat -ano | grep 'LISTENING' | grep ':8090 ' | awk '{print $5}' | head -1 | tr -d '\r')"
+  if [ -n "${pid:-}" ]; then
+    echo "停止旧后端：PID=$pid"
+    taskkill //PID "$pid" //F >/dev/null 2>&1 || kill -9 "$pid" 2>/dev/null || true
+  fi
+  for _ in $(seq 1 20); do
+    curl -fsS --noproxy '*' --max-time 1 http://127.0.0.1:8090/healthz >/dev/null 2>&1 || break
+    sleep 0.5
+  done
+  echo "8090 已释放"
 fi
 
+# ---- 配置来源 ----
+ENV_FILE="${BLOGROAM_ENV_FILE:-$ROOT/.env.local}"
+if [ -f "$ENV_FILE" ]; then
+  export BLOGROAM_CONFIG="$ENV_FILE"
+  echo "配置：$ENV_FILE（经 BLOGROAM_CONFIG 读取；shell 环境变量仍优先）"
+else
+  export PUBLIC_BASE_URL="${PUBLIC_BASE_URL:-http://127.0.0.1:4321}"
+  export COOKIE_SECURE=false
+  echo "配置：无 .env.local，回落内置默认 PUBLIC_BASE_URL=$PUBLIC_BASE_URL COOKIE_SECURE=false"
+fi
+
+# ---- Go 工具链 ----
 GO_BIN="${GO_BIN:-}"
 if [ -z "$GO_BIN" ]; then
   if command -v go >/dev/null 2>&1; then
@@ -37,10 +78,10 @@ if [ -z "$GO_BIN" ]; then
   fi
 fi
 
-export PUBLIC_BASE_URL="$BASE"
-export COOKIE_SECURE=false
+# ---- 构建并启动 ----
+echo "构建：data/blogfeed-serve.exe"
+"$GO_BIN" build -o data/blogfeed-serve.exe ./cmd/serve
 
-echo "后端：PUBLIC_BASE_URL=$PUBLIC_BASE_URL  COOKIE_SECURE=$COOKIE_SECURE  :8090"
-echo "前端：保持现有 dev server 4323 即可"
-echo "登录：另开终端执行 python deploy/local-login.py <你的邮箱>"
-exec "$GO_BIN" run ./cmd/serve
+echo "后端：:8090   前端：保持现有 dev server（默认 4321）"
+echo "登录：未配 SMTP 时另开终端 python deploy/local-login.py <你的邮箱>；配了 SMTP 后直接看邮箱"
+exec ./data/blogfeed-serve.exe

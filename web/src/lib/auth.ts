@@ -70,6 +70,7 @@ export function normalizeRedirectTo(value: string | null | undefined): string {
     pathname === '/dashboard' || pathname.startsWith('/dashboard/') ||
     pathname === '/admin' || pathname.startsWith('/admin/') ||
     pathname === '/submit' || pathname.startsWith('/submit/') ||
+    pathname === '/following' || // F-13 关注页
     pathname === '/account'; // 精确路径；/account/bind/* 是后端内部凭证，拒绝
   return allowed ? raw : '/';
 }
@@ -138,6 +139,26 @@ export async function requestMagicLink(email: string, redirectTo: string): Promi
   await authFetch<MagicLinkResult>(`${BASE}/magic-link`, {
     method: 'POST',
     body: JSON.stringify({ email, redirect_to: redirectTo }),
+  });
+}
+
+/** POST /auth/magic-link/verify-code 的成功响应（F-04 v0.4）。 */
+export interface VerifyCodeResult {
+  ok: boolean;
+  /** 服务端白名单净化后的站内落点；前端跳转用它，不用本地推测。 */
+  redirect_to: string;
+}
+
+/**
+ * POST /auth/magic-link/verify-code —— 邮箱验证码登录（F-04 v0.4；v0.5 起唯一邮箱登录方式）。
+ * 验证码由服务端从一次性凭证派生，用后即焚；错误抛 AuthError
+ * （E-04-08 已使用 / E-04-09 过期 / E-04-05 邮箱非法），message 可直接展示。
+ */
+export async function verifyMagicCode(email: string, code: string): Promise<VerifyCodeResult> {
+  if (USE_MOCK) return { ok: true, redirect_to: '/' };
+  return authFetch<VerifyCodeResult>(`${BASE}/magic-link/verify-code`, {
+    method: 'POST',
+    body: JSON.stringify({ email, code }),
   });
 }
 

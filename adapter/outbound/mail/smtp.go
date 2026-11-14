@@ -163,7 +163,8 @@ func (n *SmtpNotifier) address(ctx context.Context, m *model.OutboxMessage) (str
 }
 
 // renderMessage 按 kind 渲染纯文本邮件。模板变量来自 payload（X-02：payload
-// 不含 token 明文——magic_link 的 link 是 F-11 §9 登记的唯一例外）。
+// 不含 token 明文——magic_link **绑定**凭证的 link 是 F-11 §3 登记的唯一例外；
+// 登录凭证只含派生 code，F-04 v0.5）。
 // 不可渲染的 payload 返回错误，worker 按退避重试并最终留痕（E-11-07）。
 func renderMessage(m *model.OutboxMessage, ttl time.Duration) (subject, body string, err error) {
 	vars := map[string]any{}
@@ -179,21 +180,35 @@ func renderMessage(m *model.OutboxMessage, ttl time.Duration) (subject, body str
 	}
 	switch m.Kind {
 	case model.OutboxKindMagicLink:
-		link := str("link")
-		if link == "" {
-			return "", "", fmt.Errorf("mail: magic_link payload missing link")
-		}
-		subject = "博客漫游 · 登录链接（" + strconv.Itoa(minutes) + " 分钟内有效）"
-		body = fmt.Sprintf(`你收到这封邮件，是因为有人在「博客漫游」用这个邮箱申请了登录链接。
+		link, code := str("link"), str("code")
+		switch {
+		case link != "":
+			// 绑定凭证（F-04 v0.5：链接仅剩「GitHub 账号绑定邮箱」场景）。
+			subject = "博客漫游 · 确认绑定邮箱（" + strconv.Itoa(minutes) + " 分钟内有效）"
+			body = fmt.Sprintf(`你收到这封邮件，是因为有人在「博客漫游」用 GitHub 账号登录后，申请把这个邮箱绑定为第二种登录方式。
 
-点击下方链接即可完成登录：
+点击下方链接完成绑定：
 
 %s
 
-· 链接 %d 分钟内有效，且只能使用一次
+· 链接 %d 分钟内有效，且只能使用一次；必须在与申请时相同的登录状态下点击
 · 若不是你本人操作，忽略这封邮件即可，不会有任何变更
 
 —— 博客漫游 BlogRoam`, link, minutes)
+		case code != "":
+			// 登录凭证（v0.5 起验证码是唯一邮箱登录方式，邮件不含链接）。
+			subject = "博客漫游 · 登录验证码（" + strconv.Itoa(minutes) + " 分钟内有效）"
+			body = fmt.Sprintf(`你收到这封邮件，是因为有人在「博客漫游」用这个邮箱申请登录。
+
+登录验证码：%s
+
+· 验证码 %d 分钟内有效，且只能使用一次
+· 若不是你本人操作，忽略这封邮件即可，不会有任何变更
+
+—— 博客漫游 BlogRoam`, code, minutes)
+		default:
+			return "", "", fmt.Errorf("mail: magic_link payload missing link/code")
+		}
 	case model.OutboxKindClaimResult:
 		subject = "博客漫游 · 博客认领审核结果"
 		body = "你的博客认领申请" + verdictOf(vars) + "。\n" +

@@ -15,6 +15,7 @@ import (
 	"blogroam/core/usecase/claim"
 	"blogroam/core/usecase/directory"
 	"blogroam/core/usecase/feed"
+	"blogroam/core/usecase/follow"
 	"blogroam/core/usecase/search"
 	"blogroam/core/usecase/submission"
 )
@@ -57,6 +58,10 @@ type Deps struct {
 	Admin       AdminStore             // F-08 统计 / 源列表 / 改资料（*sqlite.Repository 满足）
 	FeedCheck   submission.FeedChecker // F-06/F-08 自动检查（组合根与入驻用例共用同一实例）
 	Clock       port.Clock             // 输出时间戳 / AddSource now；nil 回落 time.Now
+
+	// Follow 是关注用例（F-13）；nil = 未装配，/api/v1/following* 仍走
+	// 501 + taskHints 占位，骨架 New(Deps{}) 与此前测试口径不变。
+	Follow *follow.UseCase
 }
 
 // Options 是入口层的分页与长度约束（X-01 §3；组合根从 config 装配）。

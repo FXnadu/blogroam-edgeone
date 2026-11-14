@@ -17,7 +17,7 @@ import Layout from '../layouts/Layout.astro';
     <section>
       <h2 class="section-title">用邮箱登录</h2>
       <p class="hero-lede" style="font-size: 14px; margin-top: 10px;">
-        填入邮箱，收一次性的登录链接，点开即登录。
+        填入邮箱，我们会发一封含 6 位验证码的邮件；输入验证码即可登录。
       </p>
 
       <form id="login-form">
@@ -32,7 +32,7 @@ import Layout from '../layouts/Layout.astro';
             aria-label="邮箱地址"
             required
           />
-          <button class="btn btn--primary" type="submit">发送登录链接</button>
+          <button class="btn btn--primary" type="submit">发送验证码</button>
         </div>
       </form>
 
@@ -40,7 +40,27 @@ import Layout from '../layouts/Layout.astro';
       <div id="login-sent" class="state" style="display: none; padding: 34px 24px;">
         <span class="state-icon state-icon--check"></span>
         <p><strong>已发送，请查收邮件</strong></p>
-        <p>点邮件里的链接即可登录；没收到可 <button id="login-resend" class="btn-link" type="button">重新发送</button>。</p>
+        <p style="margin-bottom: 14px;">输入邮件中的 6 位验证码完成登录。没收到可 <button id="login-resend" class="btn-link" type="button">重新发送</button>。</p>
+        <form id="code-form">
+          <div class="search-bar">
+            <input
+              class="search-input"
+              name="code"
+              type="text"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              pattern="[0-9]{6}"
+              maxlength="6"
+              placeholder="6 位验证码"
+              aria-label="邮箱验证码"
+              aria-describedby="code-error"
+              style="letter-spacing: 0.35em; text-align: center;"
+              required
+            />
+            <button class="btn btn--primary" type="submit" id="code-submit">验证并登录</button>
+          </div>
+        </form>
+        <p id="code-error" role="alert" aria-live="polite" style="min-height: 1.5em; margin: 10px 0 0; font-size: 13px;"></p>
       </div>
     </section>
 
@@ -55,7 +75,7 @@ import Layout from '../layouts/Layout.astro';
   <noscript>
     <div class="state state--error" style="margin-top: 24px;">
       <span class="state-icon state-icon--alert"></span>
-      <p>邮箱登录需要启用 JavaScript 才能发送链接；GitHub 登录可直接点击上方按钮跳转。</p>
+      <p>邮箱登录需要启用 JavaScript 才能发送与提交验证码；GitHub 登录可直接点击上方按钮跳转。</p>
     </div>
   </noscript>
 </Layout>
@@ -63,9 +83,11 @@ import Layout from '../layouts/Layout.astro';
 <script>
   import {
     requestMagicLink,
+    verifyMagicCode,
     probeGithubLogin,
     githubStartUrl,
     normalizeRedirectTo,
+    AuthError,
   } from '../lib/auth.ts';
 
   // 受保护页跳登录时带上原地址（F-04 §6 / B-04-06）；先做白名单净化，
@@ -77,8 +99,15 @@ import Layout from '../layouts/Layout.astro';
   const sentEl = document.getElementById('login-sent') as HTMLElement | null;
   const resendBtn = document.getElementById('login-resend') as HTMLButtonElement | null;
   const emailInput = form?.querySelector<HTMLInputElement>('input[name="email"]') ?? null;
+  const codeForm = document.getElementById('code-form') as HTMLFormElement | null;
+  const codeInput = codeForm?.querySelector<HTMLInputElement>('input[name="code"]') ?? null;
+  const codeSubmit = document.getElementById('code-submit') as HTMLButtonElement | null;
+  const codeError = document.getElementById('code-error') as HTMLElement | null;
   const githubLink = document.getElementById('github-login') as HTMLAnchorElement | null;
   const githubNote = document.getElementById('github-note') as HTMLElement | null;
+
+  // 验证码阶段记住本机刚提交的邮箱（重发后沿用；输入框校验补一道 trim）。
+  let currentEmail = '';
 
   function showSent() {
     if (form) form.style.display = 'none';
@@ -92,12 +121,48 @@ import Layout from '../layouts/Layout.astro';
       emailInput?.focus();
       return;
     }
+    currentEmail = email;
     // 防枚举：无论账号是否存在、无论请求成功或失败，提交后统一显示同一文案；
     // 失败只记控制台，不改变用户可见内容（E-04-06 / E-04-07 口径）。
     showSent();
+    if (codeError) codeError.textContent = '';
+    codeInput?.focus();
     void requestMagicLink(email, redirectTo).catch((err: unknown) => {
       console.error('[login] magic-link failed', err);
     });
+  });
+
+  // F-04 v0.4 验证码登录：错误文案来自后端（E-04-08/09 等），成功按
+  // 服务端净化的 redirect_to 跳转（绑定凭证场景落 /account?bind=...）。
+  codeForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!codeInput || !codeSubmit) return;
+    const code = codeInput.value.replace(/\s+/g, '');
+    if (!/^\d{6}$/.test(code)) {
+      if (codeError) codeError.textContent = '请输入邮件中的 6 位数字验证码。';
+      codeInput.focus();
+      return;
+    }
+    if (!currentEmail) {
+      // 直接刷新到验证码表单（无邮箱）：退回第一步。
+      if (codeError) codeError.textContent = '请先填写邮箱并发送验证码。';
+      return;
+    }
+    codeSubmit.disabled = true;
+    if (codeError) codeError.textContent = '';
+    try {
+      const result = await verifyMagicCode(currentEmail, code);
+      window.location.assign(result.redirect_to || redirectTo);
+    } catch (err) {
+      codeSubmit.disabled = false;
+      codeInput.select();
+      if (codeError) {
+        codeError.textContent = err instanceof AuthError && err.message
+          ? err.message
+          : '验证失败，请稍后重试。';
+      }
+      console.error('[login] verify-code failed', err);
+    }
   });
 
   resendBtn?.addEventListener('click', () => {

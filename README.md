@@ -16,8 +16,8 @@
   [协作分工与排期](协作分工与任务切割v0.2.md)
 - 详细规格：`docs/`（一个功能一份 F-xx，横切契约 X-xx，验收清单）——入口见
   [docs/README.md](docs/README.md)
-- **已冻结契约**：API 契约 [X-01](docs/横切/X-01-API契约.md) v1.0（T-0.2）·
-  数据模型 [X-02](docs/横切/X-02-数据模型与迁移.md) v1.0（T-0.3）·
+- **已冻结契约**：API 契约 [X-01](docs/横切/X-01-API契约.md) v1.2（T-0.2 冻结 / F-13 增补）·
+  数据模型 [X-02](docs/横切/X-02-数据模型与迁移.md) v1.2（T-0.3 冻结 / F-13 增补）·
   共享样例数据 `testdata/api/v1/`
 
 ## 快速开始
@@ -74,8 +74,8 @@ go list -deps ./core/model | grep usecase                                       
 
 | 任务 | 状态 |
 | --- | --- |
-| T-0.2 API 契约冻结 | ✅ X-01 v1.0 + `testdata/api/v1/`（8 份共享 fixtures） |
-| T-0.3 schema 冻结 | ✅ X-02 v1.0 + `migrations/0001_init.{up,down}.sql`（sqlite3 校验通过） |
+| T-0.2 API 契约冻结 | ✅ X-01 v1.2 + `testdata/api/v1/`（10 份共享 fixtures，含 F-13 关注 2 份） |
+| T-0.3 schema 冻结 | ✅ X-02 v1.2 + `migrations/0001_init.{up,down}.sql`（0001 为冻结基线；0005 为 F-13 关注表） |
 | T-1.1 目录骨架 | ✅ 三入口可运行、依赖校验零命中 |
 | T-1.2 port + 用例 + 单测 | ✅ ingest / feed 只依赖 port；fake 单测（无库无网络）全绿 |
 | T-1.3 组合根装配 | ✅ serve / crawl 手写装配 + 事件订阅一行注册；crawl 无发信 worker |
@@ -100,13 +100,16 @@ go list -deps ./core/model | grep usecase                                       
 | T-5.1 管理员后台 | ✅ `/admin/*` 全组 `role=admin` 鉴权、统计四口径、审核队列、异常源处理；前端 `/admin` 已对齐真实接口 |
 | T-5.2 备份 | ✅ `admin backup`（VACUUM INTO）+ 每日 timer + 保留 7 天；**本地恢复演练已完成并留痕**（`docs/验收/恢复演练记录.md`），生产环境演练待做 |
 | T-5.5 运维 CLI | ✅ migrate / add-source / backup / verify-backup / verify-source / retry / list-abnormal / edit / set-role 九个子命令 |
+| T-7.1 关注后端 | ✅ `follows` 表（0005）+ `follow` 用例 / 仓储 + 5 个 `/api/v1/following*` 端点（幂等、上限、下架边界、用户隔离）；`FOLLOW_MAX_COUNT` |
+| T-7.2 关注前端 | ✅ `/following` 页（关注列表 + 按时间更新流 + 取关）、博客详情关注按钮、导航入口、mock / fixtures |
+| T-7.3 关注验收 | ✅ UC-13-01~12 已登记；后端单测 / 仓储测试 / HTTP 测试 / 前端构建全绿 |
 
 **尚未开始**：T-5.4（发布回滚预发演练）、T-6.x（发布验收 / 上线 / 运营看板）。
-**仍需外部环境**：T-5.2 剩余（生产恢复演练）、T-5.3 剩余（生产安装 / HTTPS）、GitHub OAuth App 凭据、SMTP 凭据与发信域名 SPF/DKIM（Q-09 代码已落地）、部署二进制形态定夺、94 条 UC 发布验收——详见《开发进度计划.md》「待确认例外」。
+**仍需外部环境**：T-5.2 剩余（生产恢复演练）、T-5.3 剩余（生产安装 / HTTPS）、GitHub OAuth App 凭据、SMTP 凭据与发信域名 SPF/DKIM（Q-09 代码已落地）、部署二进制形态定夺、106 条 UC 发布验收（原 94 条 + F-13 关注 12 条）——详见《开发进度计划.md》「待确认例外」。
 
 **验收记录（2026-11-14）**：`go build / vet / test ./...` 全绿；`go list -deps ./core/...`
 不含 chi / modernc / gofeed / adapter / platform；`CGO_ENABLED=0` 出单文件；
 serve 端到端冒烟：`/healthz` 200、`/api/v1/feed` 二次请求 `X-Cache: hit`、
 mailworker 启动日志就位；魔法链接「申请 → 点链接 → `/auth/me` 200 → 注销 401 → 重放 `E-04-08`」跑通；
 跨站写请求 403 `E-90-04`、搜索第 4 次请求 429；`admin backup` 快照生成成功；
-`admin` 八个子命令可运行、`migrate status` 版本 3；前端 `npm run build` 7 页（含 `/admin`）通过。
+`admin` 八个子命令可运行、`migrate status` 版本 5；前端 `npm run build` 16 页（含 `/following`）通过。

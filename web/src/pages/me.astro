@@ -1,0 +1,178 @@
+---
+/**
+ * 「我的」独立页（移动端适配层的一部分）
+ * ---------------------------------------------------------------------------
+ * 解耦约定：
+ * - 新增页面，不修改任何既有页面 / island / Nav.astro / global.css；
+ *   只复用 Layout（自动带上底部栏）与 lib/auth.ts 的两个纯 API 函数。
+ * - 静态外壳默认渲染匿名态：禁用 JS 时也能看到登录入口与公开导航，不留空白。
+ *   脚本仅在确认登录态后才切换文案，并显示「退出登录」/后台入口/
+ *   「提交博客 · 入驻」行（后者与底栏、页脚同口径，未登录不显示）。
+ * - 登录态复用移动层的 sessionProbe()：与底栏探针共用同一次 /auth/me，
+ *   401 / 网络异常回落匿名态（fail-closed）。
+ * - 用户名一律用 textContent 写入，不拼 innerHTML，避免 XSS。
+ * - 样式全部在 ../styles/mine.css，颜色一律取 global.css 令牌。
+ * - 移除整层时删除本页 + mine.css，并删掉 MobileTabBar.astro 的「我的」格
+ *   与 Layout.astro 的挂载（详见 mobile.css 文件头清单）。
+ */
+import Layout from '../layouts/Layout.astro';
+import '../styles/mine.css';
+
+const chevron =
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9.5 5.5 6.5 6.5-6.5 6.5"/></svg>`;
+
+const groups = [
+  {
+    id: 'mine-group-content',
+    title: '我的内容',
+    rows: [
+      {
+        href: '/following',
+        label: '我的关注',
+        icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20.2s-7.4-4.5-7.4-9.3a4.1 4.1 0 0 1 7.4-2.4 4.1 4.1 0 0 1 7.4 2.4c0 4.8-7.4 9.3-7.4 9.3Z"/></svg>`,
+      },
+      {
+        href: '/submit',
+        label: '提交博客 / 入驻',
+        requiresLogin: true,
+        icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.4"/><path d="M12 8.3v7.4M8.3 12h7.4"/></svg>`,
+      },
+      {
+        href: '/account',
+        label: '账号设置',
+        icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="8.2" r="3.6"/><path d="M4.9 20a7.1 7.1 0 0 1 14.2 0"/></svg>`,
+      },
+      {
+        href: '/admin',
+        label: '管理后台',
+        adminOnly: true,
+        icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="2" fill="currentColor" stroke="none"/><circle cx="8" cy="17" r="2" fill="currentColor" stroke="none"/></svg>`,
+      },
+      {
+        href: '/ops',
+        label: '运营台',
+        adminOnly: true,
+        icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 12h4l2.6-6 4 12 2.4-6H21"/></svg>`,
+      },
+    ],
+  },
+  {
+    id: 'mine-group-site',
+    title: '关于本站',
+    rows: [
+      {
+        href: '/about',
+        label: '关于我们',
+        icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.4"/><path d="M12 11v5.2M12 7.9h.01"/></svg>`,
+      },
+      {
+        href: '/terms',
+        label: '服务条款',
+        icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M6.5 3.5h8l4 4v13H6.5z"/><path d="M14.5 3.5v4h4M9.5 12h6M9.5 16h4.5"/></svg>`,
+      },
+      {
+        href: '/privacy',
+        label: '隐私政策',
+        icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3.2 5 6v5.6c0 4.3 2.9 7.4 7 9.2 4.1-1.8 7-4.9 7-9.2V6z"/><path d="m9.4 12 1.9 1.9 3.4-3.6"/></svg>`,
+      },
+    ],
+  },
+];
+---
+
+<Layout
+  title="我的 | 博客漫游"
+  description="我的 · 博客漫游：登录与账号、我的关注，以及关于本站的说明与条款。"
+>
+  <div class="mine-page">
+    <section class="mine-hero" aria-labelledby="mine-title">
+      <span class="mine-avatar" data-mine-avatar aria-hidden="true">·</span>
+      <div class="mine-id">
+        <h1 class="mine-name" id="mine-title" data-mine-name>你好，欢迎漫游</h1>
+        <p class="mine-sub" data-mine-sub>登录后可认领博客、管理关注</p>
+      </div>
+    </section>
+
+    <div class="mine-actions" data-mine-anon>
+      <a class="btn btn--primary mine-btn" href="/login">登录 / 认领</a>
+      <p class="mine-hint">首次登录即自动创建账号，无需注册</p>
+    </div>
+    <div class="mine-actions" data-mine-signed hidden>
+      <a class="btn mine-btn" href="/account">账号设置</a>
+      <button class="btn mine-btn" type="button" data-mine-logout>退出登录</button>
+    </div>
+
+    {groups.map((group) => (
+      <section class="mine-group" aria-labelledby={group.id}>
+        <h2 class="mine-group-title" id={group.id}>{group.title}</h2>
+        <ul class="mine-list">
+          {group.rows.map((row) => (
+            <li
+              hidden={row.adminOnly || row.requiresLogin || undefined}
+              data-mine-admin={row.adminOnly ? '' : undefined}
+              data-mine-submit={row.requiresLogin ? '' : undefined}
+            >
+              <a class="mine-row" href={row.href}>
+                <span class="mine-row-icon" aria-hidden="true" set:html={row.icon}></span>
+                <span class="mine-row-label">{row.label}</span>
+                <span class="mine-row-chev" aria-hidden="true" set:html={chevron}></span>
+              </a>
+            </li>
+          ))}
+        </ul>
+      </section>
+    ))}
+
+    <p class="mine-foot">慢慢读，别急着刷</p>
+  </div>
+</Layout>
+
+<script>
+  import { logout } from '../lib/auth.ts';
+  import { sessionProbe, clearSessionProbe } from '../lib/mobile-session.ts';
+  import { monogramOf } from '../lib/site.ts';
+
+  const avatar = document.querySelector<HTMLElement>('[data-mine-avatar]');
+  const nameEl = document.querySelector<HTMLElement>('[data-mine-name]');
+  const subEl = document.querySelector<HTMLElement>('[data-mine-sub]');
+  const anon = document.querySelector<HTMLElement>('[data-mine-anon]');
+  const signed = document.querySelector<HTMLElement>('[data-mine-signed]');
+  const adminRows = document.querySelectorAll<HTMLElement>('[data-mine-admin]');
+  const submitRows = document.querySelectorAll<HTMLElement>('[data-mine-submit]');
+  const logoutBtn = document.querySelector<HTMLButtonElement>('[data-mine-logout]');
+
+  /** 401 / 网络异常都保持静态匿名外观：不报错、不留空白、不露出需登录的入口。 */
+  async function refresh() {
+    try {
+      const user = await sessionProbe();
+      if (!user) return;
+      if (nameEl) nameEl.textContent = user.display_name;
+      if (subEl) subEl.textContent = '已登录 · 可以认领博客、管理关注';
+      if (avatar) avatar.textContent = monogramOf(user.display_name);
+      anon?.setAttribute('hidden', '');
+      signed?.removeAttribute('hidden');
+      submitRows.forEach((row) => row.removeAttribute('hidden'));
+      if (user.role === 'admin') {
+        adminRows.forEach((row) => row.removeAttribute('hidden'));
+      }
+    } catch (err) {
+      console.warn('[mine] account state unavailable', err);
+    }
+  }
+  void refresh();
+
+  // 桌面 header 在手机端被隐藏，退出入口由本页补齐（B-04-07 仍回首页）。
+  logoutBtn?.addEventListener('click', async () => {
+    if (!logoutBtn) return;
+    logoutBtn.disabled = true;
+    try {
+      await logout();
+      clearSessionProbe(); // 防 bfcache 恢复时复用旧会话结果
+      window.location.assign('/');
+    } catch (err) {
+      console.error('[mine] logout failed', err);
+      logoutBtn.disabled = false;
+      logoutBtn.textContent = '重试退出';
+    }
+  });
+</script>

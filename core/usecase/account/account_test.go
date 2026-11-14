@@ -113,6 +113,38 @@ func (f *fakeStore) ConsumeMagicLink(_ context.Context, hash string, now int64) 
 	return &cp, ConsumeOK, nil
 }
 
+// ConsumeMagicLinkByCode 与 sqlite 实现同口径：倒序找派生码匹配的最新凭证。
+func (f *fakeStore) ConsumeMagicLinkByCode(_ context.Context, email, code string, now int64) (*MagicLink, ConsumeResult, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var match *magicRow
+	var matchAt int64 = -1
+	for _, row := range f.magic {
+		if row.ml.Email != email || CodeOfTokenHash(row.ml.TokenHash) != code {
+			continue
+		}
+		if row.ml.CreatedAt > matchAt {
+			match, matchAt = row, row.ml.CreatedAt
+		}
+	}
+	if match == nil {
+		return nil, ConsumeNotFound, nil
+	}
+	if match.used {
+		return nil, ConsumeReplayed, nil
+	}
+	if match.ml.ExpiresAt <= now {
+		return nil, ConsumeExpired, nil
+	}
+	match.used = true
+	cp := *match.ml
+	return &cp, ConsumeOK, nil
+}
+
+// ConsumeMagicLinkByCode 与真实 Store 同语义：按邮箱 + 派生码匹配未消费凭证，
+// 命中后与链接消费共用同一行（用后即焚）。F-04 v0.4 的用例由 account 包维护，
+// 这里提供与 ConsumeMagicLink 一致的最小实现，避免 fake 落后于 Store 接口。
+
 func (f *fakeStore) EnsureUserByGitHub(_ context.Context, githubID, displayName, email string, _ int64) (*User, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -284,6 +316,24 @@ func (f *fakeOutbox) Enqueue(_ context.Context, m *model.OutboxMessage) error {
 
 var _ port.OutboxWriter = (*fakeOutbox)(nil)
 
+// codeFromOutbox 取 payload 里的 6 位验证码（F-04 v0.4）。
+func codeFromOutbox(t *testing.T, m *model.OutboxMessage) string {
+	t.Helper()
+	var p map[string]string
+	if err := json.Unmarshal([]byte(m.Payload), &p); err != nil {
+		t.Fatal(err)
+	}
+	return p["code"]
+}
+
+// newTestUCAt 返回用指定时钟构造的用例（过期 / TTL 类测试需要推进时间）。
+func newTestUCAt(store Store, gh GitHubClient, ob port.OutboxWriter, clk *fakeClock) *UseCase {
+	return New(store, gh, ob, clk, Config{
+		MagicLinkTTL: 15 * time.Minute, OAuthStateTTL: 10 * time.Minute,
+		SessionTTLDays: 30, CookieSecure: false,
+	})
+}
+
 func newTestUC(store Store, gh GitHubClient, ob port.OutboxWriter) *UseCase {
 	clk := &fakeClock{t: time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)}
 	return New(store, gh, ob, clk, Config{
@@ -403,7 +453,7 @@ func TestOAuthStateIsOneTimeAndNoExchangeOnMismatch(t *testing.T) {
 
 // ---- UC-04-03 token 重放：条件更新只命中一次 ----
 
-func TestMagicLinkTokenReplay(t *testing.T) {
+func TestMagicCodeReplay(t *testing.T) {
 	ctx := context.Background()
 	store := newFakeStore()
 	ob := &fakeOutbox{}
@@ -412,19 +462,50 @@ func TestMagicLinkTokenReplay(t *testing.T) {
 	if err := uc.RequestMagicLink(ctx, "Alice@Example.com", "/blogs"); err != nil {
 		t.Fatalf("RequestMagicLink: %v", err)
 	}
-	token := tokenFromOutbox(t, ob.msgs[0])
-	res, err := uc.VerifyMagicLink(ctx, token)
+	code := codeFromOutbox(t, ob.msgs[0])
+	res, err := uc.VerifyMagicCodeFor(ctx, "alice@example.com", code, "")
 	if err != nil {
 		t.Fatalf("first verify: %v", err)
 	}
 	if res.RedirectTo != "/blogs" || len(store.sessions) != 1 {
 		t.Fatalf("bad first verify: %+v", res)
 	}
-	if _, err := uc.VerifyMagicLink(ctx, token); !errors.Is(err, ErrMagicTokenReplay) {
-		t.Fatalf("replayed token: want ErrMagicTokenReplay, got %v", err)
+	if _, err := uc.VerifyMagicCodeFor(ctx, "alice@example.com", code, ""); !errors.Is(err, ErrMagicTokenReplay) {
+		t.Fatalf("replayed code: want ErrMagicTokenReplay, got %v", err)
 	}
 	if len(store.sessions) != 1 {
 		t.Fatal("replay must not create a second session")
+	}
+}
+
+// ---- UC-04-03b 链接入口拒绝登录凭证（F-04 v0.5：链接登录已移除）----
+
+func TestLinkEntryRejectsLoginCredential(t *testing.T) {
+	ctx := context.Background()
+	store := newFakeStore()
+	clk := &fakeClock{t: time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)}
+	uc := newTestUCAt(store, nil, &fakeOutbox{}, clk)
+
+	// 登录邮件不再含链接（payload 只有 code），token 明文无从获得；
+	// 直接向 fakeStore 种一条已知 token 的登录凭证，等价于旧邮件残留或伪造。
+	token, tokenHash, err := newSecret()
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := clk.t.Unix()
+	store.magic[tokenHash] = &magicRow{ml: &MagicLink{
+		TokenHash: tokenHash, Email: "carol@example.com", RedirectTo: "/",
+		CreatedAt: now, ExpiresAt: now + 900,
+	}}
+	if _, err := uc.VerifyMagicLink(ctx, token); !errors.Is(err, ErrMagicTokenInvalid) {
+		t.Fatalf("link entry with login credential: want ErrMagicTokenInvalid, got %v", err)
+	}
+	if len(store.sessions) != 0 {
+		t.Fatal("rejected link entry must not create a session")
+	}
+	// 凭证已消费作废：对应的派生验证码同样不可再用（重放口径）。
+	if _, err := uc.VerifyMagicCodeFor(ctx, "carol@example.com", CodeOfTokenHash(tokenHash), ""); !errors.Is(err, ErrMagicTokenReplay) {
+		t.Fatalf("code after rejected link: want ErrMagicTokenReplay, got %v", err)
 	}
 }
 
@@ -446,6 +527,8 @@ func TestSanitizeRedirectWhitelist(t *testing.T) {
 		{"/admin/queues", "/admin/queues", false},
 		{"/submit", "/submit", false},
 		{"/submit?next=1", "/submit", false},
+		{"/following", "/following", false}, // F-13 关注页
+		{"/followingfoo", "/", true},
 		{"/submitfoo", "/", true},
 		{"https://evil.example", "/", true},
 		{"http://evil.example/x", "/", true},
@@ -490,8 +573,15 @@ func TestMagicLinkAntiEnumerationAndOutboxFailure(t *testing.T) {
 		if m.Kind != model.OutboxKindMagicLink || m.Channel != model.OutboxChannelEmail {
 			t.Fatalf("msg[%d] kind/channel = %s/%s", i, m.Kind, m.Channel)
 		}
-		if tokenFromOutbox(t, m) == "" {
-			t.Fatalf("msg[%d] payload missing login link", i)
+		if codeFromOutbox(t, m) == "" {
+			t.Fatalf("msg[%d] payload missing login code", i)
+		}
+		var p map[string]string
+		if err := json.Unmarshal([]byte(m.Payload), &p); err != nil {
+			t.Fatal(err)
+		}
+		if p["link"] != "" {
+			t.Fatalf("msg[%d] login payload must not contain link (F-04 v0.5)", i)
 		}
 	}
 	if ob.msgs[0].Recipient != "email:known@example.com" ||
@@ -512,6 +602,111 @@ func TestMagicLinkAntiEnumerationAndOutboxFailure(t *testing.T) {
 	}
 }
 
+// ---- F-04 v0.4 邮箱验证码登录 ----
+
+func TestVerifyMagicCodeLogin(t *testing.T) {
+	ctx := context.Background()
+	store := newFakeStore()
+	ob := &fakeOutbox{}
+	uc := newTestUC(store, nil, ob)
+
+	if err := uc.RequestMagicLink(ctx, "coder@example.com", "/blogs"); err != nil {
+		t.Fatal(err)
+	}
+	code := codeFromOutbox(t, ob.msgs[0])
+	if len(code) != 6 {
+		t.Fatalf("code = %q, want 6 digits", code)
+	}
+	for i := 0; i < len(code); i++ {
+		if code[i] < '0' || code[i] > '9' {
+			t.Fatalf("code = %q, want digits only", code)
+		}
+	}
+
+	// 大小写归一：申请时用 CodeR@Example.com，验证时输小写也命中同一凭证。
+	res, err := uc.VerifyMagicCodeFor(ctx, "coder@example.com", code, "")
+	if err != nil {
+		t.Fatalf("VerifyMagicCodeFor: %v", err)
+	}
+	if res.Principal == nil || res.Principal.Email != "coder@example.com" {
+		t.Fatalf("principal = %+v", res.Principal)
+	}
+	if res.RedirectTo != "/blogs" {
+		t.Fatalf("redirect_to = %q, want /blogs", res.RedirectTo)
+	}
+	if res.BindOnly {
+		t.Fatal("normal login must not be BindOnly")
+	}
+
+	// 用后即焚：同一验证码重放 → E-04-08。
+	if _, err := uc.VerifyMagicCodeFor(ctx, "coder@example.com", code, ""); !errors.Is(err, ErrMagicTokenReplay) {
+		t.Fatalf("code replay: want ErrMagicTokenReplay, got %v", err)
+	}
+}
+
+func TestVerifyMagicCodeNegative(t *testing.T) {
+	ctx := context.Background()
+	store := newFakeStore()
+	ob := &fakeOutbox{}
+	uc := newTestUC(store, nil, ob)
+
+	_ = uc.RequestMagicLink(ctx, "alice@example.com", "/")
+	code := codeFromOutbox(t, ob.msgs[0])
+
+	// 错码（同邮箱有凭证，但码不匹配）→ E-04-08 口径。
+	wrong := "000000"
+	if wrong == code {
+		wrong = "000001"
+	}
+	if _, err := uc.VerifyMagicCodeFor(ctx, "alice@example.com", wrong, ""); !errors.Is(err, ErrMagicTokenInvalid) {
+		t.Fatalf("wrong code: want ErrMagicTokenInvalid, got %v", err)
+	}
+	// 无凭证邮箱 → 同一 E-04-08 口径，不区分「邮箱无凭证」与「码错」。
+	if _, err := uc.VerifyMagicCodeFor(ctx, "bob@example.com", code, ""); !errors.Is(err, ErrMagicTokenInvalid) {
+		t.Fatalf("no credential: want ErrMagicTokenInvalid, got %v", err)
+	}
+	// 邮箱格式非法 → E-04-05。
+	if _, err := uc.VerifyMagicCodeFor(ctx, "not-an-email", code, ""); !errors.Is(err, ErrInvalidEmail) {
+		t.Fatalf("bad email: want ErrInvalidEmail, got %v", err)
+	}
+	// 码格式非法（非 6 位数字）→ E-04-08 口径，不做二次尝试计数。
+	for _, bad := range []string{"", "12345", "1234567", "12345a", "12 456"} {
+		if _, err := uc.VerifyMagicCodeFor(ctx, "alice@example.com", bad, ""); !errors.Is(err, ErrMagicTokenInvalid) {
+			t.Fatalf("bad code %q: want ErrMagicTokenInvalid, got %v", bad, err)
+		}
+	}
+}
+
+func TestVerifyMagicCodeExpired(t *testing.T) {
+	ctx := context.Background()
+	store := newFakeStore()
+	ob := &fakeOutbox{}
+	clk := &fakeClock{t: time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)}
+	uc := newTestUCAt(store, nil, ob, clk)
+
+	_ = uc.RequestMagicLink(ctx, "slow@example.com", "/")
+	code := codeFromOutbox(t, ob.msgs[0])
+
+	// 15 分钟 TTL 之外 → E-04-09。
+	clk.t = clk.t.Add(16 * time.Minute)
+	if _, err := uc.VerifyMagicCodeFor(ctx, "slow@example.com", code, ""); !errors.Is(err, ErrMagicTokenExpired) {
+		t.Fatalf("expired code: want ErrMagicTokenExpired, got %v", err)
+	}
+}
+
+func TestCodeOfTokenHashDeterministic(t *testing.T) {
+	a, b := CodeOfTokenHash("abc"), CodeOfTokenHash("abc")
+	if a != b {
+		t.Fatalf("derivation not deterministic: %q vs %q", a, b)
+	}
+	if len(a) != 6 {
+		t.Fatalf("len = %d, want 6", len(a))
+	}
+	if a == CodeOfTokenHash("abd") {
+		t.Fatal("distinct hashes must not always collide (sanity)")
+	}
+}
+
 // ---- UC-04-07 注销只影响当前会话 ----
 
 func TestLogoutOnlyRevokesCurrentSession(t *testing.T) {
@@ -521,12 +716,12 @@ func TestLogoutOnlyRevokesCurrentSession(t *testing.T) {
 	uc := newTestUC(store, nil, ob)
 
 	_ = uc.RequestMagicLink(ctx, "same@example.com", "/")
-	r1, err := uc.VerifyMagicLink(ctx, tokenFromOutbox(t, ob.msgs[0]))
+	r1, err := uc.VerifyMagicCodeFor(ctx, "same@example.com", codeFromOutbox(t, ob.msgs[0]), "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	_ = uc.RequestMagicLink(ctx, "same@example.com", "/")
-	r2, err := uc.VerifyMagicLink(ctx, tokenFromOutbox(t, ob.msgs[1]))
+	r2, err := uc.VerifyMagicCodeFor(ctx, "same@example.com", codeFromOutbox(t, ob.msgs[1]), "")
 	if err != nil {
 		t.Fatal(err)
 	}
