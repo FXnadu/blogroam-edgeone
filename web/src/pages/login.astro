@@ -7,15 +7,35 @@ import Layout from '../layouts/Layout.astro';
     <p class="kicker">Sign in</p>
     <h1>登录，<em>慢慢来</em>。</h1>
     <p class="hero-lede">
-      本站没有注册：首次用 GitHub 或邮箱成功登录即自动建立账号。读者浏览、搜索、看目录全程无需登录。
+      只逛文章、搜索、看博客目录，<strong>完全不需要账号</strong>。想认领自己的博客、提交入驻时，才用得上登录。
     </p>
   </header>
 
   <div style="max-width: 620px;">
+    <!-- 首次登录说明：静态渲染，放在表单之前，禁用 JS 也能看到（F-04 §1 / E-04-06 口径）。 -->
+    <section class="signin-note" aria-labelledby="signin-note-title">
+      <p class="signin-note-kicker">第一次来？</p>
+      <h2 id="signin-note-title" class="signin-note-title">不用注册，首次登录就自动建好账号</h2>
+      <ul class="signin-note-list">
+        <li>
+          <strong>没有注册步骤，也没有密码。</strong>填邮箱收一次性的登录链接，或用 GitHub 授权；第一次成功登录时，系统会自动为你创建账号。
+        </li>
+        <li>
+          <strong>只逛文章不用登录。</strong>浏览、搜索、看目录全程开放；登录后才能认领博客、提交入驻申请，管理员还能进后台。
+        </li>
+        <li>
+          <strong>邮箱不对外展示。</strong>登录链接用后即焚，别人看不到你用什么邮箱登录。
+        </li>
+      </ul>
+      <p class="signin-note-foot">
+        <strong>小提示</strong>：GitHub 和邮箱是两种独立的登录方式，本站暂不互通。建议固定用同一种，否则会生成两个账号。
+      </p>
+    </section>
+
     <section>
       <h2 class="section-title">用邮箱登录</h2>
       <p class="hero-lede" style="font-size: 14px; margin-top: 10px;">
-        输入邮箱，我们会发送一次性的登录链接；请在邮件中点击完成登录。链接用后即焚，邮箱不对外展示。
+        输入邮箱，我们会发送一次性的登录链接；请在邮件中点击完成登录。
       </p>
 
       <form id="login-form">
@@ -32,6 +52,7 @@ import Layout from '../layouts/Layout.astro';
           />
           <button class="btn btn--primary" type="submit">发送登录链接</button>
         </div>
+        <p class="field-hint">第一次用这个邮箱？直接填就行，<strong>点开邮件里的链接就会自动建好账号</strong>，不用先注册。</p>
       </form>
 
       <!-- 提交后统一显示：防邮箱枚举，不根据请求结果改变用户可见内容（F-04 §6 / E-04-06）。 -->
@@ -39,13 +60,14 @@ import Layout from '../layouts/Layout.astro';
         <span class="state-icon">✓</span>
         <p><strong>已发送，请查收邮件</strong></p>
         <p>请在邮件中点击登录链接完成登录；若未收到，可 <button id="login-resend" class="btn-link" type="button">重新发送</button>。</p>
+        <p>如果这是你第一次登录，点开链接时账号会自动创建。</p>
       </div>
     </section>
 
     <section>
       <h2 class="section-title">或，用 GitHub 登录</h2>
       <p class="hero-lede" style="font-size: 14px; margin-top: 10px;">
-        跳转到 GitHub 授权页完成登录；未配置凭据时会给出明确提示，不会跳到错误页。
+        跳转到 GitHub 授权页完成登录，第一次使用同样会自动建好账号；未配置凭据时会给出明确提示，不会跳到错误页。
       </p>
       <p id="github-note" role="status" aria-live="polite" style="min-height: 1.6em; margin: 10px 0 0; font-size: 13px; color: var(--ink-mute);"></p>
       <!-- 静态 href 保证禁用 JS 时仍可点击（redirect_to 回落 /，符合 E-04-12）；脚本会补上净化后的落点。 -->
