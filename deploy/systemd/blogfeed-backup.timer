@@ -1,0 +1,12 @@
+# blogfeed-backup.timer · 每日一份快照（X-05 §4 / 需求 5：每日一致性快照，保留 7 天）
+
+[Unit]
+Description=blogroam backup · 每日一份
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+Unit=blogfeed-backup.service
+
+[Install]
+WantedBy=timers.target

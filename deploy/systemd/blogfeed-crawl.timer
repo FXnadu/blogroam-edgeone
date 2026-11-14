@@ -1,0 +1,14 @@
+# blogfeed-crawl.timer · 每小时触发一轮抓取（需求 4.3：每小时一轮）
+# 依据：X-05 §2 / 选型 2.4（不引入应用内调度库，调度由 systemd timer 承担）
+
+[Unit]
+Description=blogroam crawl · 每小时一轮
+
+[Timer]
+OnCalendar=hourly
+# 错过的轮次（停机期间）在下次启动时补跑一轮
+Persistent=true
+Unit=blogfeed-crawl.service
+
+[Install]
+WantedBy=timers.target

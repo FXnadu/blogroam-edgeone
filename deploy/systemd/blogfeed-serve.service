@@ -1,0 +1,33 @@
+# blogfeed-serve.service · 常驻 Web API + 通知发信 worker + API 响应缓存
+# 依据：docs/横切/X-05-部署备份与发布.md §2（选型 2.8 / T-2.14）
+#
+# 安装（X-05 §3 部署清单）：
+#   cp deploy/systemd/* /etc/systemd/system/ && systemctl daemon-reload
+#   systemctl enable --now blogfeed-serve blogfeed-crawl.timer blogfeed-backup.timer
+# 前置：
+#   /usr/local/bin/blogfeed  ← CGO_ENABLED=0 go build -ldflags="-s -w" -o blogfeed ./cmd/blogfeed（统一入口，按子命令分发）
+#   /opt/blogroam/           ← 工作目录：migrations/、web/dist/、data/、blogroam.env（KEY=VALUE）
+
+[Unit]
+Description=blogroam serve · Web API + 通知发信 worker + API 响应缓存
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/blogroam
+# 统一入口：/usr/local/bin/blogfeed 由 ./cmd/blogfeed 构建，按子命令分发（serve / crawl / 运维子命令）；三个独立二进制仍可单独构建。
+ExecStart=/usr/local/bin/blogfeed serve
+EnvironmentFile=-/opt/blogroam/blogroam.env
+# 选型 2.8：常驻进程内存上限 + Go 软限（GOMEMLIMIT 略低于 MemoryMax，
+# 让 GC 先于 cgroup OOM kill 生效）；swap 兜底见 X-05 §2。
+MemoryMax=512M
+Environment=GOMEMLIMIT=448MiB
+Restart=on-failure
+RestartSec=5
+# 日志交 journald（X-05 §2；结构化 slog，X-03 §3）
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,16 @@
+# blogfeed-crawl.timer · 每小时触发一轮抓取（需求 4.3：每小时一轮）
+# 依据：X-05 §2（调度由 systemd timer 承担，不引入应用内调度库）
+# OnCalendar 为假定值：文档只说每小时触发一次、未给具体表达式，此处取每小时整点，
+# 需按抓取节奏与负载实测调整，登记在 deploy/README.md 的假定值章节。
+
+[Unit]
+Description=BlogRoam crawl · 每小时整点触发一轮
+
+[Timer]
+OnCalendar=*-*-* *:00:00
+# 停机期间错过的轮次在下次开机补跑一轮。
+Persistent=true
+Unit=blogfeed-crawl.service
+
+[Install]
+WantedBy=timers.target

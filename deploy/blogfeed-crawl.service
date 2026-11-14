@@ -1,0 +1,28 @@
+# blogfeed-crawl.service · 一次性抓取轮（由 blogfeed-crawl.timer 每小时触发）
+# 依据：X-05 §2 / 选型 2.4（进程级隔离，解析内存峰值不污染 serve）
+# 本进程不注册发信 worker（F-11）：只写 outbox 表，邮件 I/O 不在抓取关键路径上。
+# 内存口径：MemoryMax=512M 为文档给定值；GOMEMLIMIT=400MiB 为假定值（见 README 假定值登记）。
+
+[Unit]
+Description=BlogRoam crawl · 一次性抓取轮（timer 每小时触发）
+After=blogfeed-serve.service
+
+[Service]
+Type=oneshot
+User=blogroam
+Group=blogroam
+WorkingDirectory=/opt/blogroam
+EnvironmentFile=-/etc/blogroam.env
+Environment=BLOGROAM_CONFIG=/etc/blogroam.env
+Environment=GOMEMLIMIT=400MiB
+# 统一入口：/usr/local/bin/blogfeed 由 ./cmd/blogfeed 构建，按子命令分发（serve / crawl / 运维子命令）；三个独立二进制仍可单独构建。
+ExecStart=/usr/local/bin/blogfeed crawl
+# 按 T-2.14 要求两个 unit 都设 Restart=on-failure；正常退出（退出码 0）不会重启，
+# 单轮失败才有限次重启，主要补抓仍靠下一轮 timer 与 backlog。
+# 注意：Type=oneshot 的 Restart 需 systemd >= 254；旧版 systemd 请删掉本行或改 Type=simple。
+Restart=on-failure
+RestartSec=5
+MemoryMax=512M
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=blogfeed-crawl

@@ -1,0 +1,498 @@
+// Package app 集中三个组合根的装配，供统一入口 cmd/blogfeed 与三个独立二进制
+// cmd/serve、cmd/crawl、cmd/admin 共用，避免把同一套手写装配复制三份。
+//
+// 依赖口径（结构 §2 / §7）：本包是唯一的装配层，可 import 一切；core 仍只依赖
+// 标准库与 core 内部，零框架、零 DI 框架。三个 Run* 分别等价于改造前三个
+// cmd 组合根的 run()，行为一一保留：
+//   - RunServe：起 HTTP + 后台发信 worker + API 响应缓存，启动自动 MigrateUp；
+//   - RunCrawl：跑一轮抓取后退出，不注册发信 worker、不注入 Notifier；
+//   - RunAdmin：对 migrate 子命令不自动 MigrateUp（down 后不被重新推上去）。
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"os"
+	"os/signal"
+	"regexp"
+	"strings"
+	"syscall"
+	"time"
+
+	httpapi "blogroam/adapter/inbound/http"
+	"blogroam/adapter/outbound/clock"
+	"blogroam/adapter/outbound/mail"
+	"blogroam/adapter/outbound/memory"
+	"blogroam/adapter/outbound/oauth"
+	"blogroam/adapter/outbound/rss"
+	"blogroam/adapter/outbound/sqlite"
+	"blogroam/core/event"
+	"blogroam/core/model"
+	"blogroam/core/port"
+	"blogroam/core/usecase/account"
+	"blogroam/core/usecase/claim"
+	"blogroam/core/usecase/directory"
+	"blogroam/core/usecase/feed"
+	"blogroam/core/usecase/health"
+	"blogroam/core/usecase/notify"
+	"blogroam/core/usecase/search"
+	"blogroam/core/usecase/submission"
+	"blogroam/platform/config"
+	"blogroam/platform/idgen"
+	"blogroam/platform/log"
+)
+
+// RunServe 是组合根 A：装配全部适配器与用例，启动 HTTP 服务、后台发信 worker
+// 与 API 响应缓存。等价于改造前 cmd/serve 的 run()。
+//
+// 装配口径（结构 §7）：手写装配，不引入 DI 框架；**发信 worker 只在本组合根
+// 注册**（T-2.4 / F-11；crawl 侧结构上不可能发起邮件 I/O）。数据库迁移在
+// 启动时自动推进（幂等加锁，X-05 MIGRATIONS_DIR）。
+func RunServe() error {
+	cfg, err := config.Load()
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
+	}
+	logger := log.New("serve", cfg.LogLevel)
+	slog.SetDefault(logger)
+
+	// 提前建 signal ctx：worker 与轮询器随进程退出取消。
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// ---- 装配（T-1.3：手写，唯一知道全部具体实现的地方）----
+	db, err := sqlite.Open(cfg.DBPath)
+	if err != nil {
+		return fmt.Errorf("open db %s: %w", cfg.DBPath, err)
+	}
+	defer db.Close()
+
+	ran, err := db.MigrateUp(context.Background(), cfg.MigrationsDir)
+	if err != nil {
+		return fmt.Errorf("migrate up: %w", err)
+	}
+	logger.Info("db_migrated", "feature", "T-1.5", "db_path", cfg.DBPath, "applied", fmt.Sprint(ran))
+
+	clk := clock.New()
+	// 读路径窗口与目录派生 tag 参数全部从 config 注入
+	//（T-3.1 / T-3.3：FEED_WINDOW_DAYS / SEARCH_SINCE；F-03：BLOG_TAG_*）。
+	repo := sqlite.NewRepository(db, clk,
+		sqlite.WithFeedWindowDays(cfg.FeedWindowDays),
+		sqlite.WithSearchSinceDays(cfg.SearchSinceDays),
+		sqlite.WithBlogTagParams(cfg.BlogTagWindowDays, cfg.BlogTagLimit, cfg.BlogTagAggSample),
+	)
+	bus := memory.NewEventBus()
+	outbox := sqlite.NewOutboxStore(db, clk) // port.OutboxWriter（F-11）
+	runStore := sqlite.NewCrawlRunStore(db, clk)
+
+	// ---- T-2.1~T-2.3：认证（账号 / session / role）----
+	// 邮件实际发送由下方 worker 完成；这里把 notify.UseCase 作为
+	// port.OutboxWriter 注入 account.UseCase（F-04 §7 / F-11），
+	// 魔法链接申请只写 notification_outbox，不发网络请求。
+	accountStore := sqlite.NewAccountStore(db)
+	githubClient := oauth.New(cfg.OAuthClientID, cfg.OAuthClientSecret, cfg.OAuthRedirectURI)
+	notifyUC := notify.New(outbox, sqlite.NewNotificationStore(db), clk)
+	accountUC := account.New(accountStore, githubClient, notifyUC, clk, account.Config{
+		MagicLinkTTL:   cfg.MagicLinkTTL,
+		OAuthStateTTL:  cfg.OAuthStateTTL,
+		SessionTTLDays: cfg.SessionTTLDays,
+		CookieSecure:   cfg.CookieSecure,
+		PublicBaseURL:  cfg.PublicBaseURL,
+	})
+	logger.Info("serve_auth_ready", "feature", "F-04",
+		"oauth_configured", githubClient.Configured(), "cookie_secure", cfg.CookieSecure)
+
+	// 读路径用例（T-3.1 / T-3.3 / T-3.4，B）。
+	feedUC := feed.New(repo)
+	searchUC := search.New(repo)
+	dirUC := directory.New(repo)
+	// 启动时做一次读路径自检：DB 打不开 / 查询异常当场失败，不带病服务。
+	if _, err := feedUC.List(context.Background(), port.FeedQuery{Limit: 1}); err != nil {
+		return fmt.Errorf("feed read path check: %w", err)
+	}
+	logger.Info("serve_read_path_ready", "feature", "T-1.2")
+
+	// ---- T-4.x / T-5.1：认领 / 入驻 / 源健康 / 管理端 ----
+	// 全站唯一外呼客户端（F-09 §6 / F-06 §6「不得单独实现一份」）：serve
+	// 进程内的入驻自动检查、认领验证、feed 自改 / 重试共用同一个
+	// *rss.Client，SSRF 白名单、UA、超时、重定向上限全部继承。
+	ua := cfg.CrawlUA
+	if ua == "" {
+		ua = rss.DefaultUserAgent
+	}
+	sharedClient, err := rss.NewClient(rss.Options{
+		UserAgent: ua, Timeout: cfg.CrawlTimeout, Logger: logger,
+	})
+	if err != nil {
+		return fmt.Errorf("new rss client: %w", err)
+	}
+	probe := &feedProbe{client: sharedClient, repo: repo, log: logger}
+
+	claimStore := sqlite.NewClaimStore(db)
+	submissionStore := sqlite.NewSubmissionStore(db)
+	claimUC := claim.New(claimStore, probe, notifyUC, idgen.New, clk)
+	submissionUC := submission.New(submissionStore, probe, notifyUC, idgen.New, clk)
+	healthUC := health.New(repo, notifyUC, bus, probe, cfg.SourceFailureThreshold, clk)
+	// T-4.4：认领定期复查。调度只在常驻的 serve 进程注册（与发信 worker 同
+	// 模式），crawl 是一次性抓取进程、不持有认领用例，结构与 F-09 不冲突。
+	claimReviewer := claim.NewReviewer(claimStore, probe, notifyUC, clk).
+		WithMissLimit(cfg.ClaimMissThreshold)
+	go runClaimReviewLoop(ctx, claimReviewer, cfg.ClaimReviewInterval, logger)
+	logger.Info("serve_claim_submission_health_ready", "feature", "T-4.x/T-5.1")
+
+	// 事件订阅（结构 §8：订阅者只做进程内、无网络 I/O 的工作）。
+	// 新增订阅 = 在组合根加一行，core 现有包零改动（T-1.3 完成条件）。
+	// 后续接入：notify.OnSourceUnhealthy(outbox)（T-4.6）。
+	_ = bus.Subscribe(event.ArticleDiscovered{}.Name(), func(ctx context.Context, e event.Event) error {
+		if ad, ok := e.(event.ArticleDiscovered); ok {
+			logger.Info("article_discovered", "feature", "F-10",
+				"article_id", ad.ArticleID, "source_id", ad.SourceID)
+		}
+		return nil
+	})
+
+	// ---- T-2.4：后台发信 worker（只在 serve 注册；crawl 不注入 Notifier）。
+	// 邮件通道待 Q-09 定案，当前 LogNotifier 记日志即视为发送成功；
+	// 换 SMTP 实现只换 mail 包，worker 与端口不动（F-11 §6）。
+	notifier := mail.NewLogNotifier(logger)
+	go mail.RunWorker(ctx, outbox, notifier, mail.WorkerOptions{
+		ScanInterval: cfg.OutboxScanInterval,
+		RetryMax:     cfg.OutboxRetryMax,
+		BackoffBase:  cfg.OutboxBackoffBase,
+		Retention:    time.Duration(cfg.OutboxRetentionDays) * 24 * time.Hour,
+	}, logger)
+
+	// ---- T-3.6：API 响应缓存（F-12；serve 进程持有，crawl 不持有）。
+	apiCache := memory.NewCache(cfg.APICacheMaxEntries, cfg.APICacheMaxBytes, cfg.APICacheTTL)
+	go pollFinishedRuns(ctx, runStore, apiCache, logger)
+
+	// 读 API 注入（T-3.x，B）：三个用例 + X-01 §3 约束 + 缓存（值来自 config）。
+	handler := httpapi.New(httpapi.Deps{
+		Feed:      feedUC,
+		Search:    searchUC,
+		Directory: dirUC,
+		Account:   accountUC,
+		Options: httpapi.Options{
+			DefaultLimit: cfg.PageSize,
+			MaxLimit:     cfg.MaxPageSize,
+			MinQueryLen:  2,
+			MaxQueryLen:  50,
+		},
+		Cache: apiCache,
+		// T-4.x / T-5.1：注入新用例 / 存储后，server.go 才注册对应端点
+		// （骨架 Deps{} 仍保持 501 + taskHints，既有测试口径不变）。
+		Claims:      claimUC,
+		Submissions: submissionUC,
+		Notify:      notifyUC,
+		Health:      healthUC,
+		Admin:       repo,
+		FeedCheck:   probe,
+		Clock:       clk,
+		// T-3.3 剩余 / X-04：三档限流 + 写操作同源校验。反代后浏览器
+		// Origin 是公共域名，故把 PUBLIC_BASE_URL 登记为额外可信来源。
+		Security: httpapi.SecurityConfig{
+			Enabled:        true,
+			Strict:         cfg.RateLimitStrict,
+			Medium:         cfg.RateLimitMedium,
+			Loose:          cfg.RateLimitLoose,
+			TrustedOrigins: []string{cfg.PublicBaseURL},
+		},
+	})
+
+	srv := &http.Server{
+		Addr:              ":" + cfg.HTTPPort,
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	errCh := make(chan error, 1)
+	go func() {
+		logger.Info("serve_http_listening", "feature", "T-1.6", "addr", srv.Addr)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			errCh <- err
+		}
+	}()
+
+	select {
+	case err := <-errCh:
+		return fmt.Errorf("http server: %w", err)
+	case <-ctx.Done():
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		logger.Error("serve_shutdown_error", "error", err.Error())
+	}
+	logger.Info("serve_stop")
+	return nil
+}
+
+// runClaimReviewLoop 周期性重验已认领博客的验证码（F-05 / T-4.4）。
+// 首次执行等一个间隔，避免启动瞬间对全部博客发起外呼；单轮失败只记日志，
+// 下一轮照常重试（与 mail worker / 缓存失效轮询同一套退出语义）。
+func runClaimReviewLoop(ctx context.Context, r *claim.Reviewer, interval time.Duration, logger *slog.Logger) {
+	if r == nil {
+		return
+	}
+	if interval <= 0 {
+		interval = config.DefaultClaimReviewInterval
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			checked, revoked, err := r.Review(ctx, 200)
+			if err != nil {
+				logger.Warn("claim_review_failed", "feature", "F-05", "error", err.Error())
+				continue
+			}
+			logger.Info("claim_review_finished", "feature", "F-05",
+				"checked", checked, "revoked", revoked)
+		}
+	}
+}
+
+// pollFinishedRuns 每 5 秒轮询 crawl_runs 的完成水位，发现新完成轮次即
+// 失效 API 响应缓存（F-12 §6：**失效由 serve 侧执行**——crawl 是独立进程，
+// 不共享 serve 内存，不能写成「crawl 直接清 serve 缓存」）。
+//
+// v1 的 crawl_runs 不记录每轮新增文章的 day/tag 清单，故保守全失效
+// （前缀粒度接口 memory.Cache 已保留，供 F-09 后续细化）；UC-12-03 的
+// 「新文章在 TTL 内可见」由此保证，不依赖 TTL 自然过期。轮询失败仅记日志，
+// TTL（45s）兜底（E-12-05）。
+// ---- serve 唯一的 feed 外呼适配器（T-4.1 / T-4.3 / T-4.5 / T-5.1）----------
+
+// feedProbe 同时满足 health.FeedDiscoverer / submission.FeedChecker /
+// claim.ChallengeVerifier，全部复用组合根注入的同一个 *rss.Client（不另建
+// http.Client）。核心用例只依赖窄端口、不发网络；外呼策略集中在这里。
+type feedProbe struct {
+	client *rss.Client
+	repo   *sqlite.Repository
+	log    *slog.Logger
+}
+
+// VerifyFeed 与 rss.Discoverer.VerifyFeed 同口径：能解析且至少 1 篇有效条目。
+func (p *feedProbe) VerifyFeed(ctx context.Context, feedURL string) (bool, error) {
+	raw := strings.TrimSpace(feedURL)
+	if raw == "" {
+		return false, fmt.Errorf("rss: feed URL 为空")
+	}
+	res, err := p.client.Fetch(ctx, raw, rss.Validators{})
+	if err != nil {
+		return false, err
+	}
+	if res.NotModified {
+		return false, nil
+	}
+	pr, err := rss.Parse(res.Body, rss.ParseOptions{Guard: p.client.Guard()})
+	if err != nil {
+		return false, err
+	}
+	return len(pr.Items) > 0, nil
+}
+
+// Candidates 同站自动发现：首页 <link rel=alternate> 优先、常见路径兜底。
+// 候选生成阶段即过 SSRF 白名单，且与首页 host 严格相同（Q-11 不猜新域名）。
+func (p *feedProbe) Candidates(ctx context.Context, s *model.Source) ([]port.FeedCandidate, error) {
+	if s == nil {
+		return nil, fmt.Errorf("rss: 自动发现缺少源信息")
+	}
+	homeRaw := strings.TrimSpace(s.SiteURL)
+	if homeRaw == "" {
+		f, err := url.Parse(strings.TrimSpace(s.FeedURL))
+		if err != nil || f.Host == "" {
+			return nil, fmt.Errorf("rss: 源 %s 既无 site_url 也无可用 feed_url", s.ID)
+		}
+		homeRaw = f.Scheme + "://" + f.Host + "/"
+	}
+	home, err := p.client.Guard().CheckRawURL(homeRaw)
+	if err != nil {
+		return nil, fmt.Errorf("rss: 首页 URL 未通过白名单: %w", err)
+	}
+	out := make([]port.FeedCandidate, 0, 8)
+	seen := make(map[string]struct{})
+	add := func(raw, from string) {
+		if len(out) >= 12 || strings.TrimSpace(raw) == "" {
+			return
+		}
+		u, perr := url.Parse(strings.TrimSpace(raw))
+		if perr != nil || !strings.EqualFold(u.Host, home.Host) {
+			return
+		}
+		u.Fragment = ""
+		clean := u.String()
+		if _, dup := seen[clean]; dup {
+			return
+		}
+		if _, gerr := p.client.Guard().CheckRawURL(clean); gerr != nil {
+			return
+		}
+		seen[clean] = struct{}{}
+		out = append(out, port.FeedCandidate{URL: clean, From: from})
+	}
+	if res, ferr := p.client.Fetch(ctx, home.String(), rss.Validators{}); ferr == nil && !res.NotModified {
+		for _, href := range alternateFeedLinks(string(res.Body)) {
+			if ref, rerr := url.Parse(href); rerr == nil {
+				add(home.ResolveReference(ref).String(), "homepage_link")
+			}
+		}
+	} else if ferr != nil {
+		p.log.Warn("feed_homepage_fetch_failed", "feature", "F-07",
+			"source_id", s.ID.String(), "error_code", rss.Reason(ferr))
+	}
+	root := *home
+	root.Path, root.RawQuery, root.Fragment = "", "", ""
+	for _, path := range []string{"/feed", "/rss", "/atom.xml"} {
+		root.Path = path
+		add(root.String(), "common_path")
+	}
+	return out, nil
+}
+
+// Check 是入驻 / 加源的三项自动检查：站点可达 / feed 可解析 / 至少 1 篇。
+// 站点可达以「一次首页抓取（HTTP 4xx/5xx 仍算可达）」判定；feed 侧复用
+// VerifyFeed。feed_url 按 C-11 规范化，作为去重键回传。
+func (p *feedProbe) Check(ctx context.Context, siteURL, feedURL string) (port.FeedCheckResult, error) {
+	out := port.FeedCheckResult{}
+	if norm, err := rss.NormalizeURL(feedURL); err == nil && norm != "" {
+		out.NormalizedFeed = norm
+	} else {
+		out.NormalizedFeed = strings.TrimSpace(feedURL)
+	}
+	if _, err := p.client.Guard().CheckRawURL(strings.TrimSpace(siteURL)); err != nil {
+		out.Reason = rss.Reason(err)
+		return out, nil
+	}
+	if _, err := p.client.Fetch(ctx, strings.TrimSpace(siteURL), rss.Validators{}); err != nil {
+		var se *rss.StatusError
+		if !errors.As(err, &se) { // 非 HTTP 状态错误（DNS/超时/SSRF）才算不可达
+			out.Reason = rss.Reason(err)
+			return out, nil
+		}
+	}
+	out.SiteReachable = true
+	ok, err := p.VerifyFeed(ctx, feedURL)
+	if err != nil {
+		out.Reason = rss.Reason(err)
+		return out, nil
+	}
+	out.FeedParseable = true
+	if ok {
+		out.ArticleCount = 1
+	} else {
+		out.Reason = "no_valid_items"
+	}
+	return out, nil
+}
+
+// VerifyChallenge 由服务端现场抓取判定（F-05 §6）：按 blogID 解析源，
+// rss_challenge 比对条目标题、meta_tag 比对首页 HTML 是否含 challenge。
+// 请求不携带任何「已验证」声明；抓取失败由 claim.UseCase 记日志并保持待验证。
+func (p *feedProbe) VerifyChallenge(ctx context.Context, blogID, method, challenge string) (bool, error) {
+	src, found, err := p.repo.SourceByID(ctx, model.SourceID(blogID))
+	if err != nil {
+		return false, err
+	}
+	if !found {
+		return false, fmt.Errorf("claim: 目标博客 %s 不存在", blogID)
+	}
+	if strings.TrimSpace(challenge) == "" {
+		return false, nil
+	}
+	switch method {
+	case "meta_tag":
+		res, err := p.client.Fetch(ctx, src.SiteURL, rss.Validators{})
+		if err != nil {
+			return false, err
+		}
+		return !res.NotModified && strings.Contains(string(res.Body), challenge), nil
+	default: // rss_challenge（认领默认方式）
+		res, err := p.client.Fetch(ctx, src.FeedURL, rss.Validators{})
+		if err != nil {
+			return false, err
+		}
+		if res.NotModified {
+			return false, nil
+		}
+		pr, err := rss.Parse(res.Body, rss.ParseOptions{Guard: p.client.Guard()})
+		if err != nil {
+			return false, err
+		}
+		for _, it := range pr.Items {
+			if strings.Contains(it.Title, challenge) {
+				return true, nil
+			}
+		}
+		return false, nil
+	}
+}
+
+// 轻量扫描首页 <link rel="alternate"> 的 href：只吃 <link> 标签，不执行脚本。
+var (
+	probeLinkTagRE = regexp.MustCompile(`(?is)<link\b[^>]*>`)
+	probeAttrRE    = regexp.MustCompile(`(?is)([a-zA-Z_:][-a-zA-Z0-9_:.]*)\s*=\s*("[^"]*"|'[^']*'|[^\s"'>]+)`)
+)
+
+func alternateFeedLinks(body string) []string {
+	out := make([]string, 0, 2)
+	for _, tag := range probeLinkTagRE.FindAllString(body, -1) {
+		attrs := make(map[string]string, 4)
+		for _, m := range probeAttrRE.FindAllStringSubmatch(tag, -1) {
+			attrs[strings.ToLower(m[1])] = strings.TrimSpace(strings.Trim(m[2], `"'`))
+		}
+		isAlt := false
+		for _, r := range strings.Fields(strings.ToLower(attrs["rel"])) {
+			if r == "alternate" {
+				isAlt = true
+				break
+			}
+		}
+		if !isAlt || strings.Contains(strings.ToLower(attrs["type"]), "text/html") {
+			continue
+		}
+		if href := attrs["href"]; href != "" {
+			out = append(out, href)
+		}
+	}
+	return out
+}
+
+func pollFinishedRuns(ctx context.Context, store *sqlite.CrawlRunStore, cache *memory.Cache, log *slog.Logger) {
+	watermark := time.Now().Unix() // 启动水位：只关注启动后完成的轮次
+	ticker := time.NewTicker(5 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			runs, err := store.FinishedSince(ctx, watermark)
+			if err != nil {
+				if !errors.Is(err, context.Canceled) {
+					log.Warn("api_cache_poll_failed", "feature", "F-12", "error", err.Error())
+				}
+				continue
+			}
+			if len(runs) == 0 {
+				continue
+			}
+			for _, r := range runs {
+				if r.FinishedAt > watermark {
+					watermark = r.FinishedAt
+				}
+			}
+			if n := cache.InvalidateAll(); n > 0 {
+				log.Info("api_cache_invalidated", "feature", "F-12", "cache", "invalidated",
+					"runs", len(runs), "entries", n)
+			}
+		}
+	}
+}
