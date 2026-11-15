@@ -1,0 +1,219 @@
+---
+/**
+ * 管理后台布局（与前台 layouts/Layout.astro 完全独立）
+ * ---------------------------------------------------------------------------
+ * 两套布局的边界：
+ *   前台 Layout.astro      → Nav.astro + SiteFooter.astro + mobile.css + SEO/OG/JSON-LD
+ *   后台 ConsoleLayout.astro → ConsoleHeader.astro + ConsoleFooter.astro + console.css
+ * 二者不互相 import、不共用 header/footer、不共用布局类名、不共用响应式层。
+ * 唯一共享的是三样「文档级契约」，它们复制第二份必然漂移：
+ *   1. components/ThemeBoot.astro（theme-color 值与防 FOUC 引导脚本）
+ *   2. styles/global.css（设计令牌 + islands 依赖的通用控件类）
+ *   3. lib/theme.ts（外观偏好的唯一控制器）
+ *
+ * 误入表现（本布局的核心职责）：
+ *   静态构建读不到 cookie，身份只能 CSR 确认。首帧前先把 html 标成 checking，
+ *   此时功能标签与后台内容都隐藏，只显示「正在核验管理员身份」；拿到
+ *   /api/v1/auth/me 后切成 granted / guest / forbidden / unavailable 之一。
+ *   非管理员看到的是**后台专属的说明页**（不是前台布局、不是空白、不是报错
+ *   堆栈，也不露出任何后台功能或半成品骨架），文案明确写出「这是预期的访问
+ *   限制，不是页面出错」。禁用 JS 时由 <noscript> 给出同样口径的说明。
+ *   这只是展示层门控，真正的权限校验在服务端 /api/v1/admin/* 中间件（X-04）。
+ *
+ * 扩展：新增后台页面 → 用本布局 + 在 lib/console-nav.ts 的 CONSOLE_PAGES
+ * 加一项；默认就带门控、带页头标签、带独立页脚。未来若有需要公开的后台页，
+ * 传 access="open" 即可跳过门控（不读取身份、不显示说明页）。
+ */
+import ThemeBoot from '../components/ThemeBoot.astro';
+import ConsoleHeader from '../components/ConsoleHeader.astro';
+import ConsoleFooter from '../components/ConsoleFooter.astro';
+import '../styles/global.css';
+import '../styles/console.css';
+
+export interface Props {
+  title: string;
+  description?: string;
+  /** admin（默认）= 需管理员会话；open = 不做身份门控，供未来公开页扩展。 */
+  access?: 'admin' | 'open';
+  /**
+   * 隐藏页头功能标签导航。给 /admin/login 这类后台附属页用：
+   * 登录页不对未登录访客展示后台功能标签。默认渲染导航。
+   */
+  hideNav?: boolean;
+}
+
+const {
+  title,
+  description = '博客漫游管理后台：收录、审核、异常源处置与运营跟踪，仅管理员可用。',
+  access = 'admin',
+  hideNav = false,
+} = Astro.props;
+
+const needsAccessCheck = access === 'admin';
+---
+
+<!DOCTYPE html>
+<html lang="zh-CN" data-console-mode={access}>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    {/* 后台是私有页：这里直接定死 noindex，不依赖前台 seo.ts 的页面清单。 */}
+    <meta name="robots" content="noindex, nofollow" />
+    <ThemeBoot />
+    {needsAccessCheck && (
+      <script is:inline>
+        // 首帧前同步置为 checking：避免核验期间先闪出后台内容或空白。
+        document.documentElement.dataset.consoleAccess = 'checking';
+      </script>
+    )}
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  </head>
+  <body class="console-surface">
+    <ConsoleHeader hideNav={hideNav} />
+
+    <main class="console-main" id="console-main" tabindex="-1">
+      {/* 只有 granted / open 时由 console.css 放行；未授权时后台 DOM 仍在，
+          但完全不显示，也不会触发 islands 的数据请求。 */}
+      <div class="console-body">
+        <slot />
+      </div>
+
+      {needsAccessCheck && (
+        <section class="console-gate" aria-live="polite" aria-label="后台访问状态">
+          <div data-gate-state="checking">
+            <div class="gate-card">
+              <span class="gate-kicker">管理后台 · 身份核验</span>
+              <h1 class="gate-title">正在核验管理员身份</h1>
+              <p class="gate-text">
+                这是博客漫游的管理后台，页面正在确认当前会话是否具备管理员权限。核验完成前不会加载任何后台数据。
+              </p>
+            </div>
+          </div>
+
+          <div data-gate-state="guest">
+            <div class="gate-card">
+              <span class="gate-kicker">管理后台 · 访问受限</span>
+              <h1 class="gate-title">这是管理后台</h1>
+              <p class="gate-text">
+                这个地址属于站点管理后台，只对管理员开放；读者的文章信息流不在这里。你当前尚未登录，看到此提示是<strong>预期的访问限制，不是页面出错</strong>。
+              </p>
+              <p class="gate-note">
+                如果你是要读文章的读者，请返回站点首页；如果你是站点管理员，请用管理员账号登录后重新打开本页。
+              </p>
+              <div class="gate-actions">
+                {/* 后台专属登录页：不复用前台 /login，登录落点固定 /admin
+                    （redirect_to 白名单不含 /ops），登录后回到这里再核验角色。 */}
+                <a class="console-btn console-btn--primary" href="/admin/login">管理员登录</a>
+                <a class="console-btn" href="/">返回站点首页</a>
+              </div>
+            </div>
+          </div>
+
+          <div data-gate-state="forbidden">
+            <div class="gate-card">
+              <span class="gate-kicker">管理后台 · 权限不足</span>
+              <h1 class="gate-title">这个账号没有后台权限</h1>
+              <p class="gate-text">
+                你当前以 <strong data-console-account>当前账号</strong> 登录，该账号的角色不是管理员（role≠admin）。后台仅向管理员开放，看到此提示是<strong>预期的访问限制，不是页面出错</strong>。
+              </p>
+              <p class="gate-note">
+                如果认为账号权限设置有误，请联系站点维护者核对；普通账号仍可正常使用前台全部功能。
+              </p>
+              <div class="gate-actions">
+                <a class="console-btn console-btn--primary" href="/">返回站点首页</a>
+                <a class="console-btn" href="/account">账号设置</a>
+              </div>
+            </div>
+          </div>
+
+          <div data-gate-state="unavailable">
+            <div class="gate-card">
+              <span class="gate-kicker">管理后台 · 暂时不可用</span>
+              <h1 class="gate-title">暂时无法核验权限</h1>
+              <p class="gate-text">
+                身份服务暂时没有响应，后台内容尚未加载。<strong>这不是权限问题，也不是页面出错</strong>；稍后重试即可，期间前台阅读不受影响。
+              </p>
+              <div class="gate-actions">
+                <button type="button" class="console-btn console-btn--primary" data-console-retry>重新核验</button>
+                <a class="console-btn" href="/">返回站点首页</a>
+              </div>
+            </div>
+          </div>
+
+          <noscript>
+            <div class="gate-card">
+              <span class="gate-kicker">管理后台 · 需要 JavaScript</span>
+              <h1 class="gate-title">请启用 JavaScript 后重新打开</h1>
+              <p class="gate-text">
+                管理后台依靠 JavaScript 核验管理员身份并加载数据。当前浏览器未启用 JavaScript，因此没有显示后台内容；<strong>这是预期的访问限制，不是页面出错</strong>。
+              </p>
+              <div class="gate-actions">
+                <a class="console-btn" href="/">返回站点首页</a>
+              </div>
+            </div>
+          </noscript>
+        </section>
+      )}
+    </main>
+
+    <ConsoleFooter />
+    <span id="theme-announce" class="sr-only" role="status" aria-live="polite"></span>
+
+    <script>
+      import { initTheme } from '../lib/theme.ts';
+      import { logout } from '../lib/auth.ts';
+      import { resolveConsoleAccess, retryConsoleAccess } from '../lib/console-access.ts';
+      import type { ConsoleAccess } from '../lib/console-access.ts';
+
+      initTheme();
+
+      const root = document.documentElement;
+      if (root.dataset.consoleMode !== 'open') {
+        const accountEl = document.querySelector<HTMLElement>('[data-console-account]');
+        const accountNameEl = document.querySelector<HTMLElement>('[data-console-account-name]');
+        const logoutBtn = document.querySelector<HTMLButtonElement>('[data-console-logout]');
+        const retryBtn = document.querySelector<HTMLButtonElement>('[data-console-retry]');
+
+        const paint = (access: ConsoleAccess) => {
+          // 两处账号名：forbidden 说明卡 + 页头会话区。
+          if (accountEl && access.user) accountEl.textContent = access.user.display_name;
+          if (accountNameEl && access.user) accountNameEl.textContent = access.user.display_name;
+          if (retryBtn) retryBtn.disabled = false;
+        };
+
+        // 与 islands 共用同一个 in-flight Promise：本页只发一次 /auth/me。
+        void resolveConsoleAccess().then(paint);
+
+        retryBtn?.addEventListener('click', () => {
+          if (retryBtn) retryBtn.disabled = true;
+          void retryConsoleAccess().then(paint);
+        });
+
+        // 后台自己的退出：清会话 → 丢弃身份缓存重新核验，页面当场从
+        // granted 切回 guest 说明页，管理员不必去前台退出。
+        logoutBtn?.addEventListener('click', () => {
+          logoutBtn.disabled = true;
+          void logout()
+            .catch((err: unknown) => {
+              console.error('[console] logout failed', err);
+            })
+            .then(() => retryConsoleAccess())
+            .then((access) => {
+              paint(access);
+              logoutBtn.disabled = false;
+            });
+        });
+      }
+    </script>
+
+    <script is:inline>
+      // 静态外壳的构建期年份跨年会过期，客户端校正一次；禁用 JS 时保留构建期年份。
+      (function () {
+        var el = document.querySelector('[data-console-year]');
+        if (el) el.textContent = String(new Date().getFullYear());
+      })();
+    </script>
+  </body>
+</html>

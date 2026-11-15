@@ -1,22 +1,20 @@
 ---
-import Layout from '../layouts/Layout.astro';
+import ConsoleLayout from '../layouts/ConsoleLayout.astro';
 import AdminIsland from '../components/AdminIsland.astro';
 ---
 
-<Layout title="博客漫游 · 管理后台">
-  <header class="hero hero--compact">
-    <h1>管理<em>后台</em>。</h1>
-    <p class="hero-lede">
+<ConsoleLayout
+  title="管理后台 | 博客漫游"
+  description="管理员专用的收录、入驻与认领审核、异常源处置后台；仅管理员可见。"
+>
+  <header class="console-page-head">
+    <h1 class="console-page-title">管理<em>后台</em>。</h1>
+    <p class="console-page-lede">
       收录、入驻与认领审核、异常源处置。仅管理员可见，所有操作即时生效；标签由文章生成，不在此处维护。
     </p>
   </header>
 
-  <noscript>
-    <div class="state state--error">
-      <span class="state-icon state-icon--alert"></span>
-      <p>管理后台需要启用 JavaScript 才能加载统计与队列数据，请在浏览器中开启后重试。</p>
-    </div>
-  </noscript>
-
+  {/* 无权限 / 无 JS / 身份核验中的说明页由 ConsoleLayout 统一给出，
+      这里不再放第二套 <noscript> 提示；岛屿只在 granted 后启动数据加载。 */}
   <AdminIsland />
-</Layout>
+</ConsoleLayout>

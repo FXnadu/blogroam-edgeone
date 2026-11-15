@@ -62,9 +62,28 @@ export function initTheme(): void {
   const root = document.documentElement;
   const toggles = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-theme-toggle]'));
   const choices = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-theme-choice]'));
+  const choiceGroups = Array.from(document.querySelectorAll<HTMLElement>('.appearance-options'));
   const announcer = document.getElementById('theme-announce');
 
   let pref = readPref();
+
+  function syncChoiceIndicators(): void {
+    for (const group of choiceGroups) {
+      const selected = group.querySelector<HTMLButtonElement>('[data-theme-choice][aria-pressed="true"]');
+      if (!selected) continue;
+
+      const groupRect = group.getBoundingClientRect();
+      const selectedRect = selected.getBoundingClientRect();
+      group.style.setProperty('--appearance-indicator-x', `${selectedRect.left - groupRect.left - group.clientLeft}px`);
+      group.style.setProperty('--appearance-indicator-width', `${selectedRect.width}px`);
+
+      if (!group.classList.contains('is-ready')) {
+        // 首次先无动画落位，再启用过渡，避免载入时指示器从左侧滑入。
+        void group.offsetWidth;
+        group.classList.add('is-ready');
+      }
+    }
+  }
 
   /** 把偏好投影到 DOM：令牌、状态栏颜色、两组控件的标签与选中态。 */
   function paint(announce: boolean): void {
@@ -82,6 +101,7 @@ export function initTheme(): void {
     for (const btn of choices) {
       btn.setAttribute('aria-pressed', String(btn.dataset.themeChoice === pref));
     }
+    syncChoiceIndicators();
     // aria-label 变化本身不一定被读屏器播报，用独立 live region 明确告知。
     if (announce && announcer) announcer.textContent = `外观已切换为${LABEL[pref]}`;
   }
@@ -121,6 +141,8 @@ export function initTheme(): void {
     pref = isPref(event.newValue) ? event.newValue : 'system';
     paint(false);
   });
+
+  window.addEventListener('resize', syncChoiceIndicators);
 
   // bfcache 恢复不重跑模块脚本，重新读一次存储，防会话期间偏好已在别处改变。
   window.addEventListener('pageshow', (event) => {

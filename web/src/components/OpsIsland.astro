@@ -68,9 +68,11 @@ const goals: OpsGoal[] = [
 ---
 
 <div id="ops-app">
-  <section>
+  {/* id 与 lib/console-nav.ts 的 sections 对齐，供后台页头的功能标签跳转。 */}
+  <section id="ops-stats">
     <h2 class="section-title">当前可观测数据 · GET /api/v1/admin/stats</h2>
-    <p class="hero-lede" style="font-size: 14px; margin-top: 10px;">
+    {/* console-page-lede：后台布局的区块说明类（console.css §2），不再借前台 hero 类名。 */}
+    <p class="console-page-lede">
       以下四项是 F-08 §4 定义的基础统计（全量口径），需 <code>role=admin</code> 会话才能读取；它们只是站内当前数值，不代表任何运营目标达标。取不到时明确标注「上线后跟踪」，不填估算值。
     </p>
 
@@ -88,9 +90,9 @@ const goals: OpsGoal[] = [
     </noscript>
   </section>
 
-  <section>
+  <section id="ops-goals">
     <h2 class="section-title">上线后运营目标 · 需求 7.2 / 发布验收清单 §4</h2>
-    <p class="hero-lede" style="font-size: 14px; margin-top: 10px;">
+    <p class="console-page-lede">
       六项均为「上线后跟踪」的运营目标，不作为发布门槛；判定需线上真实数据（抽查、access log、真实博主与故障、连续运行记录、真实读者回访）。本页不填任何估算数字，也不给出「已上线 / 已达标」结论。
     </p>
 
@@ -120,6 +122,7 @@ const goals: OpsGoal[] = [
 <script>
   import { me } from '../lib/auth.ts';
   import { getStats, AdminError } from '../lib/admin.ts';
+  import { resolveConsoleAccess } from '../lib/console-access.ts';
   import type { AdminStats } from '../lib/admin.ts';
 
   const noteEl = document.getElementById('ops-stats-note') as HTMLElement | null;
@@ -196,14 +199,26 @@ const goals: OpsGoal[] = [
       const stats = await getStats();
       renderStats(stats);
     } catch (err) {
+      // 会话中途失效（401/403）：指向后台专属登录页，不再泛泛说「请登录」。
+      const authExpired = err instanceof AdminError && (err.status === 401 || err.status === 403);
       const detail = err instanceof AdminError
         ? `统计读取失败（${err.status}）：${err.message}`
         : '统计服务暂不可用';
       console.error('[ops] stats failed', err);
       // E-08-06「数据更新中」口径：不展示上一次值、不填估算值。
-      showNote(`${detail}；按 E-08-06 显示「数据更新中 / 上线后跟踪」，不填估算值。`, 'error');
+      showNote(
+        authExpired
+          ? `${detail}。管理员登录状态已失效，请到后台登录页（/admin/login）重新登录。`
+          : `${detail}；按 E-08-06 显示「数据更新中 / 上线后跟踪」，不填估算值。`,
+        'error',
+      );
     }
   }
 
-  void load();
+  // 与 ConsoleLayout 共用同一次身份核验：未授权时不请求 /api/v1/admin/stats，
+  // 由布局显示统一的「这是管理后台」说明页。load() 内部的 me() 判断保留，
+  // 作为会话中途失效的二次防线。
+  void resolveConsoleAccess().then((access) => {
+    if (access.state === 'granted') void load();
+  });
 </script>

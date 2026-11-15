@@ -1,14 +1,17 @@
 ---
-import Layout from '../layouts/Layout.astro';
+import ConsoleLayout from '../layouts/ConsoleLayout.astro';
 import OpsIsland from '../components/OpsIsland.astro';
 ---
 
-<Layout title="运营跟踪看板 | 博客漫游">
-  <header class="hero hero--compact">
-    <h1>运营<em>跟踪</em>看板</h1>
-    <p class="hero-lede">
+<ConsoleLayout
+  title="运营跟踪看板 | 博客漫游"
+  description="按需求文档登记六项上线后运营目标：本地能取到的真实数据直接展示，取不到的明确标注「上线后跟踪」。"
+>
+  <header class="console-page-head">
+    <h1 class="console-page-title">运营<em>跟踪</em>看板</h1>
+    <p class="console-page-lede">
       按《需求文档 v0.2》7.2 与《发布验收清单》§4 登记六项上线后运营目标。本地能取到的真实数据直接展示，取不到的明确标注「上线后跟踪」——不填估算值，也不下「已上线 / 已达标」结论。
     </p>
   </header>
   <OpsIsland />
-</Layout>
+</ConsoleLayout>

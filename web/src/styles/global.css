@@ -44,6 +44,10 @@
   --radius-sm: 9px;
   --radius-pill: 999px;
 
+  /* 标签与状态点使用等比遮罩。 */
+  --shape-b: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3E%3Cpath fill='%23000' d='M11.25 3.5H18.75C21.75 3.5 24 5.5 24.75 8.5L27 19.5C27.75 23.5 24.75 26.5 20.75 26.5H9.25C5.25 26.5 2.25 23.5 3 19.5L5.25 8.5C6 5.5 8.25 3.5 11.25 3.5Z'/%3E%3C/svg%3E");
+  --shape-c: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3E%3Cpath fill='%23000' d='M10.44 3.72C14.76 2.76 20.52 3.24 23.88 5.64C27.24 8.04 28.2 12.36 27.24 17.16C26.28 22.92 22.44 26.28 17.16 26.76C11.88 27.24 7.08 26.28 4.68 22.44C1.8 18.12 2.28 11.88 4.68 7.56C6.12 5.16 8.04 4.2 10.44 3.72Z'/%3E%3C/svg%3E");
+
   --shadow-sm: 0 1px 2px rgba(26, 28, 30, 0.04), 0 10px 22px -18px rgba(26, 28, 30, 0.4);
   --shadow-float: 0 1px 2px rgba(26, 28, 30, 0.05), 0 8px 20px -12px rgba(26, 28, 30, 0.4);
   --shadow-float-hover: 0 1px 2px rgba(26, 28, 30, 0.06), 0 10px 26px -12px rgba(26, 28, 30, 0.45);
@@ -273,31 +277,32 @@ svg {
   flex: 0 0 auto;
 }
 
+/* 标记：30px 轻不对称圆角方形内是自绘的单线 BR monogram（见 Nav.astro）。
+   尺寸保持 30px，与账户区按钮对齐；颜色仍走 --ink / --paper / --accent。 */
 .brand-mark {
   display: grid;
   place-items: center;
   width: 30px;
   height: 30px;
-  border-radius: 9px;
-  background: var(--ink);
-  color: var(--paper);
-  font-family: var(--font-sans);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1;
-  transition: background 0.15s ease;
 }
 
-.brand:hover .brand-mark {
-  background: var(--accent);
+.brand-mark svg {
+  display: block;
 }
 
 .brand-word {
   color: var(--ink);
   font-size: 16.5px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: 0.02em;
   line-height: 1;
+  transition: color 0.15s ease;
+}
+
+/* 悬停反馈只给文字：标记是恒定资产，跟着变色会被误读成按钮的选中态。
+   与页脚 .footer-brand 的悬停语言保持一致。 */
+.brand:hover .brand-word {
+  color: var(--accent-text);
 }
 
 .brand-latin {
@@ -344,30 +349,87 @@ svg {
 .nav-links {
   display: flex;
   align-items: center;
-  gap: 2px;
+  gap: 0;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
+.nav-links li {
+  margin-right: 3px;
+}
+
+/* 间距微差：1 / 3 / 2 / 4 px，让排列不那么机械。 */
+.nav-links li:nth-child(2) { margin-right: 1px; }
+.nav-links li:nth-child(3) { margin-right: 4px; }
+.nav-links li:nth-child(4) { margin-right: 2px; }
+.nav-links li:last-child { margin-right: 0; }
+
 .nav-link {
+  position: relative;
+  isolation: isolate;
   display: inline-block;
   padding: 6px 13px;
-  border-radius: var(--radius-pill);
   color: var(--ink-soft);
   font-size: 14px;
-  transition: background 0.18s ease, color 0.18s ease;
+  transition: color 0.18s ease;
+}
+
+/* 背景形状由 ::before 承载：四角曲率各自不同 + 盒子形状变换。
+   文字层不动，始终水平。z-index:-1 配合 isolation 确保背景在文字下、
+   且不会穿出到 header 背景之后。 */
+.nav-link::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 14px 11px 8px 12px;
+  background: transparent;
+  transition: background 0.18s ease;
+}
+
+/* 曲率轮换：[14, 11, 8, 12] 顺时针移动波谷 8。 */
+.nav-links li:nth-child(4n+2) .nav-link::before {
+  border-radius: 12px 14px 11px 8px;
+}
+.nav-links li:nth-child(4n+3) .nav-link::before {
+  border-radius: 8px 12px 14px 11px;
+}
+.nav-links li:nth-child(4n+4) .nav-link::before {
+  border-radius: 11px 8px 12px 14px;
+}
+
+/* 形状变换：矩形 → 平行四边形 → 梯形 → 倒梯形 → 反向平行四边形。
+   与曲率叠加，每个按钮轮廓都不同。 */
+.nav-links li:nth-child(5n+1) .nav-link::before {
+  /* 矩形，无变换 */
+}
+.nav-links li:nth-child(5n+2) .nav-link::before {
+  transform: skewX(4deg);
+}
+.nav-links li:nth-child(5n+3) .nav-link::before {
+  transform: perspective(200px) rotateX(16deg);
+}
+.nav-links li:nth-child(5n+4) .nav-link::before {
+  transform: perspective(200px) rotateX(-16deg);
+}
+.nav-links li:nth-child(5n+5) .nav-link::before {
+  transform: skewX(-4deg);
 }
 
 .nav-link:hover {
-  background: var(--paper-2);
   color: var(--ink);
+}
+.nav-link:hover::before {
+  background: var(--paper-2);
 }
 
 .nav-link.is-active {
-  background: var(--ink);
   color: var(--paper);
   font-weight: 500;
+}
+.nav-link.is-active::before {
+  background: var(--ink);
 }
 
 /* 3.1 外观切换：页头图标按钮 ---------------------------------------------
@@ -386,7 +448,7 @@ html.js .theme-toggle {
   height: 30px;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: var(--radius-pill);
+  border-radius: 40% 40% 35% 40%;
   background: transparent;
   color: var(--ink-mute);
   line-height: 1;
@@ -448,14 +510,14 @@ html.js .theme-toggle:hover {
   background: color-mix(in oklab, var(--paper-2) 45%, transparent);
 }
 
-/* 两列：左侧站点说明，右侧站内导航；窄屏在 §14 折成单列。 */
+/* 两列：左侧品牌与三条要点，右侧三组站内导航；窄屏在 mobile.css 折成单列。 */
 .footer-inner {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
-  gap: 30px clamp(32px, 6vw, 88px);
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 32px clamp(32px, 5vw, 72px);
   max-width: var(--maxw);
   margin: 0 auto;
-  padding: 40px var(--gutter) 30px;
+  padding: 44px var(--gutter) 34px;
 }
 
 .footer-about,
@@ -465,54 +527,114 @@ html.js .theme-toggle:hover {
 
 .footer-brand {
   display: inline-flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
+  align-items: flex-start;
+  gap: 12px;
   color: var(--ink);
-  font-family: var(--font-serif);
-  font-size: 17px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
   transition: color 0.15s ease;
 }
 
-.footer-brand span {
+/* 与页头同一枚标记，尺寸放大到 30px 以匹配词标行高，标记与 BlogRoam 顶部对齐，
+   副标自然落在下方。 */
+.footer-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 40% 40% 35% 40%;
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.footer-mark svg {
+  display: block;
+}
+
+.footer-brand-text {
+  display: grid;
+  gap: 5px;
+}
+
+/* 页脚以英文词标为主：斜体衬线 + 大字，像刊物扉页的刊名。 */
+.footer-brand-name {
+  font-family: var(--font-serif);
+  font-size: 30px;
+  font-style: italic;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.footer-brand-tag {
   color: var(--ink-mute);
-  font-family: var(--font-sans);
-  font-size: 13px;
-  font-weight: 400;
-  letter-spacing: 0;
+  font-size: 12px;
+  letter-spacing: 0.02em;
+  line-height: 1;
 }
 
 .footer-brand:hover {
   color: var(--accent-text);
 }
 
-.footer-desc {
-  max-width: 54ch;
-  margin: 12px 0 0;
+/* 一条细线分开「刊名」与「说明」，页脚左右两块才有结构感。 */
+.footer-points {
+  display: grid;
+  gap: 8px;
+  max-width: 46ch;
+  margin: 20px 0 0;
+  padding: 16px 0 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+
+.footer-points li {
+  position: relative;
+  padding-left: 14px;
   color: var(--ink-soft);
-  font-size: 13.5px;
-  line-height: 1.8;
+  font-size: 13px;
+  line-height: 1.7;
   text-wrap: pretty;
 }
 
-.footer-desc strong {
+.footer-points li::before {
+  content: '';
+  position: absolute;
+  top: 0.78em;
+  left: 0;
+  width: 7px;
+  height: 1px;
+  background: var(--line-strong);
+}
+
+.footer-points strong {
   color: var(--ink);
   font-weight: 600;
 }
 
+/* 九个入口按「浏览 / 参与 / 条款」分三组，每组一个中文小标题。 */
+.footer-nav {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, max-content));
+  gap: 24px clamp(20px, 3vw, 40px);
+  align-content: start;
+  padding-top: 6px;
+}
+
+.footer-group {
+  min-width: 0;
+}
+
+/* 分组小标题是中文，用无衬线；等宽栈没有汉字，Windows 会回退成宋体。 */
 .footer-heading {
   margin: 0 0 12px;
   color: var(--ink-mute);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.06em;
 }
 
 .footer-links {
-  display: flex;
-  flex-direction: column;
+  display: grid;
   gap: 9px;
   margin: 0;
   padding: 0;
@@ -575,6 +697,8 @@ html.js .appearance {
 }
 
 .appearance-options {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
   gap: 2px;
   padding: 2px;
@@ -582,7 +706,29 @@ html.js .appearance {
   border-radius: var(--radius-pill);
 }
 
+.appearance-options::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 0;
+  z-index: 0;
+  width: var(--appearance-indicator-width, 0);
+  border-radius: var(--radius-pill);
+  background: var(--ink);
+  transform: translateX(var(--appearance-indicator-x, 0));
+  transition: transform 0.2s ease, width 0.2s ease;
+  pointer-events: none;
+}
+
+.appearance-options:not(.is-ready)::before {
+  opacity: 0;
+  transition: none;
+}
+
 .appearance-choice {
+  position: relative;
+  z-index: 1;
   padding: 3px 10px;
   border: 0;
   border-radius: var(--radius-pill);
@@ -593,7 +739,7 @@ html.js .appearance {
   line-height: 1.6;
   white-space: nowrap;
   cursor: pointer;
-  transition: color 0.15s ease, background 0.15s ease;
+  transition: color 0.15s ease;
 }
 
 .appearance-choice:hover {
@@ -601,8 +747,38 @@ html.js .appearance {
 }
 
 .appearance-choice[aria-pressed='true'] {
-  background: var(--ink);
   color: var(--paper);
+}
+
+/* 保留原胶囊的包裹关系与间距，只替换轮廓：外层与选中高亮统一用
+   skewX(-5deg) 真变形 + 圆角，斜边角度与圆角不会被遮罩拉伸变形。
+   高亮块与每一项等宽等高，四周内缩统一为 3px，左右间隙不再大于上下。 */
+body#top .appearance-options {
+  gap: 4px;
+  padding: 3px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+body#top .appearance-options::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: 1px solid var(--line);
+  border-radius: 12px 12px 10.5px 12px;
+  background: var(--surface);
+  transform: skewX(-5deg);
+  pointer-events: none;
+}
+
+body#top .appearance-options::before {
+  top: 3px;
+  bottom: 3px;
+  width: var(--appearance-indicator-width, 0px);
+  border-radius: 10px 10px 9px 10px;
+  transform: translateX(var(--appearance-indicator-x, 0px)) skewX(-5deg);
 }
 
 /* 条件出现的悬浮回顶入口 --------------------------------------------------
@@ -622,30 +798,57 @@ html.js .appearance {
 .to-top {
   position: fixed;
   right: clamp(16px, 3vw, 28px);
-  bottom: calc(62px + env(safe-area-inset-bottom, 0px));
+  bottom: calc(96px + env(safe-area-inset-bottom, 0px));
   z-index: 30;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 42px;
-  height: 42px;
+  width: 48px;
+  height: 48px;
   padding: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  background: var(--surface);
-  box-shadow: var(--shadow-float);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
   color: var(--ink-mute);
   line-height: 1;
   opacity: 0;
   visibility: hidden;
   transform: translateY(8px);
   transition: opacity 0.18s ease, transform 0.18s ease, color 0.15s ease,
-    border-color 0.15s ease, box-shadow 0.15s ease, visibility 0s linear 0.18s;
+    visibility 0s linear 0.18s;
+}
+
+.to-top::before,
+.to-top::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 38px;
+  height: 38px;
+  border: 1px solid var(--line);
+  /* 与页头品牌外框同比例：三角 12/30，右下角 10.5/30。 */
+  border-radius: 40% 40% 35% 40%;
+  pointer-events: none;
+  transition: transform 0.28s ease;
+}
+
+.to-top::before {
+  background: var(--accent-wash);
+  transform: translate(-50%, -50%) rotate(0deg);
+}
+
+.to-top::after {
+  background: var(--surface);
+  box-shadow: var(--shadow-float);
+  transform: translate(-50%, -50%) rotate(0deg);
 }
 
 .to-top svg {
+  position: relative;
+  z-index: 1;
   display: block;
-  transition: transform 0.18s ease;
+  transition: transform 0.28s ease;
 }
 
 .to-top.is-visible {
@@ -655,18 +858,20 @@ html.js .appearance {
   transition-delay: 0s;
 }
 
-.to-top:hover {
-  border-color: var(--line-strong);
-  box-shadow: var(--shadow-float-hover);
-  color: var(--accent-text);
+.to-top:hover::before {
+  transform: translate(-50%, -50%) translate(2px, 0) rotate(6deg);
+}
+
+.to-top:hover::after {
+  transform: translate(-50%, -50%) rotate(-6deg);
 }
 
 .to-top:hover svg {
-  transform: translateY(-2px);
+  transform: rotate(-6deg);
 }
 
 .to-top:focus-visible {
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-sm);
   color: var(--accent-text);
 }
 
@@ -695,7 +900,7 @@ html.js .appearance {
   max-width: 20ch;
   margin: 0;
   font-size: clamp(1.9rem, 4.2vw, 2.9rem);
-  font-weight: 720;
+  font-weight: 700;
   letter-spacing: -0.022em;
   line-height: 1.16;
   color: var(--ink);
@@ -762,7 +967,7 @@ html.js .appearance {
   color: var(--accent-text);
   font-family: var(--font-mono);
   font-size: 20px;
-  font-weight: 650;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
   line-height: 1;
@@ -810,9 +1015,10 @@ html.js .appearance {
 
 .day-label {
   display: block;
+  margin: 0;
   color: var(--ink);
   font-size: 15px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.01em;
 }
 
@@ -844,7 +1050,9 @@ html.js .appearance {
   position: relative;
   display: block;
   padding: 16px 16px 17px;
-  border-radius: var(--radius);
+  /* 信息流保持纸面感：静止时不显轮廓，只在 hover 背景上沿用导航按钮的
+     四角曲率波动（不做斜切，避免与正文左对齐线错位）。 */
+  border-radius: 18px 14px 11px 16px;
   transition: background 0.15s ease;
 }
 
@@ -990,6 +1198,10 @@ html.js .appearance {
   transition: color 0.18s ease, border-color 0.18s ease, background 0.18s ease;
 }
 
+body#top .tag {
+  border-radius: 9px 9px 8px 9px;
+}
+
 .entry-link:hover .tag {
   border-color: var(--line-strong);
   color: var(--ink-soft);
@@ -1026,6 +1238,31 @@ html.js .appearance {
   letter-spacing: 0.02em;
   cursor: pointer;
   transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+body#top .tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding-right: 13px;
+  padding-left: 0;
+  border-radius: 12px 12px 10.5px 12px;
+}
+
+/* 所有标签预留 8 + 5px，与原来的 13px 左 padding 等宽；选中只显形，不位移。 */
+body#top .tag-chip::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  visibility: hidden;
+  background: currentColor;
+  -webkit-mask: var(--shape-b) center / contain no-repeat;
+  mask: var(--shape-b) center / contain no-repeat;
+}
+
+body#top .tag-chip.is-active::before {
+  visibility: visible;
 }
 
 .tag-chip:hover {
@@ -1111,6 +1348,16 @@ html.js .appearance {
   background: var(--surface);
 }
 
+/* 7.1 博客目录卡片：曲率语言 -----------------------------------------------
+   卡片是离散容器，接住导航按钮的四角曲率；整组共用同一形状，不做逐张
+   轮换、不加斜切。卡片面积远大于按钮，振幅需要同步放大才能被看见，
+   1–2px 的差异在 300px 宽、1px 描边的卡上等于不存在。
+   形状是静态的：hover 只换表面（描边、底色），不再改变圆角——
+   一块石头被拿起来时只会离开桌面，不会变形。 */
+body#top .blog-card {
+  border-radius: 22px 14px 9px 19px;
+}
+
 .blog-link {
   display: flex;
   flex-direction: column;
@@ -1139,6 +1386,15 @@ html.js .appearance {
   line-height: 1;
 }
 
+/* 首字兜底用母形 A；带站点图标时保持正圆，避免把 favicon 裁成异形。 */
+body#top .monogram {
+  border-radius: 40% 40% 35% 40%;
+}
+
+body#top .monogram:has(img) {
+  border-radius: 50%;
+}
+
 .blog-heading {
   min-width: 0;
   flex: 1 1 auto;
@@ -1149,7 +1405,7 @@ html.js .appearance {
   overflow: hidden;
   color: var(--ink);
   font-size: 15.5px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1.4;
   text-overflow: ellipsis;
@@ -1342,7 +1598,7 @@ html.js .appearance {
   margin: 38px 0 6px;
   color: var(--ink);
   font-size: 15px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.01em;
 }
 
@@ -1396,6 +1652,47 @@ html.js .appearance {
   outline: none;
 }
 
+/* 11.1 搜索框轮廓：曲率 × 形状 -------------------------------------------
+   沿用导航按钮的设计语言：四角曲率连续波动 + 盒子轻微错切，不规则感
+   来自两者的叠加。边框与底色交给 ::before，输入框与按钮不参与变换，
+   文字始终水平；四边内边距保持一致，不让斜边被误判成左右间隙不均
+   （见 blogroam-brand-design/SHAPE_SCALING.md §2.4）。 */
+body#top .search-bar,
+body#top .search-bar:focus-within {
+  border-color: transparent;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+body#top .search-bar {
+  position: relative;
+  isolation: isolate;
+}
+
+body#top .search-bar::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: 1px solid var(--line-strong);
+  border-radius: 20px 16px 13px 18px;
+  background: var(--surface);
+  transform: skewX(-3deg);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  pointer-events: none;
+}
+
+body#top .search-bar:focus-within::before {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-sm), 0 0 0 4px color-mix(in oklab, var(--accent) 12%, transparent);
+}
+
+/* 框内主按钮沿用同一套四角波动，波谷与外壳错开，避免又回到胶囊。 */
+body#top .search-bar .btn {
+  border-radius: 16px 12px 14px 10px;
+}
+
 .search-filter {
   display: flex;
   flex-wrap: wrap;
@@ -1431,6 +1728,12 @@ html.js .appearance {
   color: var(--accent-strong);
 }
 
+.btn-link:disabled {
+  color: var(--ink-mute);
+  cursor: not-allowed;
+  text-decoration: none;
+}
+
 /* 12. 按钮 --------------------------------------------------------------- */
 
 .btn {
@@ -1450,6 +1753,10 @@ html.js .appearance {
   white-space: nowrap;
   cursor: pointer;
   transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+body#top .btn {
+  border-radius: 15px 15px 13px 15px;
 }
 
 .btn:hover {
@@ -1561,6 +1868,12 @@ html.js .appearance {
   color: var(--ink-mute);
   /* 图标全部自绘：字形墨迹受字体度量影响，无法在圆内精确居中 */
   font-size: 0;
+}
+
+body#top .state:not(.state--error) .state-icon {
+  border-radius: 0;
+  -webkit-mask: var(--shape-c) center / contain no-repeat;
+  mask: var(--shape-c) center / contain no-repeat;
 }
 
 .state--error .state-icon {
@@ -1750,7 +2063,7 @@ html.js .appearance {
   overflow: hidden;
   color: var(--ink);
   font-size: 15px;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1.4;
   text-overflow: ellipsis;
@@ -1977,4 +2290,70 @@ html.js .appearance {
   .appearance {
     margin-left: 0;
   }
+}
+
+/* 15. 隐藏博客（F-14） --------------------------------------------------- */
+/* 折叠行 / 详情页次要操作 / 隐藏清单。颜色一律取设计令牌，不新增色相。 */
+
+.fold-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 16px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.fold-toggle {
+  min-height: 24px;
+  text-align: left;
+}
+
+.blog-block {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+/* display:flex 会盖过 UA 的 [hidden]{display:none}，必须显式复位。 */
+.blog-block[hidden] {
+  display: none;
+}
+
+.block-btn.is-blocked {
+  border-color: var(--accent);
+  background: var(--accent-wash);
+  color: var(--accent-text);
+}
+
+.block-btn.is-blocked:hover {
+  border-color: var(--accent-strong);
+}
+
+.block-hint {
+  color: var(--ink-mute);
+  font-size: 12.5px;
+}
+
+.block-status {
+  flex: 1 1 100%;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+
+.block-status:empty {
+  display: none;
+}
+
+.blocks-lede {
+  max-width: 68ch;
+  margin: 0 0 6px;
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 1.8;
 }

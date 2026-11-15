@@ -1,0 +1,33 @@
+---
+/**
+ * 管理后台页脚（仅由 layouts/ConsoleLayout.astro 使用）
+ * ---------------------------------------------------------------------------
+ * 与前台 SiteFooter.astro 完全独立：不共用类名，也不放前台的品牌介绍、
+ * 「浏览 / 参与 / 条款」三组读者导航、版权 slogan。这里只保留后台自己的
+ * 归属信息与外观三态控件（控件由全局唯一的 lib/theme.ts 驱动）。
+ *
+ * 外观三态在后台也保留：两套布局共用同一个 localStorage 偏好与同一套
+ * 设计令牌，管理员在前台选深色、进后台仍是深色，不会闪回浅色。
+ */
+const year = new Date().getFullYear();
+---
+
+<footer class="console-footer">
+  <div class="console-footer-inner">
+    <div class="console-footer-meta">
+      <span class="console-footer-name">博客漫游 · 管理后台</span>
+      <span class="console-footer-note">
+        © <span data-console-year>{year}</span> · 内部工作台，不面向读者展示
+      </span>
+    </div>
+    {/* 后台自己的三态入口，样式在 console.css；默认隐藏，html.js 后才出现。 */}
+    <div class="console-appearance" role="group" aria-label="外观设置">
+      <span class="console-appearance-label" aria-hidden="true">外观</span>
+      <div class="console-appearance-options">
+        <button type="button" class="console-appearance-choice" data-theme-choice="system" aria-pressed="false">跟随系统</button>
+        <button type="button" class="console-appearance-choice" data-theme-choice="light" aria-pressed="false">浅色</button>
+        <button type="button" class="console-appearance-choice" data-theme-choice="dark" aria-pressed="false">深色</button>
+      </div>
+    </div>
+  </div>
+</footer>

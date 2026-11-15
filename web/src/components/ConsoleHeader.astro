@@ -1,0 +1,79 @@
+---
+/**
+ * 管理后台页头（仅由 layouts/ConsoleLayout.astro 使用）
+ * ---------------------------------------------------------------------------
+ * 与前台 Nav.astro 完全独立：不 import 它、不复用它的类名、不加载它的
+ * AccountIsland，也不提供任何进入前台首页的入口——左侧站点标识是纯文字
+ * <span>，不是 <a href="/">。页头只承载后台功能标签与后台内部导航。
+ *
+ * 标签全部来自 lib/console-nav.ts 的 CONSOLE_PAGES：新增后台页面或功能区块
+ * 只改那一个数组，本组件无需改动。未确认管理员身份时，console.css 会隐藏
+ * 整个 .console-nav，访客只看到「这是管理后台」的标识与说明页，不会看到
+ * 半成品导航，也不会出现前后台混搭。
+ */
+import { CONSOLE_PAGES, findConsolePage, normalizeConsolePath } from '../lib/console-nav.ts';
+
+export interface Props {
+  /**
+   * 隐藏功能标签导航（一级页面 + 二级锚点）。给 /admin/login 这类无导航的
+   * 后台附属页用：登录页不该向未登录访客展示后台功能标签，也避免
+   * data-console-mode='open' 的 CSS 放行规则把导航亮出来。
+   */
+  hideNav?: boolean;
+}
+
+const { hideNav = false } = Astro.props;
+
+const pathname = normalizeConsolePath(Astro.url.pathname);
+const activePage = findConsolePage(pathname);
+---
+
+<header class="console-header">
+  <div class="console-header-inner">
+    <div class="console-header-top">
+      <div class="console-identity">
+        {/* 纯文字标识，不是链接：后台页头不提供点击进入前台首页的入口。 */}
+        <span class="console-mark" aria-hidden="true">BR</span>
+        <span class="console-title">博客漫游 · 管理后台</span>
+        <span class="console-badge">内部工作台</span>
+      </div>
+      {/* 会话区：未确认 / 非管理员时显示「仅管理员」；granted 后由
+          console.css 切换成当前账号 + 退出（账号名与退出逻辑由
+          ConsoleLayout 的脚本驱动，退出后当场落回 guest 说明页，
+          管理员不需要去前台完成账号操作）。 */}
+      <span class="console-scope">仅管理员</span>
+      <div class="console-session">
+        <span class="console-account" data-console-account-name>管理员</span>
+        <button type="button" class="console-logout" data-console-logout>退出</button>
+      </div>
+    </div>
+
+    {/* 一级：后台页面；二级：当前页的功能区块锚点。 */}
+    {!hideNav && (
+      <div class="console-nav" data-console-nav>
+      <nav class="console-pages" aria-label="后台页面导航">
+        <ul>
+          {CONSOLE_PAGES.map((page) => (
+            <li>
+              <a
+                href={page.href}
+                class="console-page-link"
+                aria-current={page.href === pathname ? 'page' : undefined}
+              >{page.label}</a>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      {(activePage?.sections.length ?? 0) > 0 && (
+        <nav class="console-sections" aria-label="本页功能导航">
+          <ul>
+            {activePage?.sections.map((section) => (
+              <li><a href={`#${section.id}`} class="console-section-link">{section.label}</a></li>
+            ))}
+          </ul>
+        </nav>
+      )}
+      </div>
+    )}
+  </div>
+</header>

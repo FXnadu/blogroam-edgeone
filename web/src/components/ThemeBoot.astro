@@ -1,0 +1,53 @@
+---
+/**
+ * 文档级外观引导（无 UI，前台与后台共用同一份）
+ * ---------------------------------------------------------------------------
+ * 这里不是 header / footer，而是「首帧前必须执行的文档契约」：theme-color
+ * 两条 meta 是深浅色值的唯一来源，引导脚本负责写 html[data-theme]、html.js
+ * 与动态 theme-color，防止深色用户先撞见一帧浅色（FOUC）。
+ *
+ * 两套布局必须共用这一个文件：如果把引导脚本复制成两份，storage key、
+ * 三态枚举与 theme-color 取值任何一处改动都会在另一处遗漏，深浅色必然漂移。
+ * 布局骨架、页头、页脚、导航与样式作用域仍然各自独立，互不引用。
+ *
+ * 禁用 JS 时本段不执行，html 上没有 data-theme，CSS 仍按 prefers-color-scheme
+ * 跟随系统；这是刻意的降级路径，不要删。
+ */
+---
+
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+<meta name="theme-color" content="#111214" media="(prefers-color-scheme: dark)" />
+<script is:inline>
+  (function () {
+    var root = document.documentElement;
+    root.classList.add('js');
+    // 与 lib/theme.ts 的 STORAGE_KEY 保持一致；引导脚本无法 import 模块。
+    var KEY = 'blogroam:theme';
+    var pref = 'system';
+    try {
+      var saved = localStorage.getItem(KEY);
+      if (saved === 'system' || saved === 'light' || saved === 'dark') pref = saved;
+    } catch (e) {}
+    root.setAttribute('data-theme', pref);
+
+    var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    var mode = pref === 'system' ? (dark ? 'dark' : 'light') : pref;
+
+    // 深浅两色只以 head 里已有的 meta 为准，缓存给控制器复用，避免再抄一份色值。
+    var lightMeta = document.querySelector('meta[name="theme-color"][media="(prefers-color-scheme: light)"]');
+    var darkMeta = document.querySelector('meta[name="theme-color"][media="(prefers-color-scheme: dark)"]');
+    var lightColor = lightMeta ? lightMeta.content : '#ffffff';
+    var darkColor = darkMeta ? darkMeta.content : '#111214';
+    root.dataset.themeColorLight = lightColor;
+    root.dataset.themeColorDark = darkColor;
+
+    // 无 media 的 meta 排在所有 theme-color meta 之前：浏览器取文档顺序里
+    // 第一个匹配环境的一条，于是手动覆盖也能改变状态栏颜色。禁用 JS 时它
+    // 不存在，上面两条带 media 的 meta 继续按系统偏好生效。
+    var meta = document.createElement('meta');
+    meta.setAttribute('name', 'theme-color');
+    meta.setAttribute('content', mode === 'dark' ? darkColor : lightColor);
+    var first = document.querySelector('meta[name="theme-color"]');
+    if (first) document.head.insertBefore(meta, first);
+  })();
+</script>

@@ -1,0 +1,500 @@
+/* ==========================================================================
+   博客漫游 · 管理后台专属样式（仅由 layouts/ConsoleLayout.astro 引入）
+   --------------------------------------------------------------------------
+   与前台的隔离约定：
+   - 前台布局引入 global.css + mobile.css；后台布局引入 global.css + 本文件，
+     **不加载 mobile.css**，所以前台底栏、页脚门控、桌面页头隐藏规则一律不生效。
+   - 本文件所有类名以 console- / gate- 开头，前台没有任何元素使用；反过来，
+     后台也不使用 .site-header / .site-footer / .page / .appearance / .to-top
+     等前台布局类名。两套布局互不干扰，改一边的布局不会碰到另一边。
+   - global.css 只提供设计令牌（:root / --dk-*）与通用控件类（.btn / .state /
+     .section-title / .blog-card，islands 依赖它们）。色值一律取令牌，不新增
+     色相；深浅色、reduced-motion 自动继承。
+   ========================================================================== */
+
+/* 0. 基础：抹掉前台的纸面氛围光，后台是纯色工作台 ------------------------ */
+body.console-surface {
+  background-image: none;
+}
+
+/* 1. 页头 ------------------------------------------------------------------ */
+.console-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.console-header-inner {
+  max-width: var(--maxw);
+  margin: 0 auto;
+  padding: 0 var(--gutter);
+}
+
+.console-header-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 54px;
+}
+
+.console-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.console-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.console-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.console-badge,
+.console-scope {
+  font-size: 11.5px;
+  color: var(--ink-mute);
+  white-space: nowrap;
+}
+
+.console-badge {
+  padding: 2px 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+}
+
+/* 会话区：未确认 / 非管理员时只显示「仅管理员」占位；granted 后占位
+   隐藏，换成当前账号 + 退出按钮（数据与逻辑由 ConsoleLayout 脚本驱动）。 */
+.console-session {
+  display: none;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+html[data-console-access='granted'] .console-session {
+  display: inline-flex;
+}
+
+html[data-console-access='granted'] .console-scope {
+  display: none;
+}
+
+.console-account {
+  max-width: 180px;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.console-logout {
+  padding: 4px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-mute);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease;
+}
+
+.console-logout:hover {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.console-logout:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* 功能标签：未确认管理员身份时整体隐藏，访客不会看到半成品导航。 */
+.console-nav {
+  display: none;
+  border-top: 1px solid var(--line);
+}
+
+html[data-console-access='granted'] .console-nav,
+html[data-console-mode='open'] .console-nav {
+  display: block;
+}
+
+.console-pages ul,
+.console-sections ul {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.console-page-link {
+  display: block;
+  padding: 9px 13px 10px;
+  border-bottom: 2px solid transparent;
+  color: var(--ink-mute);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.console-page-link:hover {
+  color: var(--ink);
+}
+
+.console-page-link[aria-current='page'] {
+  border-bottom-color: var(--accent);
+  color: var(--accent-text);
+  font-weight: 600;
+}
+
+.console-sections {
+  border-top: 1px solid var(--line);
+}
+
+.console-section-link {
+  display: block;
+  padding: 7px 13px;
+  color: var(--ink-mute);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.console-section-link:hover {
+  color: var(--accent-text);
+}
+
+.console-pages a:focus-visible,
+.console-sections a:focus-visible {
+  border-radius: var(--radius-sm);
+}
+
+/* 2. 主内容骨架 ------------------------------------------------------------ */
+.console-main {
+  flex: 1 0 auto;
+  width: 100%;
+  max-width: var(--maxw);
+  margin: 0 auto;
+  padding: 32px var(--gutter) 72px;
+}
+
+.console-page-head {
+  margin: 0 0 28px;
+}
+
+.console-page-title {
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: clamp(26px, 3.4vw, 34px);
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.console-page-title em {
+  color: var(--ink-mute);
+  font-style: normal;
+}
+
+.console-page-lede {
+  max-width: 780px;
+  margin: 10px 0 0;
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+/* sticky 页头会盖住锚点目标，统一补偿。新增功能区块只要带 id 就自动生效。 */
+.console-body [id] {
+  scroll-margin-top: 132px;
+}
+
+/* 3. 访问状态门控 ----------------------------------------------------------
+   checking 由 ConsoleLayout 的 is:inline 脚本在首帧前写入；模块脚本拿到
+   /auth/me 结果后改成 granted / guest / forbidden / unavailable。
+   禁用 JS 时 html 上既没有 .js 也没有 data-console-access，此时只有
+   <noscript> 里的说明卡可见，页面不会空白，也不会露出后台内容。 */
+.console-body {
+  display: none;
+}
+
+html[data-console-access='granted'] .console-body,
+html[data-console-mode='open'] .console-body {
+  display: block;
+}
+
+.console-gate {
+  max-width: 620px;
+  margin: 4px auto 0;
+  padding: 8px 0 40px;
+}
+
+html[data-console-access='granted'] .console-gate,
+html[data-console-mode='open'] .console-gate {
+  display: none;
+}
+
+.console-gate [data-gate-state] {
+  display: none;
+}
+
+html[data-console-access='checking'] [data-gate-state='checking'],
+html[data-console-access='guest'] [data-gate-state='guest'],
+html[data-console-access='forbidden'] [data-gate-state='forbidden'],
+html[data-console-access='unavailable'] [data-gate-state='unavailable'] {
+  display: block;
+}
+
+.gate-card {
+  padding: 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.gate-kicker {
+  display: block;
+  color: var(--ink-mute);
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+}
+
+.gate-title {
+  margin: 10px 0 0;
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.gate-text {
+  margin: 14px 0 0;
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+.gate-text strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.gate-note {
+  margin: 12px 0 0;
+  color: var(--ink-mute);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.gate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 22px;
+}
+
+.console-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 0 16px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.console-btn:hover {
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.console-btn--primary {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.console-btn--primary:hover {
+  border-color: var(--accent-strong);
+  background: var(--accent-strong);
+  color: var(--paper);
+}
+
+.console-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+/* 4. 页脚 ------------------------------------------------------------------ */
+.console-footer {
+  border-top: 1px solid var(--line);
+  background: var(--paper-2);
+}
+
+.console-footer-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  max-width: var(--maxw);
+  margin: 0 auto;
+  padding: 18px var(--gutter);
+}
+
+.console-footer-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.console-footer-name {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.console-footer-note {
+  color: var(--ink-mute);
+  font-size: 12px;
+}
+
+/* 后台自己的外观三态控件：类名与前台 .appearance 完全分离。 */
+.console-appearance {
+  display: none;
+  align-items: center;
+  gap: 9px;
+  color: var(--ink-mute);
+  font-size: 12.5px;
+}
+
+html.js .console-appearance {
+  display: inline-flex;
+}
+
+.console-appearance-options {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+}
+
+.console-appearance-choice {
+  padding: 3px 10px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--ink-mute);
+  font-family: inherit;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.console-appearance-choice:hover {
+  color: var(--ink);
+}
+
+.console-appearance-choice[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+/* 5. 窄屏 ------------------------------------------------------------------ */
+@media (max-width: 767px) {
+  .console-header-inner {
+    padding: 0 16px;
+  }
+
+  .console-header-top {
+    height: auto;
+    min-height: 52px;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 8px 0;
+  }
+
+  .console-scope {
+    display: none;
+  }
+
+  .console-pages ul,
+  .console-sections ul {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .console-main {
+    padding: 22px 16px 56px;
+  }
+
+  .console-body [id] {
+    scroll-margin-top: 176px;
+  }
+
+  .gate-card {
+    padding: 22px 18px;
+  }
+
+  .console-footer-inner {
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 16px;
+  }
+}
+
+/* 6. 后台登录页（/admin/login）----------------------------------------------
+   后台自己的登录入口，与前台 /login 完全独立（页面在 pages/admin/login.astro，
+   样式只依赖本文件 + global.css 的通用控件类）。 */
+.console-auth {
+  max-width: 620px;
+}
+
+.console-auth .section-title {
+  margin-top: 34px;
+}
+
+.console-auth-note {
+  min-height: 1.6em;
+  margin: 10px 0 0;
+  color: var(--ink-mute);
+  font-size: 13px;
+  line-height: 1.7;
+}

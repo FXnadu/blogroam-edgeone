@@ -13,10 +13,14 @@
     <div class="skeleton skeleton-row"></div>
   </div>
 
-  <!-- 401 / 403：未登录或非管理员 -->
+  <!-- 401 / 403：会话中途失效的二次防线（首屏误入由 ConsoleLayout 门控拦下） -->
   <div id="admin-need-login" class="state" style="display: none;">
     <span class="state-icon state-icon--dot"></span>
-    <p>请先登录管理员账号</p>
+    <p>管理员登录状态已失效</p>
+    <p style="font-size: 13px; color: var(--ink-mute); margin: 2px 0 0;">
+      会话可能已过期或在别处退出。请到
+      <a href="/admin/login" class="btn-link">后台登录页</a>重新登录。
+    </p>
   </div>
 
   <!-- 加载失败 -->
@@ -29,10 +33,11 @@
   <div id="admin-content" style="display: none;">
     <p id="admin-notice" role="status" aria-live="polite" style="min-height: 1.6em; margin: 0 0 4px; font-size: 13px; color: var(--ink-mute);"></p>
 
-    <h2 class="section-title">概览</h2>
+    {/* id 与 lib/console-nav.ts 的 sections 对齐，供后台页头的功能标签跳转。 */}
+    <h2 class="section-title" id="overview">概览</h2>
     <div id="admin-stats" class="blog-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));"></div>
 
-    <h2 class="section-title">手动加源</h2>
+    <h2 class="section-title" id="add-source">手动加源</h2>
     <form id="admin-add-form" style="display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin: 6px 0 4px;">
       <label style="flex: 1 1 200px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-soft);">
         <span>博客名称</span>
@@ -55,14 +60,17 @@
       <button class="btn btn--primary" type="submit" style="height: 40px;">添加源</button>
     </form>
 
-    <h2 class="section-title">入驻审核队列</h2>
+    <h2 class="section-title" id="submissions">入驻审核队列</h2>
     <div id="admin-submissions" style="display: flex; flex-direction: column; gap: 12px;"></div>
+    <button id="admin-submissions-more" data-paged-more class="btn" type="button" style="display: none; margin-top: 12px; align-self: flex-start;">加载更多</button>
 
-    <h2 class="section-title">认领人工兜底队列</h2>
+    <h2 class="section-title" id="claims">认领人工兜底队列</h2>
     <div id="admin-claims" style="display: flex; flex-direction: column; gap: 12px;"></div>
+    <button id="admin-claims-more" data-paged-more class="btn" type="button" style="display: none; margin-top: 12px; align-self: flex-start;">加载更多</button>
 
-    <h2 class="section-title">异常源列表</h2>
+    <h2 class="section-title" id="sources">异常源列表</h2>
     <div id="admin-sources" style="display: flex; flex-direction: column; gap: 12px;"></div>
+    <button id="admin-sources-more" data-paged-more class="btn" type="button" style="display: none; margin-top: 12px; align-self: flex-start;">加载更多</button>
   </div>
 </div>
 
@@ -85,8 +93,10 @@
     SubmissionItem,
     ClaimItem,
     SourceItem,
+    Paginated,
   } from '../lib/admin.ts';
   import { monogramOf } from '../lib/site.ts';
+  import { resolveConsoleAccess } from '../lib/console-access.ts';
 
   const appEl = document.getElementById('admin-app') as HTMLElement;
   const loadingEl = document.getElementById('admin-loading') as HTMLElement;
@@ -101,6 +111,7 @@
   const claimsEl = document.getElementById('admin-claims') as HTMLElement;
   const sourcesEl = document.getElementById('admin-sources') as HTMLElement;
   const addForm = document.getElementById('admin-add-form') as HTMLFormElement;
+  const isPreview = import.meta.env.DEV && new URLSearchParams(window.location.search).get('preview') === '1';
 
   function show(el: HTMLElement) {
     el.style.display = '';
@@ -145,7 +156,8 @@
   }
 
   function setBusy(busy: boolean) {
-    appEl.querySelectorAll<HTMLButtonElement>('button').forEach((btn) => {
+    // 分页「加载更多」按钮由 paintPaged 自己管 disabled，避免全量刷新时被覆盖。
+    appEl.querySelectorAll<HTMLButtonElement>('button:not([data-paged-more])').forEach((btn) => {
       btn.disabled = busy;
     });
   }
@@ -316,10 +328,146 @@
       : emptyHtml('暂无异常源，一切正常。');
   }
 
+  /* --------------------------- 列表游标分页 -------------------------------- */
+
+  /**
+   * 三个队列共用的分页状态。后端 getXxx(cursor) 早就支持 next_cursor，但旧实现
+   * 只渲染首页且没有「加载更多」，超过一页的审核队列 / 异常源管理员看不到。
+   * 按钮放在列表容器外：容器每次 innerHTML 重绘会清空自己的子节点。
+   */
+  interface PagedList<T> {
+    items: T[];
+    cursor: string | null;
+    loading: boolean;
+    more: HTMLButtonElement;
+    draw: (items: T[]) => void;
+    fetchPage: (cursor: string | null) => Promise<Paginated<T>>;
+  }
+
+  function createPaged<T>(
+    moreId: string,
+    draw: (items: T[]) => void,
+    fetchPage: (cursor: string | null) => Promise<Paginated<T>>
+  ): PagedList<T> {
+    const state: PagedList<T> = {
+      items: [],
+      cursor: null,
+      loading: false,
+      more: document.getElementById(moreId) as HTMLButtonElement,
+      draw,
+      fetchPage,
+    };
+    state.more.addEventListener('click', () => void loadMore(state));
+    return state;
+  }
+
+  function paintPaged<T>(p: PagedList<T>) {
+    p.draw(p.items);
+    p.more.style.display = p.cursor ? '' : 'none';
+    p.more.disabled = p.loading;
+    p.more.textContent = p.loading ? '加载中…' : '加载更多';
+  }
+
+  /** 首屏 / 写操作后刷新：回到第一页，与旧行为一致。 */
+  function resetPaged<T>(p: PagedList<T>, page: Paginated<T>) {
+    p.items = page.items ?? [];
+    p.cursor = page.next_cursor ?? null;
+    p.loading = false;
+    paintPaged(p);
+  }
+
+  async function loadMore<T>(p: PagedList<T>) {
+    if (!p.cursor || p.loading) return;
+    p.loading = true;
+    paintPaged(p);
+    try {
+      const page = await p.fetchPage(p.cursor);
+      p.items = p.items.concat(page.items ?? []);
+      p.cursor = page.next_cursor ?? null;
+    } catch (err) {
+      if (isAuthError(err)) {
+        hide(contentEl);
+        show(needLoginEl);
+      } else {
+        notice(messageOf(err), 'bad');
+      }
+    } finally {
+      p.loading = false;
+      paintPaged(p);
+    }
+  }
+
+  const pagedSubmissions = createPaged<SubmissionItem>(
+    'admin-submissions-more', renderSubmissions, getSubmissionQueue
+  );
+  const pagedClaims = createPaged<ClaimItem>(
+    'admin-claims-more', renderClaims, getClaimQueue
+  );
+  const pagedSources = createPaged<SourceItem>(
+    'admin-sources-more', renderSources, getAbnormalSources
+  );
+
   /* ------------------------- 加载 / 刷新 / 操作 ---------------------------- */
 
   /** 拉取并渲染全部数据；initial=true 时管理加载/错误状态，否则只刷新列表。 */
   async function loadAll(initial = false): Promise<boolean> {
+    if (isPreview) {
+      hide(loadingEl);
+      hide(errorEl);
+      hide(needLoginEl);
+      show(contentEl);
+      renderStats({ sources: 36, articles: 1284, abnormal: 2, claims: 1 });
+      resetPaged(pagedSubmissions, {
+        items: [{
+          id: 'preview-submission-1',
+          blog_name: '林间小站',
+          site_url: 'https://example.com',
+          feed_url: 'https://example.com/feed.xml',
+          status: 'pending',
+          created_at: '2026-11-15 10:30',
+        }],
+        next_cursor: null,
+      });
+      resetPaged(pagedClaims, {
+        items: [{
+          id: 'preview-claim-1',
+          blog_id: 'blog_demo',
+          user_id: 'user_demo',
+          method: 'manual',
+          status: 'pending',
+          challenge: '待人工核对站点归属',
+          created_at: '2026-11-15 09:20',
+        }],
+        next_cursor: null,
+      });
+      resetPaged(pagedSources, {
+        items: [
+          {
+            id: 'preview-source-1',
+            name: '示例博客',
+            site_url: 'https://example.com',
+            feed_url: 'https://example.com/feed.xml',
+            status: 'abnormal',
+            consecutive_failures: 6,
+            last_failure_reason: 'Feed 响应超时',
+            last_checked_at: '2026-11-15 10:00',
+          },
+          {
+            id: 'preview-source-2',
+            name: '另一个博客',
+            site_url: 'https://example.net',
+            feed_url: 'https://example.net/rss.xml',
+            status: 'abnormal',
+            consecutive_failures: 5,
+            last_failure_reason: 'Feed 地址返回 HTTP 404',
+            last_checked_at: '2026-11-15 10:00',
+          },
+        ],
+        next_cursor: null,
+      });
+      notice('本地预览模式：以下为 mock 数据，操作不会提交到服务器。', 'mute');
+      return true;
+    }
     if (initial) {
       show(loadingEl);
       hide(errorEl);
@@ -332,14 +480,14 @@
     try {
       const [stats, submissions, claims, sources] = await Promise.all([
         getStats(),
-        getSubmissionQueue(),
-        getClaimQueue(),
-        getAbnormalSources(),
+        pagedSubmissions.fetchPage(null),
+        pagedClaims.fetchPage(null),
+        pagedSources.fetchPage(null),
       ]);
       renderStats(stats);
-      renderSubmissions(submissions.items);
-      renderClaims(claims.items);
-      renderSources(sources.items);
+      resetPaged(pagedSubmissions, submissions);
+      resetPaged(pagedClaims, claims);
+      resetPaged(pagedSources, sources);
       if (initial) {
         hide(loadingEl);
         show(contentEl);
@@ -364,6 +512,10 @@
 
   /** 执行写操作并在成功后刷新；统一处理鉴权失效与错误提示。 */
   async function runAction(fn: () => Promise<unknown>, successText: string) {
+    if (isPreview) {
+      notice('预览模式：未执行任何写操作。', 'mute');
+      return;
+    }
     try {
       await fn();
       const ok = await loadAll(false);
@@ -483,6 +635,10 @@
     void loadAll(true);
   });
 
-  // 首屏加载：data 全部来自运行时 API，无需 define:vars。
-  void loadAll(true);
+  // 首屏加载交给布局层的身份门控：非管理员误入时由 ConsoleLayout 显示说明页，
+  // 这里不启动任何 /api/v1/admin/* 请求，也不会显示第二套「请先登录」提示。
+  // 原有的 401/403 处理继续作为会话中途失效的二次防线。
+  void resolveConsoleAccess().then((access) => {
+    if (access.state === 'granted') void loadAll(true);
+  });
 </script>

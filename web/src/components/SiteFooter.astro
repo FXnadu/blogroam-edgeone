@@ -1,0 +1,91 @@
+---
+/**
+ * 前台页脚（读者向，仅由 layouts/Layout.astro 使用）
+ * ---------------------------------------------------------------------------
+ * 后台有自己独立的 ConsoleFooter.astro。两个页脚互不引用、互不覆盖：
+ * 改这里的品牌介绍 / 导航 / 外观控件，不会影响管理后台，反之亦然。
+ * 外观三态控件在两套页脚里各有一份，但都只由 lib/theme.ts 这一个控制器
+ * 驱动（data-theme-choice），控制器是文档级单例，不属于页脚布局。
+ */
+const year = new Date().getFullYear();
+---
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <div class="footer-about">
+      <a href="/" class="footer-brand">
+        <span class="footer-mark" aria-hidden="true">
+          <svg
+            viewBox="0 0 24 24"
+            width="17"
+            height="17"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            focusable="false">
+            <path d="M4.6 5v14"></path>
+            <path d="M4.6 5h3.2a2.7 2.8 0 0 1 0 5.6H4.6"></path>
+            <path d="M4.6 11h3.3a2.7 4 0 0 1 0 8H4.6"></path>
+            <path d="M13 5v14"></path>
+            <path d="M13 5h2.9a2.7 2.8 0 0 1 0 5.6H13"></path>
+            <path d="M17.4 11.3 19.4 19"></path>
+          </svg>
+        </span>
+        <span class="footer-brand-text">
+          <span class="footer-brand-name">BlogRoam</span>
+          <span class="footer-brand-tag">博客漫游 · 在字里行间漫游</span>
+        </span>
+      </a>
+      <ul class="footer-points">
+        <li>人工挑选值得读的独立博客</li>
+        <li>只读取公开 RSS 的标题、摘要与链接，<strong>不抓取正文、不转载全文</strong></li>
+        <li>点开卡片直达作者原文，文章版权归原作者</li>
+      </ul>
+    </div>
+    <nav class="footer-nav" aria-label="页脚导航">
+      <div class="footer-group">
+        <h2 class="footer-heading">浏览</h2>
+        <ul class="footer-links">
+          <li><a href="/">文章信息流</a></li>
+          <li><a href="/blogs">博客目录</a></li>
+          <li><a href="/search">搜索文章</a></li>
+          <li><a href="/following">我的关注</a></li>
+        </ul>
+      </div>
+      <div class="footer-group">
+        <h2 class="footer-heading">参与</h2>
+        <ul class="footer-links">
+          {/* 移动端按登录态门控（mobile.css 3.1 + 4 节），桌面端该标记零影响。 */}
+          <li data-m-gated-footer><a href="/submit">提交博客 / 入驻</a></li>
+          <li><a href="/login">博主登录 / 认领</a></li>
+        </ul>
+      </div>
+      <div class="footer-group">
+        <h2 class="footer-heading">条款</h2>
+        <ul class="footer-links">
+          <li><a href="/about">关于我们</a></li>
+          <li><a href="/terms">服务条款</a></li>
+          <li><a href="/privacy">隐私政策</a></li>
+        </ul>
+      </div>
+    </nav>
+  </div>
+  <div class="footer-bottom">
+    <span class="footer-copy">
+      © <span data-year>{year}</span> 博客漫游 · 文章内容版权归原作者
+    </span>
+    {/* 三态完整入口；页头图标按钮是它的快捷方式，两者共用同一控制器。
+        默认 display:none，只有引导脚本加上 html.js 后才出现。 */}
+    <div class="appearance" role="group" aria-label="外观设置">
+      <span class="appearance-label" aria-hidden="true">外观</span>
+      <div class="appearance-options">
+        <button type="button" class="appearance-choice" data-theme-choice="system" aria-pressed="false">跟随系统</button>
+        <button type="button" class="appearance-choice" data-theme-choice="light" aria-pressed="false">浅色</button>
+        <button type="button" class="appearance-choice" data-theme-choice="dark" aria-pressed="false">深色</button>
+      </div>
+    </div>
+    <span class="footer-meta">Curated by hand</span>
+  </div>
+</footer>

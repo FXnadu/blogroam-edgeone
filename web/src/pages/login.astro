@@ -2,7 +2,10 @@
 import Layout from '../layouts/Layout.astro';
 ---
 
-<Layout title="登录 | 博客漫游">
+<Layout
+  title="登录 | 博客漫游"
+  description="博主登录 / 认领入口：无需注册，首次登录自动创建账号；只浏览、搜索文章不需要登录。"
+>
   <header class="hero hero--compact">
     <h1>登录</h1>
     <p class="hero-lede">
@@ -40,7 +43,11 @@ import Layout from '../layouts/Layout.astro';
       <div id="login-sent" class="state" style="display: none; padding: 34px 24px;">
         <span class="state-icon state-icon--check"></span>
         <p><strong>已发送，请查收邮件</strong></p>
-        <p style="margin-bottom: 14px;">输入邮件中的 6 位验证码完成登录。没收到可 <button id="login-resend" class="btn-link" type="button">重新发送</button>。</p>
+        <p style="margin-bottom: 14px;">
+          输入邮件中的 6 位验证码完成登录。没收到可
+          <button id="login-resend" class="btn-link" type="button">重新发送</button>，邮箱有误可
+          <button id="login-change-email" class="btn-link" type="button">换个邮箱</button>。
+        </p>
         <form id="code-form">
           <div class="search-bar">
             <input
@@ -98,6 +105,7 @@ import Layout from '../layouts/Layout.astro';
   const form = document.getElementById('login-form') as HTMLFormElement | null;
   const sentEl = document.getElementById('login-sent') as HTMLElement | null;
   const resendBtn = document.getElementById('login-resend') as HTMLButtonElement | null;
+  const changeEmailBtn = document.getElementById('login-change-email') as HTMLButtonElement | null;
   const emailInput = form?.querySelector<HTMLInputElement>('input[name="email"]') ?? null;
   const codeForm = document.getElementById('code-form') as HTMLFormElement | null;
   const codeInput = codeForm?.querySelector<HTMLInputElement>('input[name="code"]') ?? null;
@@ -109,9 +117,96 @@ import Layout from '../layouts/Layout.astro';
   // 验证码阶段记住本机刚提交的邮箱（重发后沿用；输入框校验补一道 trim）。
   let currentEmail = '';
 
+  // 重发冷却：与后端 `/auth/magic-link` 的 1 分钟限流窗口对齐，先在界面
+  // 挡住连点，避免把「是否发送成功」的差异暴露成可探测的信号。
+  // 截止时间写入 sessionStorage：刷新或同标签页往返后继续倒数，不能靠刷新绕过。
+  const RESEND_COOLDOWN_SECONDS = 60;
+  const RESEND_STORAGE_KEY = 'blogroam:magic-link:login';
+  let resendTimer: number | undefined;
+
+  type ResendState = { email: string; until: number };
+
+  function readResendState(): ResendState | null {
+    try {
+      const raw = window.sessionStorage.getItem(RESEND_STORAGE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Partial<ResendState>;
+      if (typeof parsed.email !== 'string' || typeof parsed.until !== 'number') return null;
+      return { email: parsed.email, until: parsed.until };
+    } catch {
+      return null;
+    }
+  }
+
+  function writeResendState(state: ResendState) {
+    try {
+      window.sessionStorage.setItem(RESEND_STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // 隐私模式下写入可能失败，退化为纯内存倒计时。
+    }
+  }
+
+  function clearResendState() {
+    try {
+      window.sessionStorage.removeItem(RESEND_STORAGE_KEY);
+    } catch {
+      // 同上，忽略。
+    }
+  }
+
+  // 每次都用截止时间重算剩余秒数，避免刷新或定时器漂移累积误差。
+  function startResendCooldown(until: number) {
+    if (!resendBtn) return;
+    window.clearInterval(resendTimer);
+    const tick = () => {
+      const remaining = Math.max(0, Math.ceil((until - Date.now()) / 1000));
+      if (remaining <= 0) {
+        window.clearInterval(resendTimer);
+        resendTimer = undefined;
+        resendBtn.disabled = false;
+        resendBtn.textContent = '重新发送';
+        clearResendState();
+        return;
+      }
+      resendBtn.disabled = true;
+      resendBtn.textContent = `重新发送（${remaining}s）`;
+    };
+    tick();
+    resendTimer = window.setInterval(tick, 500);
+  }
+
   function showSent() {
     if (form) form.style.display = 'none';
     if (sentEl) sentEl.style.display = '';
+  }
+
+  // 首次提交与重新发送共用：文案、冷却、防枚举口径完全一致。
+  function requestCode(email: string) {
+    currentEmail = email;
+    const until = Date.now() + RESEND_COOLDOWN_SECONDS * 1000;
+    writeResendState({ email, until });
+    // 防枚举：无论账号是否存在、无论请求成功或失败，提交后统一显示同一文案；
+    // 失败只记控制台，不改变用户可见内容（E-04-06 / E-04-07 口径）。
+    showSent();
+    if (codeError) codeError.textContent = '';
+    codeInput?.focus();
+    startResendCooldown(until);
+    void requestMagicLink(email, redirectTo).catch((err: unknown) => {
+      console.error('[login] magic-link failed', err);
+    });
+  }
+
+  // 刷新恢复：冷却未结束时直接回到验证码步骤，继续倒数。
+  {
+    const saved = readResendState();
+    if (saved && saved.until > Date.now()) {
+      currentEmail = saved.email;
+      if (emailInput) emailInput.value = saved.email;
+      showSent();
+      startResendCooldown(saved.until);
+    } else if (saved) {
+      clearResendState();
+    }
   }
 
   form?.addEventListener('submit', (event) => {
@@ -121,15 +216,7 @@ import Layout from '../layouts/Layout.astro';
       emailInput?.focus();
       return;
     }
-    currentEmail = email;
-    // 防枚举：无论账号是否存在、无论请求成功或失败，提交后统一显示同一文案；
-    // 失败只记控制台，不改变用户可见内容（E-04-06 / E-04-07 口径）。
-    showSent();
-    if (codeError) codeError.textContent = '';
-    codeInput?.focus();
-    void requestMagicLink(email, redirectTo).catch((err: unknown) => {
-      console.error('[login] magic-link failed', err);
-    });
+    requestCode(email);
   });
 
   // F-04 v0.4 验证码登录：错误文案来自后端（E-04-08/09 等），成功按
@@ -152,6 +239,7 @@ import Layout from '../layouts/Layout.astro';
     if (codeError) codeError.textContent = '';
     try {
       const result = await verifyMagicCode(currentEmail, code);
+      clearResendState();
       window.location.assign(result.redirect_to || redirectTo);
     } catch (err) {
       codeSubmit.disabled = false;
@@ -165,9 +253,22 @@ import Layout from '../layouts/Layout.astro';
     }
   });
 
+  // 重新发送不再退回表单：原地重发并重置冷却；换邮箱才回到第一步。
   resendBtn?.addEventListener('click', () => {
+    if (!currentEmail || resendBtn.disabled) return;
+    requestCode(currentEmail);
+  });
+
+  changeEmailBtn?.addEventListener('click', () => {
     if (sentEl) sentEl.style.display = 'none';
     if (form) form.style.display = '';
+    clearResendState();
+    window.clearInterval(resendTimer);
+    resendTimer = undefined;
+    if (resendBtn) {
+      resendBtn.disabled = false;
+      resendBtn.textContent = '重新发送';
+    }
     emailInput?.focus();
   });
 
