@@ -1,7 +1,7 @@
 // Package submission 承载入驻与审核流：同步自动检查 → 人工队列 → 通过即已认领
 // （F-06 / T-4.1 / T-4.2）。
 //
-// 边界：本包只依赖 core/port、core/model、core/usecase/notify 与标准库；
+// 边界：本包只依赖 core/port、core/model 与标准库；
 // 自动检查外呼、持久化、通知全部由注入的窄端口承担，核心不发网络请求。
 // 「通过即已认领」由 Store.Approve 的**单事务**（blogs + claims + 状态）
 // 保证，避免「收录了博客却没人能管」（F-06 §9 / X-02 §5）。
@@ -19,7 +19,6 @@ import (
 
 	"blogroam/core/model"
 	"blogroam/core/port"
-	"blogroam/core/usecase/notify"
 )
 
 // Status 是入驻状态机（F-06 §5 落库枚举）。
@@ -61,9 +60,12 @@ type CheckResult struct {
 	Reason        string `json:"reason,omitempty"`
 }
 
-// Passed 报告三项是否全通过（站点可达 / feed 可解析 / 至少 1 篇）。
+// Passed 报告三项是否全通过；口径单源于 port.FeedCheckResult.Passed
+// （同字段构造后委托），本方法只做 DTO 适配。
 func (c CheckResult) Passed() bool {
-	return c.SiteReachable && c.FeedParseable && c.ArticleCount > 0
+	return port.FeedCheckResult{
+		SiteReachable: c.SiteReachable, FeedParseable: c.FeedParseable, ArticleCount: c.ArticleCount,
+	}.Passed()
 }
 
 func fromPort(r port.FeedCheckResult) CheckResult {
@@ -408,7 +410,7 @@ func (uc *UseCase) notify(ctx context.Context, s *Submission, approve bool, reas
 		"status": string(s.Status), "approve": approve, "reason": reason,
 	})
 	if err := uc.notices.Notify(ctx, model.OutboxKindSubmissionResult, s.ID,
-		notify.UserRecipient(model.UserID(s.UserID)), string(payload), model.OutboxChannelBoth); err != nil {
+		model.UserRecipient(model.UserID(s.UserID)), string(payload), model.OutboxChannelBoth); err != nil {
 		slog.WarnContext(ctx, "submission_notice_enqueue_failed", "feature", "F-11",
 			"submission_id", s.ID, "error", err.Error())
 	}

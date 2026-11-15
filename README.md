@@ -16,9 +16,11 @@
   [协作分工与排期](协作分工与任务切割v0.2.md)
 - 详细规格：`docs/`（一个功能一份 F-xx，横切契约 X-xx，验收清单）——入口见
   [docs/README.md](docs/README.md)
-- **已冻结契约**：API 契约 [X-01](docs/横切/X-01-API契约.md) v1.2（T-0.2 冻结 / F-13 增补）·
-  数据模型 [X-02](docs/横切/X-02-数据模型与迁移.md) v1.2（T-0.3 冻结 / F-13 增补）·
-  共享样例数据 `testdata/api/v1/`
+- **已冻结契约**：API 契约 [X-01](docs/横切/X-01-API契约.md) v1.5（T-0.2 冻结 / F-13、F-14 增补）·
+  数据模型 [X-02](docs/横切/X-02-数据模型与迁移.md) v1.3（T-0.3 冻结 / F-13、F-14 增补）·
+  共享样例数据 `testdata/api/v1/`（11 份 fixtures）
+- **生产部署唯一口径**：[deploy/production/README.md](deploy/production/README.md)
+  （`deploy/` 根目录与 `deploy/systemd/` 的 unit 均为历史版，安装时只装 production 这一套）
 
 ## 快速开始
 
@@ -27,12 +29,15 @@
 ```bash
 go build ./...          # 全部包编译
 go vet ./... && go test ./...
-CGO_ENABLED=0 go build -ldflags="-s -w" -o blogfeed ./cmd/serve   # 单二进制
-go run ./cmd/serve      # 组合根 A：HTTP + 后台发信 worker（T-2.4）+ API 响应缓存（T-3.6）→ :8090
-go run ./cmd/crawl      # 组合根 B：同一装配，不注册发信 worker；跑完整一轮抓取
-go run ./cmd/admin migrate status   # 运维 CLI（migrate / add-source / backup 已可用）
-go run ./cmd/admin backup           # WAL 一致性快照（VACUUM INTO；保留 7 天，X-05 §4）
+CGO_ENABLED=0 go build -ldflags="-s -w" -o blogfeed ./cmd/blogfeed   # 生产单二进制（按子命令分发）
+./blogfeed serve                       # 常驻：HTTP + 发信 worker + API 响应缓存 → :8090
+./blogfeed crawl                       # 跑完整一轮抓取（不注册发信 worker）
+./blogfeed migrate status              # 运维：migrate / add-source / backup 等
+go run ./cmd/serve                     # 也可单独构建三个独立二进制（共用 internal/app 装配）
 ```
+
+生产 systemd unit 的 `ExecStart` 是 `blogfeed serve|crawl|backup …` 形态，**必须构建 `./cmd/blogfeed` 统一入口**；
+`./cmd/serve` 产出的二进制不解析子命令，直接用于 unit 会让 crawl 跑成 serve。
 
 第三方依赖：`go-chi/chi/v5`（inbound/http）、`modernc.org/sqlite`（outbound/sqlite，
 纯 Go 无 CGO）、`mmcdole/gofeed`（outbound/rss，T-2.6 已合入）、`wneessen/go-mail`
@@ -46,18 +51,22 @@ go run ./cmd/admin backup           # WAL 一致性快照（VACUUM INTO；保留
 ## 目录结构（结构设计 §4）
 
 ```
-cmd/            组合根（唯一装配点）：serve / crawl 两个，admin 复用装配
-core/           核心：model / port / event / usecase/*（零框架依赖）
+cmd/            4 个 main 薄壳：serve / crawl / admin / blogfeed（统一入口，生产 unit 用）
+internal/app/   ★ 唯一装配层：RunServe / RunCrawl / RunAdmin，可 import 一切
+core/           核心：model / port / event / usecase/*（零框架依赖、能力包互不 import）
+                usecase 含 ingest / feed / search / directory / health / claim / submission /
+                account / notify / follow（F-13）/ relation（F-14）/ cocreation（空占位）
 adapter/        inbound（http / cli / timer / crawlround）+ outbound（sqlite / rss / oauth / mail / memory / clock）
 platform/       横切：config（X-05 键）、log（X-03 slog）、idgen（ULID）
-migrations/     schema 版本化（0001 = X-02 v1.0 冻结基线，含 up/down）
-testdata/api/   共享契约样例（后端接口测试与前端 mock 同源）
+migrations/     schema 版本化 0001~0006（0001 = X-02 冻结基线；0005 F-13、0006 F-14）
+testdata/api/   共享契约样例（11 份 fixtures，后端接口测试与前端 mock 同源）
+docs/           功能 F-01~F-14 / 横切 X-01~X-05 / 验收清单
 web/            前端：Astro 静态外壳 + 岛屿 CSR，运行时走 /api/v1/*（不参与 Go 依赖图）
-deploy/         Caddyfile + systemd unit（serve / crawl.timer / backup.timer，X-05 §2）
+deploy/         本地联调与历史版；**生产唯一口径 deploy/production/**（见 production/README.md）
 ```
 
-依赖铁律：`core/**` 只 import 标准库与 core 内部；adapter 可 import core/platform；
-只有 `cmd/**` 知道全部具体实现。机器校验见下。
+依赖铁律：`core/**` 只 import 标准库与 core 内部；`core/usecase/*` 各能力包互不 import；
+adapter 可 import core/platform；装配只在 `internal/app`，`cmd/**` 只做分发。机器校验见下。
 
 ## 合入前校验（每个 PR 必过，协作分工 §6）
 
@@ -65,12 +74,20 @@ deploy/         Caddyfile + systemd unit（serve / crawl.timer / backup.timer，
 go vet ./... && go test ./...
 go list -deps ./core/... | grep -E 'chi|modernc|gofeed|wneessen|adapter/|platform/'   # 应无输出
 go list -deps ./core/model | grep usecase                                             # 应无输出
+for p in $(go list ./core/usecase/...); do \
+  go list -deps "$p" | grep 'blogroam/core/usecase/' | grep -v "^$p$"; \
+done                                                                                  # 应无输出
 ```
+
+前三行是原有校验（`go vet/test`、core 零框架 / 零 adapter、公共模型不反向依赖能力包），
+第 4 行新增 **各能力包互不 import（铁律 3）**：此前 `claim` / `submission` 曾为复用
+`notify.UserRecipient` 横向 import `notify`，因校验缺失长期未被发现；现该 helper 已上移
+`core/model`（`model.UserRecipient`），这条命令把它固化成机器校验，防止回潮。
 
 单 PR ≤ 400 行；契约 / schema 变更先改 X-01 / X-02 → 再改 `testdata/api/v1/` →
 最后改实现。`core/port` 只有后端主程 A 可改。
 
-## 任务状态（2026-11-14，后端主程 A）
+## 任务状态（2026-11-14 历史快照，后端主程 A）
 
 | 任务 | 状态 |
 | --- | --- |
@@ -106,6 +123,11 @@ go list -deps ./core/model | grep usecase                                       
 
 **尚未开始**：T-5.4（发布回滚预发演练）、T-6.x（发布验收 / 上线 / 运营看板）。
 **仍需外部环境**：T-5.2 剩余（生产恢复演练）、T-5.3 剩余（生产安装 / HTTPS）、GitHub OAuth App 凭据、SMTP 凭据与发信域名 SPF/DKIM（Q-09 代码已落地）、部署二进制形态定夺、106 条 UC 发布验收（原 94 条 + F-13 关注 12 条）——详见《开发进度计划.md》「待确认例外」。
+
+> **口径校正（2026-11-15）**：上表是 2026-11-14 的历史快照，版本号与计数已落后于实现：
+> X-01 现为 **v1.5**、X-02 现为 **v1.3**（F-13 / F-14 增补），共享 fixtures **11 份**，
+> 迁移已到 **0006**（`migrate status` 版本 6），前端构建 **17 页**（含 `/following` / `/blocks`）。
+> 后续进展以《开发进度计划.md》与 `docs/README.md` 为准；上表不回改，保留当日验收留痕。
 
 **验收记录（2026-11-14）**：`go build / vet / test ./...` 全绿；`go list -deps ./core/...`
 不含 chi / modernc / gofeed / adapter / platform；`CGO_ENABLED=0` 出单文件；

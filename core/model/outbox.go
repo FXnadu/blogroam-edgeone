@@ -18,6 +18,12 @@ type OutboxMessage struct {
 	CreatedAt   int64
 }
 
+// UserRecipient 构造 OutboxMessage.Recipient 的 "user:<id>" 形式。
+// 收件人格式是跨组合根契约的一部分（结构 §4.1 例外条款），故构造规则
+// 单点定义在 core/model：claim / submission 不必为拼一个字符串而横向
+// import core/usecase/notify（结构 §2 铁律 3 / §10 指标 5）。
+func UserRecipient(id UserID) string { return "user:" + id.String() }
+
 // OutboxKind 枚举（X-02 §1.1）。
 type OutboxKind string
 

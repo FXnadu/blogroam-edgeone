@@ -81,8 +81,7 @@ func (uc *UseCase) Notify(ctx context.Context, kind model.OutboxKind, refID, rec
 	})
 }
 
-// UserRecipient 构造 user:<id> 收件人。
-func UserRecipient(id model.UserID) string { return "user:" + id.String() }
+// 收件人 "user:<id>" 的构造见 model.UserRecipient（结构 §4.1 / §10 指标 5）。
 
 // List 返回当前用户的站内提示与未读数（F-11 §6）。
 func (uc *UseCase) List(ctx context.Context, userID model.UserID, limit int) ([]Notification, int, error) {

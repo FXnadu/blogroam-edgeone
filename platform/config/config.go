@@ -18,8 +18,8 @@ import (
 
 // Config 是当前阶段的运行配置。
 // T-2.5/2.9 合入与 T-3.x 读 API（B）按 A 预留的「按需扩展」追加了
-// 抓取与读路径键；新增键名回溯 X-05 §1.1/§1.2（CRAWL_UA 为草稿提议键，
-// 尚待登记进 X-05，见验收报告）。
+// 抓取与读路径键；新增键名回溯 X-05 §1.1/§1.2（CRAWL_UA 已随 v0.3
+// 登记，TIME_FUTURE_TOLERANCE / ALLOWED_PORTS 随本文接线）。
 type Config struct {
 	// DBPath SQLite 数据库文件路径（X-05：DB_PATH；单文件、三子命令共用）。
 	DBPath string
@@ -39,8 +39,14 @@ type Config struct {
 	CrawlRetries int
 	// CrawlDeadline 单轮全局 deadline（需求 4.2 = 25 分钟硬上限）。
 	CrawlDeadline time.Duration
-	// CrawlUA 外呼 User-Agent（X-04 S-01「明确 UA」；键待登记 X-05）。
+	// CrawlUA 外呼 User-Agent（X-04 S-01「明确 UA」；X-05 CRAWL_UA）。
 	CrawlUA string
+	// TimeFutureTolerance 发布时间「未来时间」容忍窗口（X-05
+	// TIME_FUTURE_TOLERANCE，默认 24h；≤0 由 rss 适配器取默认值）。
+	TimeFutureTolerance time.Duration
+	// AllowedPorts SSRF 白名单允许的端口（X-05 ALLOWED_PORTS，默认 80,443；
+	// 逗号分隔列表，空 = 默认）。传入 rss.Client 后对全站唯一外呼通道生效。
+	AllowedPorts []int
 	// SourceFailureThreshold 连续失败多少次转 abnormal（F-07 F-6.2 = 5；
 	// X-05 SOURCE_FAILURE_THRESHOLD）。≤0 由 health 用例取默认值 5。
 	SourceFailureThreshold int
@@ -50,7 +56,7 @@ type Config struct {
 	SummaryMaxChars int
 	// FeedWindowDays 信息流时间窗（需求 F-1.1 = 30 天；X-05 FEED_WINDOW_DAYS）。
 	FeedWindowDays int
-	// SearchSinceDays 搜索时间范围（需求 F-2.4 = 近 1 年；X-05 SEARCH_SINCE）。
+	// SearchSinceDays 搜索时间范围（需求 F-2.4 = 近 1 年；X-05 SEARCH_SINCE_DAYS）。
 	SearchSinceDays int
 	// PageSize 列表默认每页条数（需求 F-1.4 = 30；X-05 PAGE_SIZE）。
 	PageSize int
@@ -123,10 +129,13 @@ type Config struct {
 	// ClaimReviewInterval 复查间隔（本文 2026-11-14 补登记，默认 24h 假定值）。
 	ClaimReviewInterval time.Duration
 
-	// ---- 关注（F-13 / X-05 §1.2）----
+	// ---- 关注 / 隐藏（F-13 / F-14 / X-05 §1.2）----
 	// FollowMaxCount 单用户关注上限（FOLLOW_MAX_COUNT，默认 200）。
 	// 给小内存单机确定容量上界，并防止脚本无限灌关注关系行。
 	FollowMaxCount int
+	// BlockMaxCount 单用户隐藏上限（BLOCK_MAX_COUNT，默认 200）。
+	// 与 FollowMaxCount 各自独立计数，只约束 state='blocked' 行（C-16）。
+	BlockMaxCount int
 }
 
 // SmtpConfigured 报告邮件通道凭据是否齐备：Host / Username / Password 三者
@@ -148,6 +157,10 @@ const (
 	DefaultCrawlDeadline    = 25 * time.Minute
 	// 需求 F-6.2 定稿 5 次（Q-04 提议 3 次未采纳）。
 	DefaultSourceFailureThreshold = 5
+	// F-10：发布时间「未来时间」容忍窗口（X-05 TIME_FUTURE_TOLERANCE）。
+	DefaultTimeFutureTolerance = 24 * time.Hour
+	// X-04：SSRF 白名单允许端口（X-05 ALLOWED_PORTS）。
+	DefaultAllowedPorts = "80,443"
 
 	DefaultSummaryMaxChars   = 200
 	DefaultFeedWindowDays    = 30
@@ -187,6 +200,8 @@ const (
 	DefaultClaimReviewInterval = 24 * time.Hour
 	// F-13：单用户关注上限（X-05 FOLLOW_MAX_COUNT）。
 	DefaultFollowMaxCount = 200
+	// F-14：单用户隐藏上限（X-05 BLOCK_MAX_COUNT）。
+	DefaultBlockMaxCount = 200
 )
 
 // DefaultCrawlUA 引用 rss 包的默认 UA（避免 platform 反向依赖 adapter，
@@ -243,6 +258,23 @@ func Load() (*Config, error) {
 		}
 		return b
 	}
+	// getInts 解析逗号分隔的非负整数列表（ALLOWED_PORTS）；空 / 含非法项
+	// 一律收敛到默认值，不让单个坏值废掉整份 SSRF 白名单。
+	getInts := func(key, def string) []int {
+		v := get(key, "")
+		if v == "" {
+			v = def
+		}
+		var out []int
+		for _, part := range strings.Split(v, ",") {
+			n, err := strconv.Atoi(strings.TrimSpace(part))
+			if err != nil || n <= 0 {
+				return nil // 收敛：交由 rss.NewClient 的 WithAllowedPorts(nil) 取默认
+			}
+			out = append(out, n)
+		}
+		return out
+	}
 	return &Config{
 		DBPath:        get("DB_PATH", DefaultDBPath),
 		LogLevel:      get("LOG_LEVEL", DefaultLogLevel),
@@ -254,6 +286,8 @@ func Load() (*Config, error) {
 		CrawlRetries:           getInt("CRAWL_RETRIES", DefaultCrawlRetries),
 		CrawlDeadline:          getDuration("CRAWL_DEADLINE", DefaultCrawlDeadline),
 		CrawlUA:                get("CRAWL_UA", DefaultCrawlUA),
+		TimeFutureTolerance:    getDuration("TIME_FUTURE_TOLERANCE", DefaultTimeFutureTolerance),
+		AllowedPorts:           getInts("ALLOWED_PORTS", DefaultAllowedPorts),
 		SourceFailureThreshold: getInt("SOURCE_FAILURE_THRESHOLD", DefaultSourceFailureThreshold),
 
 		SummaryMaxChars:   getInt("SUMMARY_MAX_CHARS", DefaultSummaryMaxChars),
@@ -297,6 +331,7 @@ func Load() (*Config, error) {
 		ClaimMissThreshold:  getInt("CLAIM_MISS_THRESHOLD", DefaultClaimMissThreshold),
 		ClaimReviewInterval: getDuration("CLAIM_REVIEW_INTERVAL", DefaultClaimReviewInterval),
 		FollowMaxCount:      getInt("FOLLOW_MAX_COUNT", DefaultFollowMaxCount),
+		BlockMaxCount:       getInt("BLOCK_MAX_COUNT", DefaultBlockMaxCount),
 	}, nil
 }
 

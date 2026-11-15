@@ -1,6 +1,6 @@
 // Package claim 承载认领与复查（F-05 / T-4.3 / T-4.4）。
 //
-// 边界：本包只依赖 core/port、core/model、core/usecase/notify 与标准库；
+// 边界：本包只依赖 core/port、core/model 与标准库；
 // 外呼（服务端抓取校验）、持久化、通知全部由注入的窄端口承担，核心不发
 // 网络请求。唯一认领人（F-4.4 / C-09）由 SingleOwnerPolicy 集中判定，最终
 // 由 claims 表的 (blog_id) WHERE status='claimed' 部分唯一索引 + 条件更新兜底。
@@ -17,7 +17,6 @@ import (
 
 	"blogroam/core/model"
 	"blogroam/core/port"
-	"blogroam/core/usecase/notify"
 )
 
 // Method 是认领验证方式（X-02 §1.1 CHECK）。
@@ -117,6 +116,20 @@ var _ port.OwnershipPolicy = SingleOwnerPolicy{}
 func (p SingleOwnerPolicy) CanClaim(ctx context.Context, blogID string, _ *model.Principal) (bool, error) {
 	_, found, err := p.claims.ActiveClaim(ctx, blogID)
 	return !found, err
+}
+
+// CanOperateBlog 集中判定「认领人本人 / 管理员」可否操作某博客
+// （F-07 §5 / port/claim.go「判定不散落在 handler」）。规则：未认领的
+// 博客只有管理员能操作；已认领的博客认领人与管理员能操作。纯函数，
+// 查库与错误映射留在入口层，本函数只做授权口径，供 handler 复用。
+func CanOperateBlog(claimed bool, owner string, p *model.Principal) bool {
+	if p == nil {
+		return false
+	}
+	if p.Role == model.RoleAdmin {
+		return true
+	}
+	return claimed && owner == p.ID.String()
 }
 
 // NewChallenge 生成一次性随机验证码（C-10：crypto/rand，解除后重新生成）。
@@ -363,7 +376,7 @@ func (uc *UseCase) notify(ctx context.Context, c *Claim, approve bool, reason st
 		"approve": approve, "reason": reason,
 	})
 	if err := uc.notices.Notify(ctx, model.OutboxKindClaimResult, c.ID,
-		notify.UserRecipient(model.UserID(c.UserID)), string(payload), model.OutboxChannelBoth); err != nil {
+		model.UserRecipient(model.UserID(c.UserID)), string(payload), model.OutboxChannelBoth); err != nil {
 		slog.WarnContext(ctx, "claim_notice_enqueue_failed", "feature", "F-11",
 			"claim_id", c.ID, "error", err.Error())
 	}

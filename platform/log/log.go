@@ -16,6 +16,10 @@ import (
 // beijing 时间口径：日志 ts 用北京时间（X-02 §1.2 / X-03 §3）。
 var beijing = time.FixedZone("Asia/Shanghai", 8*60*60)
 
+// Beijing 返回全站统一的北京时间口径（X-02 §1.2）。日志 ts 与 API 输出的
+// ISO 8601 都从这里取，单点定义，避免各包自行 FixedZone 造成漂移。
+func Beijing() *time.Location { return beijing }
+
 // New 返回带 component 属性的 JSON logger（journald 友好，X-05 §2）。
 // level 取 X-05 的 LOG_LEVEL；非法值回落 info 并在 stderr 提示一次。
 func New(component, level string) *slog.Logger {

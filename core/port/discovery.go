@@ -16,3 +16,10 @@ type FeedCheckResult struct {
 	NormalizedFeed string
 	Reason         string
 }
+
+// Passed 报告三项是否全通过（站点可达 / feed 可解析 / 至少 1 篇有效条目）。
+// 这是「通过口径」的唯一定义处：入口层的即时提示与 submission 的入库
+// 判定都委托本方法，避免两处三条件各写一份后漂移（F-06 F-5.2）。
+func (r FeedCheckResult) Passed() bool {
+	return r.SiteReachable && r.FeedParseable && r.ArticleCount > 0
+}
