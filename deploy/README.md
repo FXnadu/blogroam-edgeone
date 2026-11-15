@@ -1,14 +1,17 @@
-# deploy · 部署 / 备份 / 发布运维交付物
+# deploy · 本地联调 / 历史运维交付物
 
-本目录（`deploy/` 根目录）是本次补齐的生产运维交付物：systemd unit、备份/恢复演练脚本、
-发布/回滚脚本。依赖形态：单二进制 `blogfeed`（`CGO_ENABLED=0 go build -ldflags="-s -w"`）
+> **口径声明（2026-11-15）**：本目录与 `deploy/systemd/` 的 systemd unit 均为**历史版**，
+> **生产唯一口径是 [`production/README.md`](production/README.md)**，安装时只装 production 这一套。
+> 三套 unit 文件名相同，EnvironmentFile / GOMEMLIMIT / backup 路径却各不相同，混装会互相覆盖。
+> 下文的「生产版」「生产 Caddy」等均为当时的历史称谓，**不再作为安装依据**；本文保留的是
+> 备份 / 恢复演练 / 发布回滚脚本的说明（production 流程仍复用 `release.sh` / `rollback.sh`）
+> 与本地联调记录。`deploy/Caddyfile` 仅供本地联调（`auto_https off`、`:8080`、相对 root）。
+
+本目录是当时的运维交付物：systemd unit、备份/恢复演练脚本、发布/回滚脚本。
+依赖形态：单二进制 `blogfeed`（`CGO_ENABLED=0 go build -ldflags="-s -w" -o blogfeed ./cmd/blogfeed`）
 + SQLite + Caddy 自动 HTTPS，2C2G 单机；三个进程分别是常驻的 `blogfeed serve`、
 一次性的 `blogfeed crawl`（跑完退出、不注册发信 worker）、运维命令
 `blogfeed <运维子命令>`（如 `backup` / `migrate`，统一入口按子命令分发、无 `admin` 前缀）。
-
-> 注意：`deploy/systemd/` 下已有开发期的同名 unit 与 backup unit。两套 unit 同名，
-> **安装时只选一套，不要混装**；本目录这套为本次补齐的生产版（差异见第 3、7 节）。
-> 本次交付不改动任何已有文件（含 `deploy/Caddyfile`、`deploy/systemd/*`、docs 与 Go 代码）。
 
 ## 文件清单
 

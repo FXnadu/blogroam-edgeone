@@ -1,0 +1,13 @@
+# blogfeed-backup.timer · 每日一份快照，保留 BACKUP_RETENTION_DAYS=7 天（需求 5）
+# 03:10 错开整点抓取轮，RandomizedDelaySec 避免与同机其它定时任务撞点。
+[Unit]
+Description=BlogRoam backup · 每日一份
+
+[Timer]
+OnCalendar=*-*-* 03:10:00
+RandomizedDelaySec=300
+Persistent=true
+Unit=blogfeed-backup.service
+
+[Install]
+WantedBy=timers.target

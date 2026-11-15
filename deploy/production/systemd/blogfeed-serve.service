@@ -1,0 +1,39 @@
+# blogfeed-serve.service · 生产唯一口径（deploy/production/systemd/）
+# 常驻：Web API + 发信 worker + API 响应缓存 + 认领复查 + 缓存失效轮询。
+# 安装时**只装 deploy/production/systemd/ 这一套**，不要与 deploy/ 根目录、
+# deploy/systemd/ 两套同名 unit 混装（详见 deploy/production/README.md）。
+
+[Unit]
+Description=BlogRoam serve · Web API + 发信 worker + API 响应缓存
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=blogroam
+Group=blogroam
+# DB_PATH / MIGRATIONS_DIR 是相对路径，在此目录下解析。
+WorkingDirectory=/opt/blogroam
+# 同一份生产配置：EnvironmentFile 注入环境变量，BLOGROAM_CONFIG 让 config.Load 读取。
+EnvironmentFile=-/etc/blogroam.env
+Environment=BLOGROAM_CONFIG=/etc/blogroam.env
+# 略低于 MemoryMax，让 GC 先于 cgroup OOM kill 生效（X-05 假定值，需实测调整）。
+Environment=GOMEMLIMIT=400MiB
+ExecStart=/usr/local/bin/blogfeed serve
+Restart=on-failure
+RestartSec=5
+MemoryMax=512M
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=blogfeed-serve
+
+# 低成本加固。以下三项首次在预发验证通过后再启用（ProtectSystem=strict
+# 需要把 data/ 与备份目录加入 ReadWritePaths，未验证前不要打开）：
+NoNewPrivileges=true
+PrivateTmp=true
+# ProtectSystem=strict
+# ProtectHome=true
+# ReadWritePaths=/opt/blogroam/data /var/backups/blogroam
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,87 @@
+# Caddyfile · 生产站点（唯一生产口径）
+#
+# 与 deploy/Caddyfile 的区别：那份是本地联调版（auto_https off / :8080 / 相对 root），
+# 本文件用于 2C2G 单机生产：自动 HTTPS、绝对静态目录、结构化日志、安全响应头，
+# 并在反代层清洗 X-Forwarded-For（见下方说明）。
+#
+# 正式域名：blogroam.sumora.cn（后续切换为 blogroam.com，步骤见 README.md §7）。
+# 站点地址读环境变量 BLOGROAM_DOMAIN，未注入时用正式域名作默认值，
+# 因此单独 `caddy validate --config ...` 不会因缺变量而失败。
+# systemd 部署由 deploy/production/caddy.service.d-blogroam.conf 注入该变量。
+#
+# 前提：
+#   - 域名 A/AAAA 记录已指向本机，80/443 可达（自动 HTTPS 需要 80 或 TLS-ALPN 挑战）；
+#   - Astro 产物已在 /opt/blogroam/web（由 build-release.sh 把 web/dist/. 复制到发布包的 web/，
+#     故 index.html 直接在 web/ 下，没有再套一层 dist；改路径要同步改下面 root）；
+#   - Go serve 监听 127.0.0.1:8090；若改 HTTP_PORT，同步改下面两处 reverse_proxy 端口。
+{
+	# 默认开启自动 HTTPS。需要 ACME 到期通知时取消注释并注入环境变量：
+	# email {$ACME_EMAIL}
+	admin off
+}
+
+{$BLOGROAM_DOMAIN:blogroam.sumora.cn} {
+	# 结构化访问日志，滚动保留 7 天；目录需存在且 caddy 用户可写。
+	log {
+		output file /var/log/caddy/blogroam-access.log {
+			roll_size 10mb
+			roll_keep 7
+		}
+		format json
+	}
+
+	# 安全响应头。HSTS 只在本站点（自动 HTTPS）下发，勿在 http 本地联调版复制。
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		-Server
+	}
+
+	# web/public/mock/*.json 会被 astro build 原样复制进 dist，生产不对外。
+	# 前端默认也不请求（PUBLIC_USE_MOCK 默认关闭），这里再挡一层。
+	# 必须写成 handle 块：Caddy 的指令顺序里 handle 早于顶层 respond，
+	# 若用顶层的 `respond @matcher 404`，会被后面的兜底 handle 抢先处理。
+	handle /mock/* {
+		respond 404
+	}
+
+	# 关键：Go 的 clientIP() 取 X-Forwarded-For 首值，伪造值若能透传就能绕过
+	# 三档限流。这里显式把 XFF / XFP 覆盖为 Caddy 的 TCP 对端与真实 scheme
+	#（单机直连即真实客户端 IP），无需改 Go 代码。
+	#
+	# Caddy v2.11.9 实测（2026-11-15）：默认的 reverse_proxy 其实也会覆盖这两个
+	# 头（伪造 6.6.6.6 / https 时上游收到 127.0.0.1 / http），所以 Caddy 会对
+	# 下面两行报 "Unnecessary header_up" 警告。仍保留是为了 ① 不依赖不同发行版
+	# 打包的 Caddy 版本默认行为；② 把安全契约写明，避免被当成废配置删掉。
+	# 该警告不影响功能，validate 仍返回 Valid configuration。
+	#
+	# 若日后前面再挂 CDN / 额外反代，覆盖会把所有用户归到同一个代理 IP，
+	# 需改用 trusted_proxies / client_ip_headers 并同步改 Go 侧取可信跳数，
+	# 不要简单删除本行。
+	handle /api/* {
+		reverse_proxy 127.0.0.1:8090 {
+			header_up X-Forwarded-For {http.request.remote.host}
+			header_up X-Forwarded-Proto {http.request.scheme}
+		}
+	}
+
+	handle /healthz {
+		reverse_proxy 127.0.0.1:8090 {
+			header_up X-Forwarded-For {http.request.remote.host}
+			header_up X-Forwarded-Proto {http.request.scheme}
+		}
+	}
+
+	# 静态前端直发；Astro 是多页静态站，try_files 兜底到首页。
+	handle {
+		root * /opt/blogroam/web
+		# Astro 是多页站：/terms/ 实际文件是 terms/index.html。只写
+		# `try_files {path} /index.html` 会把所有子页面都兜底成首页（已实测），
+		# 必须补 {path}/index.html 这一跳；最后一项才是未匹配路径的首页兜底。
+		try_files {path} {path}/index.html /index.html
+		file_server
+	}
+}

@@ -1,3 +1,7 @@
+# ⚠️ 历史版本（开发期 / 本地联调）——生产安装请用 deploy/production/systemd/ 的同名 unit。
+# 三套 unit 同名（deploy/、deploy/systemd/、deploy/production/systemd/），混装会互相覆盖
+# （EnvironmentFile / GOMEMLIMIT / backup 路径不同）。分工口径见 X-05 §2 与 deploy/production/README.md。
+#
 # blogfeed-backup.timer · 每日一份快照（X-05 §4 / 需求 5：每日一致性快照，保留 7 天）
 
 [Unit]

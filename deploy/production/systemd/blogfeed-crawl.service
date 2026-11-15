@@ -1,0 +1,28 @@
+# blogfeed-crawl.service · 生产唯一口径（deploy/production/systemd/）
+# 一次性抓取轮，由 blogfeed-crawl.timer 每小时触发；与 serve 进程级隔离。
+# 本进程不注册发信 worker（F-11）：只写 notification_outbox，邮件 I/O 不进抓取关键路径。
+
+[Unit]
+Description=BlogRoam crawl · 一次性抓取轮（timer 每小时触发）
+After=blogfeed-serve.service
+
+[Service]
+Type=oneshot
+User=blogroam
+Group=blogroam
+WorkingDirectory=/opt/blogroam
+EnvironmentFile=-/etc/blogroam.env
+Environment=BLOGROAM_CONFIG=/etc/blogroam.env
+Environment=GOMEMLIMIT=400MiB
+ExecStart=/usr/local/bin/blogfeed crawl
+# T-2.14 要求两个 unit 都有 Restart；正常退出（0）不重启，单轮失败有限次重试，
+# 主要补抓仍靠下一轮 timer 与 backlog。Type=oneshot 的 Restart 需 systemd >= 254，
+# 旧版 systemd 请删掉这两行。
+Restart=on-failure
+RestartSec=5
+MemoryMax=512M
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=blogfeed-crawl
+NoNewPrivileges=true
+PrivateTmp=true

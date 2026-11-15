@@ -1,0 +1,22 @@
+# blogfeed-backup.service · 每日 WAL 一致性快照（T-5.2 / X-05 §4）
+# 相对 deploy/systemd/ 旧版的修复：补 User/Group、补 BLOGROAM_CONFIG、
+# 备份目录改绝对路径 /var/backups/blogroam（与 backup.sh 的默认 BACKUP_DIR 一致）。
+# blogfeed backup 内部执行 VACUUM INTO；**禁止直接复制 .db 主文件**（需求 4.4）。
+# 上线前先创建目录：sudo install -d -o blogroam -g blogroam -m 0750 /var/backups/blogroam
+
+[Unit]
+Description=BlogRoam backup · 每日一致性快照（VACUUM INTO）
+After=blogfeed-serve.service
+
+[Service]
+Type=oneshot
+User=blogroam
+Group=blogroam
+WorkingDirectory=/opt/blogroam
+EnvironmentFile=-/etc/blogroam.env
+Environment=BLOGROAM_CONFIG=/etc/blogroam.env
+ExecStart=/usr/local/bin/blogfeed backup /var/backups/blogroam
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=blogfeed-backup
+NoNewPrivileges=true
