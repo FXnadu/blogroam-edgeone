@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 190" width="1120" height="380" role="img" aria-labelledby="title desc">
+  <title id="title">BlogRoam 漫游路径辅助图形示例</title>
+  <desc id="desc">120 像素以上场景使用。路径从主标识 32 单位网格的出口角坐标 26,32 出发，线宽与 BR 笔画一致；此路径不属于小尺寸核心标识。</desc>
+  <g id="primary-mark" transform="translate(24 35) scale(3.75)">
+    <path d="M12 0H20C26.627 0 32 5.373 32 12V26C32 29.314 29.314 32 26 32H12C5.373 32 0 26.627 0 20V12C0 5.373 5.373 0 12 0Z" fill="#1a1c1e"/>
+    <g transform="translate(4 4)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4.6 5V19"/>
+      <path d="M4.6 5H7.8A2.7 2.8 0 0 1 7.8 10.6H4.6"/>
+      <path d="M4.6 11H7.9A2.7 4 0 0 1 7.9 19H4.6"/>
+      <path d="M13 5V19"/>
+      <path d="M13 5H15.9A2.7 2.8 0 0 1 15.9 10.6H13"/>
+      <path d="M17.4 11.3L19.4 19"/>
+    </g>
+  </g>
+  <g id="roam-trail" fill="none" stroke="#3e5a78" stroke-width="7.5" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M121.5 155C164 187 197 124 244 142S329 169 372 119S459 105 518 54"/>
+  </g>
+  <circle id="roam-destination" cx="518" cy="54" r="6" fill="#3e5a78"/>
+</svg>

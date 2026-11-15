@@ -53,8 +53,15 @@ pnpm-debug.log*
 Thumbs.db
 desktop.ini
 
+# ---------- 草稿 / 本地临时产物 ----------
+# 只忽略新增草稿；已入库的 drafts/rssadapter 需 git rm --cached 才会停止跟踪
+/drafts/
+
 # ---------- 本地工具状态 ----------
 .workbuddy/
+# Trae IDE 本地产物（设计稿分享包等），不入库
+.trae/
+.trae-html-share-packages/
 # 本地 Go 工具链与构建缓存（drafts 阶段用，不入库）
 /.tools/
 .tools/

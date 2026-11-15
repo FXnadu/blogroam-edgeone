@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 30 30" width="512" height="512" role="img" aria-labelledby="title desc">
+  <title id="title">BlogRoam 主标识矢量母版</title>
+  <desc id="desc">30 单位网格。三个主圆角为 12 单位，右下角为 10.5 单位；BR 为 2 单位单线路径，不依赖字体且始终保持水平。</desc>
+  <g id="brand-frame">
+    <path d="M12 0H18C24.627 0 30 5.373 30 12V19.5C30 25.299 25.299 30 19.5 30H12C5.373 30 0 24.627 0 18V12C0 5.373 5.373 0 12 0Z" fill="#1a1c1e" />
+  </g>
+  <g id="br-monogram" transform="translate(5.5 5.5) scale(0.7916667)" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path id="letter-b-stem" d="M4.6 5v14" />
+    <path id="letter-b-upper" d="M4.6 5h3.2a2.7 2.8 0 0 1 0 5.6H4.6" />
+    <path id="letter-b-lower" d="M4.6 11h3.3a2.7 4 0 0 1 0 8H4.6" />
+    <path id="letter-r-stem" d="M13 5v14" />
+    <path id="letter-r-upper" d="M13 5h2.9a2.7 2.8 0 0 1 0 5.6H13" />
+    <path id="letter-r-leg" d="M17.4 11.3 19.4 19" />
+  </g>
+</svg>

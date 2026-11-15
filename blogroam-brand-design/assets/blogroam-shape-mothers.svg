@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 90 30" width="900" height="300" color="#1a1c1e" role="img" aria-labelledby="title desc">
+  <title id="title">BlogRoam 三种圆润四边形母形</title>
+  <desc id="desc">A 为轻不对称收角方形，B 为上窄下宽圆角梯形，C 为六段三次贝塞尔曲线构成的自由卵石形。三组均使用 30 乘 30 局部坐标系。</desc>
+  <g id="mother-a" fill="currentColor">
+    <path d="M12 0H18C24.627 0 30 5.373 30 12V19.5C30 25.299 25.299 30 19.5 30H12C5.373 30 0 24.627 0 18V12C0 5.373 5.373 0 12 0Z" />
+  </g>
+  <g id="mother-b" transform="translate(30 0)" fill="currentColor">
+    <path d="M11.25 3.5H18.75C21.75 3.5 24 5.5 24.75 8.5L27 19.5C27.75 23.5 24.75 26.5 20.75 26.5H9.25C5.25 26.5 2.25 23.5 3 19.5L5.25 8.5C6 5.5 8.25 3.5 11.25 3.5Z" />
+  </g>
+  <g id="mother-c" transform="translate(60 0)" fill="currentColor">
+    <path d="M10.44 3.72C14.76 2.76 20.52 3.24 23.88 5.64C27.24 8.04 28.2 12.36 27.24 17.16C26.28 22.92 22.44 26.28 17.16 26.76C11.88 27.24 7.08 26.28 4.68 22.44C1.8 18.12 2.28 11.88 4.68 7.56C6.12 5.16 8.04 4.2 10.44 3.72Z" />
+  </g>
+</svg>
