@@ -50,6 +50,16 @@ node static-preview/server.js
 `http://127.0.0.1:8090`（先启动 `go run ./cmd/serve`）；生产环境由 `deploy/Caddyfile`
 反代同一路径，前后端同源，无需跨域配置。
 
+两点本地联调注意（都已在配置 / 文档层处理，遇到症状时对号入座）：
+
+1. **代理会还原 Host 头**：Vite 内置代理默认把 Host 改写成代理目标，而后端同源校验
+   （X-04 S-04）拿浏览器 `Origin` 对比请求 `Host`，不一致就 403 `E-90-04`——表现为
+   dev 下「发送验证码 / 登录 / 退出 / 绑定」等一切写请求全部失败。`astro.config.mjs`
+   的 `proxyOptions()` 已在转发时把 Host 改回浏览器原始请求的 host，勿删。
+2. **COOKIE_SECURE**：后端默认 `true`（X-05）。`http://localhost` 下 Chrome / Edge 可
+   存 Secure cookie，但用局域网 IP 访问 dev server（`host: true`）会被浏览器拒收、
+   登录态存不住；本地 http 联调可 `COOKIE_SECURE=false go run ./cmd/serve`。
+
 需要离线看效果时设 `PUBLIC_USE_MOCK=1`，`src/lib/api.ts` 会改读 `public/mock/*.json`
 （同源引用 `testdata/api/v1/`）。`static-preview/` 是独立的免构建静态预览，
 始终使用 mock 数据，仅用于效果验证，不参与联调。
