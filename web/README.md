@@ -58,3 +58,33 @@ node static-preview/server.js
 
 - 不碰 Go 代码
 - 接口需求已通过文档和共享 fixtures 同步给 A
+
+## SEO / GEO 产物
+
+站点元信息、页面清单、AI 爬虫白名单与「关键信息表达」集中在 `src/lib/seo.ts`；
+`Layout.astro` 与下列端点共用同一份定义，避免多份说明互相矛盾：
+
+| 产物 | 来源 | 作用 |
+| --- | --- | --- |
+| `/robots.txt` | `src/pages/robots.txt.ts` | 通用 + 15 个 AI 爬虫共用规则；屏蔽 `/api/`、`/mock/`；指向 sitemap 与 llms 版本 |
+| `/sitemap.xml` | `src/pages/sitemap.xml.ts` | 只列 `indexable` 的公开页面，不含私有页与动态博客详情页 |
+| `/llms.txt` | `src/pages/llms.txt.ts` | 面向生成式引擎的简要索引、内容边界与 AI 引用规范 |
+| `/llms-full.txt` | `src/pages/llms-full.txt.ts` | 完整站点说明、数据口径与 AI 使用指南 |
+
+**站点地址**：`PUBLIC_SITE_URL` 优先，回落 `PUBLIC_BASE_URL`（X-05 §1.2 已有键）。
+正式发布由 `deploy/production/build-release.sh` 注入并校验 `sitemap.xml` 确实使用了它；
+本地未注入时 canonical / OG / sitemap / llms 里的链接降级为相对路径，仍可检查结构。
+
+**页面元信息**：`Layout.astro` 按实际路由输出 canonical、description、OG/Twitter、
+JSON-LD 与私有页 `noindex`（登录、账号、关注、我的、隐藏清单、后台、运营看板）。首页与博客
+详情页是纯 CSR 岛屿，各补一条视觉不占位的静态 h1 兜底；脚本可用时详情页会移除
+兜底节点，避免与岛屿渲染的真实 h1 重复。
+
+**GEO 范围**：本站只取公开 RSS 元数据、不转载正文，文章版权归原作者。因此不生成
+文章级 `BlogPosting`、Markdown 文章页或 `llms-ctx*.txt`，也不提供站内 RSS；llms
+文件明确要求 AI 引用文章时链接到作者原文。
+
+**验证**：`npm run build` 后确认 `dist/robots.txt`、`dist/sitemap.xml`、
+`dist/llms.txt`、`dist/llms-full.txt` 存在；抽查 `dist/index.html` 的 canonical /
+`og:*` / `application/ld+json`、`dist/admin/index.html` 的 `noindex`，并确认各页
+JSON-LD 可被 `JSON.parse`。`static-preview/` 是独立预览、不参与发布，故不同步这些产物。

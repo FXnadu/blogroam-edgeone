@@ -11,6 +11,16 @@ export async function getStaticPaths() {
 const { id } = Astro.params;
 ---
 
-<Layout title="博客详情 | 博客漫游">
+<Layout
+  title="博客详情 | 博客漫游"
+  description="查看已收录独立博客的资料、站点链接、收录状态与最近文章列表；文章版权归原作者，点开卡片直达原文。"
+>
+  {/* 详情内容由岛屿 CSR 渲染，JS 可用时会生成以博客名为文本的真实 h1。
+      这里给不执行脚本的爬虫与读屏器一条静态兜底；脚本可用即移除，
+      保证页面始终只有一个 h1，视觉零变化。 */}
+  <h1 id="blog-detail-fallback-title" class="sr-only">博客详情 · 博客漫游</h1>
   {id ? <BlogDetailIsland id={id} /> : <p class="empty">博客 ID 缺失</p>}
+  <script is:inline>
+    document.getElementById('blog-detail-fallback-title')?.remove();
+  </script>
 </Layout>

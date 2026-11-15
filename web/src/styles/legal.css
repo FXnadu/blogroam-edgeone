@@ -8,14 +8,14 @@
   max-width: 780px;
 }
 
-/* 页首元信息行：日期与适用范围，等宽小字，弱于正文。 */
+/* 页首元信息行：日期与适用范围，小字弱于正文。
+   内容含中文，不用等宽栈（等宽字体没有汉字，会回退成系统宋体）。 */
 .legal-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 6px 8px;
   margin: 18px 0 0;
   color: var(--ink-mute);
-  font-family: var(--font-mono);
   font-size: 12px;
   letter-spacing: 0.01em;
 }
