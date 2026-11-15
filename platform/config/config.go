@@ -133,6 +133,11 @@ type Config struct {
 	// ClaimReviewInterval 复查间隔（本文 2026-11-14 补登记，默认 24h 假定值）。
 	ClaimReviewInterval time.Duration
 
+	// ---- 注销冷静期执行（F-04 v0.13）----
+	// DeletionScanInterval 后台扫描到期注销账号的间隔（默认 1h）。
+	// 冷静期 7 天，1h 扫描精度足够，且避免频繁查库。
+	DeletionScanInterval time.Duration
+
 	// ---- 关注 / 隐藏（F-13 / F-14 / X-05 §1.2）----
 	// FollowMaxCount 单用户关注上限（FOLLOW_MAX_COUNT，默认 200）。
 	// 给小内存单机确定容量上界，并防止脚本无限灌关注关系行。
@@ -203,6 +208,8 @@ const (
 	DefaultRateLimitLoose      = 300
 	DefaultClaimMissThreshold  = 3
 	DefaultClaimReviewInterval = 24 * time.Hour
+	// F-04 v0.13：注销冷静期后台扫描间隔（X-05 DELETION_SCAN_INTERVAL，默认 1h）。
+	DefaultDeletionScanInterval = 1 * time.Hour
 	// F-13：单用户关注上限（X-05 FOLLOW_MAX_COUNT）。
 	DefaultFollowMaxCount = 200
 	// F-14：单用户隐藏上限（X-05 BLOCK_MAX_COUNT）。
@@ -331,13 +338,14 @@ func Load() (*Config, error) {
 		SmtpFrom:     get("SMTP_FROM", ""),
 		SmtpFromName: get("SMTP_FROM_NAME", DefaultSmtpFromName),
 
-		RateLimitStrict:     getInt("RATE_LIMIT_STRICT", DefaultRateLimitStrict),
-		RateLimitMedium:     getInt("RATE_LIMIT_MEDIUM", DefaultRateLimitMedium),
-		RateLimitLoose:      getInt("RATE_LIMIT_LOOSE", DefaultRateLimitLoose),
-		ClaimMissThreshold:  getInt("CLAIM_MISS_THRESHOLD", DefaultClaimMissThreshold),
-		ClaimReviewInterval: getDuration("CLAIM_REVIEW_INTERVAL", DefaultClaimReviewInterval),
-		FollowMaxCount:      getInt("FOLLOW_MAX_COUNT", DefaultFollowMaxCount),
-		BlockMaxCount:       getInt("BLOCK_MAX_COUNT", DefaultBlockMaxCount),
+		RateLimitStrict:      getInt("RATE_LIMIT_STRICT", DefaultRateLimitStrict),
+		RateLimitMedium:      getInt("RATE_LIMIT_MEDIUM", DefaultRateLimitMedium),
+		RateLimitLoose:       getInt("RATE_LIMIT_LOOSE", DefaultRateLimitLoose),
+		ClaimMissThreshold:   getInt("CLAIM_MISS_THRESHOLD", DefaultClaimMissThreshold),
+		ClaimReviewInterval:  getDuration("CLAIM_REVIEW_INTERVAL", DefaultClaimReviewInterval),
+		DeletionScanInterval: getDuration("DELETION_SCAN_INTERVAL", DefaultDeletionScanInterval),
+		FollowMaxCount:       getInt("FOLLOW_MAX_COUNT", DefaultFollowMaxCount),
+		BlockMaxCount:        getInt("BLOCK_MAX_COUNT", DefaultBlockMaxCount),
 	}, nil
 }
 

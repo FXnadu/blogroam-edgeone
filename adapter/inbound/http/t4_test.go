@@ -507,8 +507,61 @@ func TestNotificationsAndClaimEndpoints(t *testing.T) {
 	}
 }
 
-// ---- 博客自填分类（迁移 0010）：文章 tag 仍拒绝，分类可写可读 ----
-func TestBlogClassificationEndpoints(t *testing.T) {
+func TestSubmissionIconEndpoints(t *testing.T) {
+	env := newTestEnv(t)
+	p := who("u1", "blogger")
+
+	rec := doReq(env.handler, http.MethodPost, "/api/v1/submissions",
+		`{"blog_name":"B","site_url":"https://icon.invalid/","feed_url":"https://icon.invalid/f.xml","icon_url":"javascript:alert(1)"}`, p)
+	if rec.Code != http.StatusBadRequest || errCode(t, rec) != "E-06-01" {
+		t.Fatalf("非法网站头像 = %d / %s", rec.Code, rec.Body.String())
+	}
+
+	rec = doReq(env.handler, http.MethodPost, "/api/v1/submissions",
+		`{"blog_name":"B","site_url":"https://icon.invalid/","feed_url":"https://icon.invalid/f.xml","icon_url":"https://icon.invalid/favicon.ico"}`, p)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("带网站头像提交 = %d / %s", rec.Code, rec.Body.String())
+	}
+	var created map[string]any
+	_ = json.NewDecoder(rec.Body).Decode(&created)
+	id, _ := created["id"].(string)
+	if id == "" {
+		t.Fatal("create 响应缺 id")
+	}
+
+	rec = doReq(env.handler, http.MethodGet, "/api/v1/submissions/mine", "", p)
+	var page struct {
+		Items []struct {
+			ID      string `json:"id"`
+			IconURL string `json:"icon_url"`
+		} `json:"items"`
+	}
+	_ = json.NewDecoder(rec.Body).Decode(&page)
+	if len(page.Items) != 1 || page.Items[0].ID != id || page.Items[0].IconURL != "https://icon.invalid/favicon.ico" {
+		t.Fatalf("网站头像投影 = %+v", page.Items)
+	}
+
+	rec = doReq(env.handler, http.MethodPost, "/api/v1/admin/submissions/"+id+"/decide",
+		`{"approve":false,"reason":"请修改头像"}`, who("admin1", "admin"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("拒绝申请 = %d / %s", rec.Code, rec.Body.String())
+	}
+	rec = doReq(env.handler, http.MethodPatch, "/api/v1/submissions/"+id,
+		`{"icon_url":"https://cdn.example.com/icon.svg"}`, p)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("修改网站头像 = %d / %s", rec.Code, rec.Body.String())
+	}
+	var patched struct {
+		IconURL string `json:"icon_url"`
+	}
+	_ = json.NewDecoder(rec.Body).Decode(&patched)
+	if patched.IconURL != "https://cdn.example.com/icon.svg" {
+		t.Fatalf("修改后的网站头像 = %q", patched.IconURL)
+	}
+}
+
+// ---- 博客自填标签（迁移 0016）：文章 tag 仍拒绝，博客标签可写可读 ----
+func TestBlogTagsEndpoints(t *testing.T) {
 	env := newTestEnv(t)
 	p := who("u1", "blogger")
 
@@ -519,10 +572,10 @@ func TestBlogClassificationEndpoints(t *testing.T) {
 		t.Fatalf("带 tags 提交 = %d / %s", rec.Code, rec.Body.String())
 	}
 
-	// 带自填分类提交 → 201；标签在服务端规范化（去空、去重）。
+	// 带自填标签提交 → 201；标签在服务端规范化（去空、去重）。
 	rec = doReq(env.handler, http.MethodPost, "/api/v1/submissions",
 		`{"blog_name":"我的博客","site_url":"https://x.invalid/","feed_url":"https://x.invalid/f.xml",
-		  "blog_type":"技术随笔","blog_tags":"Go, 前端、Go"}`, p)
+		  "blog_tags":"技术随笔, Go, 前端、Go"}`, p)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("带分类提交 = %d / %s", rec.Code, rec.Body.String())
 	}
@@ -533,27 +586,26 @@ func TestBlogClassificationEndpoints(t *testing.T) {
 		t.Fatal("create 响应缺 id")
 	}
 
-	// 我的申请投影带出分类。
+	// 我的申请投影带出博客标签。
 	rec = doReq(env.handler, http.MethodGet, "/api/v1/submissions/mine", "", p)
 	var page struct {
 		Items []struct {
-			BlogType string   `json:"blog_type"`
 			BlogTags []string `json:"blog_tags"`
 		} `json:"items"`
 	}
 	_ = json.NewDecoder(rec.Body).Decode(&page)
-	if len(page.Items) != 1 || page.Items[0].BlogType != "技术随笔" ||
-		len(page.Items[0].BlogTags) != 2 || page.Items[0].BlogTags[0] != "Go" || page.Items[0].BlogTags[1] != "前端" {
-		t.Fatalf("分类投影 = %+v", page.Items)
+	if len(page.Items) != 1 || len(page.Items[0].BlogTags) != 3 ||
+		page.Items[0].BlogTags[0] != "技术随笔" || page.Items[0].BlogTags[1] != "Go" || page.Items[0].BlogTags[2] != "前端" {
+		t.Fatalf("博客标签投影 = %+v", page.Items)
 	}
 
-	// PATCH 携带 tags 仍被拒；blog_type / blog_tags 才是合法键。
+	// PATCH 携带 tags 仍被拒；blog_tags 才是合法键。
 	rec = doReq(env.handler, http.MethodPatch, "/api/v1/submissions/"+id, `{"tags":["x"]}`, p)
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("PATCH 带 tags = %d / %s", rec.Code, rec.Body.String())
 	}
 
-	// 后台加源：tags 拒绝（E-08-04），自填分类放行并落库。
+	// 后台加源：tags 拒绝（E-08-04），自填标签放行并落库。
 	admin := who("admin1", "admin")
 	rec = doReq(env.handler, http.MethodPost, "/api/v1/admin/sources",
 		`{"blog_name":"A","site_url":"https://a.invalid/","feed_url":"https://a.invalid/f.xml","tags":["x"]}`, admin)
@@ -562,16 +614,16 @@ func TestBlogClassificationEndpoints(t *testing.T) {
 	}
 	rec = doReq(env.handler, http.MethodPost, "/api/v1/admin/sources",
 		`{"blog_name":"A","site_url":"https://a.invalid/","feed_url":"https://a.invalid/f.xml",
-		  "blog_type":"生活记录","blog_tags":"摄影、旅行"}`, admin)
+		  "blog_tags":"生活记录、摄影、旅行"}`, admin)
 	if rec.Code != http.StatusCreated {
-		t.Fatalf("后台加源带分类 = %d / %s", rec.Code, rec.Body.String())
+		t.Fatalf("后台加源带博客标签 = %d / %s", rec.Code, rec.Body.String())
 	}
-	var gotType, gotTags string
-	if err := env.db.Read().QueryRow(`SELECT blog_type, blog_tags FROM blogs WHERE name='A'`).
-		Scan(&gotType, &gotTags); err != nil {
+	var gotTags string
+	if err := env.db.Read().QueryRow(`SELECT blog_tags FROM blogs WHERE name='A'`).
+		Scan(&gotTags); err != nil {
 		t.Fatal(err)
 	}
-	if gotType != "生活记录" || gotTags != "摄影,旅行" {
-		t.Fatalf("后台加源分类落库 = %q / %q", gotType, gotTags)
+	if gotTags != "生活记录,摄影,旅行" {
+		t.Fatalf("后台加源标签落库 = %q", gotTags)
 	}
 }

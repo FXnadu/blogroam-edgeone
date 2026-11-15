@@ -27,7 +27,7 @@ import (
 var _ directory.Store = (*Repository)(nil)
 
 const blogCols = `b.id, b.no, b.name, b.site_url, b.status, b.description, b.icon_url,
-	b.blog_type, b.blog_tags, b.last_success_at, b.created_at, b.origin`
+	b.blog_tags, b.last_success_at, b.created_at, b.origin, b.archived_at`
 
 // ListBlogs 返回目录一页（last_success_at 倒序，无值排最后）。
 func (r *Repository) ListBlogs(ctx context.Context, q directory.ListQuery) ([]*directory.BlogCard, error) {
@@ -53,10 +53,10 @@ FROM blogs b`
 	WHERE a2.blog_id = b.id AND t2.tag = ? AND a2.published_at >= ?)`)
 		args = append(args, q.Tag, since)
 	}
-	if q.BlogType != "" {
-		// 博客自填类型精确过滤（迁移 0010）：与派生 tag 是不同数据源，可叠加。
-		conds = append(conds, `b.blog_type = ?`)
-		args = append(args, q.BlogType)
+	if q.BlogTag != "" {
+		// 博客自填标签按完整逗号边界整项过滤（迁移 0016）：与派生 tag 是不同数据源，可叠加。
+		conds = append(conds, `instr(',' || b.blog_tags || ',', ',' || ? || ',') > 0`)
+		args = append(args, q.BlogTag)
 	}
 	if q.Q != "" {
 		// 成员搜索：博客名 / 站点地址 / 简介三个字段任一命中（与文章搜索
@@ -256,16 +256,17 @@ func (r *Repository) NosOf(ctx context.Context, ids []model.BlogID) (map[model.B
 // scanBlogCard 扫描一行目录投影（兼容 *sql.Rows 与 *sql.Row）。
 func scanBlogCard(s scanner) (*directory.BlogCard, error) {
 	var (
-		b       model.Blog
-		no      sql.NullInt64
-		des     sql.NullString
-		icon    sql.NullString
-		lastOk  sql.NullInt64
-		created sql.NullInt64
-		claimed sql.NullInt64
+		b          model.Blog
+		no         sql.NullInt64
+		des        sql.NullString
+		icon       sql.NullString
+		lastOk     sql.NullInt64
+		created    sql.NullInt64
+		claimed    sql.NullInt64
+		archivedAt sql.NullInt64
 	)
 	if err := s.Scan(&b.ID, &no, &b.Name, &b.SiteURL, &b.Status, &des, &icon,
-		&b.BlogType, &b.BlogTags, &lastOk, &created, &b.Origin, &claimed); err != nil {
+		&b.BlogTags, &lastOk, &created, &b.Origin, &archivedAt, &claimed); err != nil {
 		return nil, err
 	}
 	b.No = no.Int64
@@ -273,6 +274,7 @@ func scanBlogCard(s scanner) (*directory.BlogCard, error) {
 	b.IconURL = icon.String
 	b.LastSuccessAt = lastOk.Int64
 	b.CreatedAt = created.Int64
+	b.ArchivedAt = archivedAt.Int64
 	return &directory.BlogCard{Blog: b, Claimed: claimed.Int64 != 0}, nil
 }
 

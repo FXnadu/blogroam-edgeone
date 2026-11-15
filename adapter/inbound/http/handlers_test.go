@@ -291,8 +291,8 @@ func TestHandleBlogsQuery(t *testing.T) {
 	srv := httptest.NewServer(New(testDeps(t, fr, dir)))
 	defer srv.Close()
 
-	// 成员搜索关键词透传到 ListQuery.Q，并做 trim；tag/type 照旧可叠加。
-	resp, err := http.Get(srv.URL + "/api/v1/blogs?q=%20n-b1%20&type=%20%E6%8A%80%E6%9C%AF%20")
+	// 成员搜索关键词透传到 ListQuery.Q，并做 trim；blog_tag 可与之叠加。
+	resp, err := http.Get(srv.URL + "/api/v1/blogs?q=%20n-b1%20&blog_tag=%20%E6%8A%80%E6%9C%AF%20")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -300,8 +300,8 @@ func TestHandleBlogsQuery(t *testing.T) {
 	if dir.lastQuery.Q != "n-b1" {
 		t.Fatalf("q = %q, want n-b1", dir.lastQuery.Q)
 	}
-	if dir.lastQuery.BlogType != "技术" {
-		t.Fatalf("type = %q, want 技术", dir.lastQuery.BlogType)
+	if dir.lastQuery.BlogTag != "技术" {
+		t.Fatalf("blog_tag = %q, want 技术", dir.lastQuery.BlogTag)
 	}
 }
 

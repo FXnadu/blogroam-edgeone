@@ -35,17 +35,17 @@ const (
 // Submission 是 submissions 表的能力专属模型（结构 §4.1）。
 // AutoCheckResult 存 CheckResult 的 JSON；**不存在 tags（文章 tag）字段**——
 // 文章 tag 一律由 F-10 从 feed 抓取派生（需求 v0.3 / F-2.5）。
-// BlogType / BlogTags 是**博客自填分类**，与文章 tag 是两套数据（迁移 0010）。
+// BlogTags 是**博客自填标签**，与文章 tag 是两套数据（迁移 0016）。
 type Submission struct {
 	ID              string
 	UserID          string
 	BlogName        string
 	SiteURL         string
 	FeedURL         string // 规范化值（C-11 唯一键）
+	IconURL         string // 用户填写的网站头像地址；空 = 抓取时自动发现
 	AuthorName      string
 	Description     string
 	Contact         string
-	BlogType        string // 自填博客类型（自由文本）
 	BlogTags        string // 自填博客标签，规范化后的逗号分隔纯文本
 	Status          Status
 	AutoCheckResult string // JSON
@@ -58,7 +58,6 @@ type Submission struct {
 // Classification 是管理员审核时可覆盖的分类值（F-06 §6 / F-08 §6）。
 // 指针语义：nil = 不修改；非 nil（含空串）= 覆盖 / 清空。
 type Classification struct {
-	BlogType *string
 	BlogTags *string
 }
 
@@ -91,15 +90,15 @@ func fromPort(r port.FeedCheckResult) CheckResult {
 
 // Input 是提交 / 编辑表单字段。
 // **没有 tags（文章 tag）**：文章 tag 只由 feed 抓取派生，出现即拒绝（X-01 §2）；
-// BlogType / BlogTags 是博主自填的**博客分类**，二者不得混用。
+// BlogTags 是博主自填的**博客标签**，二者不得混用。
 type Input struct {
 	BlogName    string
 	SiteURL     string
 	FeedURL     string
+	IconURL     string
 	AuthorName  string
 	Description string
 	Contact     string
-	BlogType    string
 	BlogTags    string
 }
 
@@ -187,17 +186,17 @@ func (uc *UseCase) Create(ctx context.Context, p *model.Principal, in Input) (*S
 	cr := fromPort(res)
 	now := uc.clock.Now().Unix()
 	// validate 已通过，此处 normalize 不会失败；仍保留错误分支防止未来放宽校验。
-	blogType, blogTags, err := NormalizeClassification(in.BlogType, in.BlogTags)
+	blogTags, err := NormalizeBlogTags(in.BlogTags)
 	if err != nil {
 		return nil, nil, ErrInvalidInput
 	}
 	s := &Submission{
 		ID: uc.newID(), UserID: p.ID.String(),
 		BlogName: strings.TrimSpace(in.BlogName), SiteURL: strings.TrimSpace(in.SiteURL),
-		FeedURL: feedURL, AuthorName: strings.TrimSpace(in.AuthorName),
+		FeedURL: feedURL, IconURL: strings.TrimSpace(in.IconURL), AuthorName: strings.TrimSpace(in.AuthorName),
 		Description: strings.TrimSpace(in.Description), Contact: strings.TrimSpace(in.Contact),
-		BlogType: blogType, BlogTags: blogTags,
-		Status: StatusDraft, AutoCheckResult: mustJSON(cr), CreatedAt: now,
+		BlogTags: blogTags,
+		Status:   StatusDraft, AutoCheckResult: mustJSON(cr), CreatedAt: now,
 	}
 	if cr.Passed() {
 		s.Status = StatusPendingReview
@@ -217,9 +216,9 @@ func (uc *UseCase) Patch(ctx context.Context, p *model.Principal, id string, fie
 		return nil, err
 	}
 	in := Input{
-		BlogName: s.BlogName, SiteURL: s.SiteURL, FeedURL: s.FeedURL,
+		BlogName: s.BlogName, SiteURL: s.SiteURL, FeedURL: s.FeedURL, IconURL: s.IconURL,
 		AuthorName: s.AuthorName, Description: s.Description, Contact: s.Contact,
-		BlogType: s.BlogType, BlogTags: s.BlogTags,
+		BlogTags: s.BlogTags,
 	}
 	for k, v := range fields {
 		switch k {
@@ -229,14 +228,14 @@ func (uc *UseCase) Patch(ctx context.Context, p *model.Principal, id string, fie
 			in.SiteURL = v
 		case "feed_url":
 			in.FeedURL = v
+		case "icon_url":
+			in.IconURL = v
 		case "author_name":
 			in.AuthorName = v
 		case "description":
 			in.Description = v
 		case "contact":
 			in.Contact = v
-		case "blog_type":
-			in.BlogType = v
 		case "blog_tags":
 			in.BlogTags = v
 		}
@@ -244,17 +243,18 @@ func (uc *UseCase) Patch(ctx context.Context, p *model.Principal, id string, fie
 	if err := validate(in); err != nil {
 		return nil, ErrInvalidInput
 	}
-	blogType, blogTags, err := NormalizeClassification(in.BlogType, in.BlogTags)
+	blogTags, err := NormalizeBlogTags(in.BlogTags)
 	if err != nil {
 		return nil, ErrInvalidInput
 	}
 	s.BlogName = strings.TrimSpace(in.BlogName)
 	s.SiteURL = strings.TrimSpace(in.SiteURL)
 	s.FeedURL = strings.TrimSpace(in.FeedURL)
+	s.IconURL = strings.TrimSpace(in.IconURL)
 	s.AuthorName = strings.TrimSpace(in.AuthorName)
 	s.Description = strings.TrimSpace(in.Description)
 	s.Contact = strings.TrimSpace(in.Contact)
-	s.BlogType, s.BlogTags = blogType, blogTags
+	s.BlogTags = blogTags
 	if err := uc.store.Save(ctx, s); err != nil {
 		return nil, err
 	}
@@ -342,19 +342,12 @@ func (uc *UseCase) DecideWithClassification(ctx context.Context, id, reviewer st
 	if !approve && reason == "" {
 		return nil, ErrNeedReason
 	}
-	if c != nil && (c.BlogType != nil || c.BlogTags != nil) {
-		t, tags := s.BlogType, s.BlogTags
-		if c.BlogType != nil {
-			t = *c.BlogType
-		}
-		if c.BlogTags != nil {
-			tags = *c.BlogTags
-		}
-		nt, ntags, err := NormalizeClassification(t, tags)
+	if c != nil && c.BlogTags != nil {
+		ntags, err := NormalizeBlogTags(*c.BlogTags)
 		if err != nil {
 			return nil, ErrInvalidInput
 		}
-		s.BlogType, s.BlogTags = nt, ntags
+		s.BlogTags = ntags
 		if err := uc.store.Save(ctx, s); err != nil {
 			return nil, err
 		}
@@ -424,11 +417,10 @@ func normalizedFeed(r port.FeedCheckResult, fallback string) string {
 	return strings.TrimSpace(fallback)
 }
 
-// 博客自填分类的长度 / 个数上限（X-01 §2；自由文本，不做同义归一）。
+// 博客自填标签的长度 / 个数上限（X-01 §2；自由文本，不做同义归一）。
 const (
-	MaxBlogTypeRunes = 40
-	MaxBlogTagRunes  = 20
-	MaxBlogTags      = 5
+	MaxBlogTagRunes = 40
+	MaxBlogTags     = 6
 )
 
 // BlogTagsOf 把规范化后的逗号分隔串还原为标签数组（供 API 投影使用）。
@@ -472,20 +464,6 @@ func NormalizeBlogTags(raw string) (string, error) {
 	return strings.Join(out, ","), nil
 }
 
-// NormalizeClassification 是博客自填分类的唯一规范化入口，供入驻 POST/PATCH、
-// 管理员审核覆盖、后台加源与资料编辑共用，避免多处口径漂移。
-func NormalizeClassification(blogType, blogTags string) (string, string, error) {
-	t := strings.TrimSpace(blogType)
-	if len([]rune(t)) > MaxBlogTypeRunes || strings.ContainsAny(t, "\r\n") {
-		return "", "", ErrInvalidInput
-	}
-	tags, err := NormalizeBlogTags(blogTags)
-	if err != nil {
-		return "", "", err
-	}
-	return t, tags, nil
-}
-
 func validate(in Input) error {
 	if s := strings.TrimSpace(in.BlogName); s == "" || len([]rune(s)) > 100 {
 		return ErrInvalidInput
@@ -493,11 +471,15 @@ func validate(in Input) error {
 	if !validHTTPURL(in.SiteURL) || !validHTTPURL(in.FeedURL) {
 		return ErrInvalidInput
 	}
+	if iconURL := strings.TrimSpace(in.IconURL); iconURL != "" &&
+		(len([]rune(iconURL)) > 500 || !validHTTPURL(iconURL)) {
+		return ErrInvalidInput
+	}
 	if len([]rune(in.AuthorName)) > 100 || len([]rune(in.Description)) > 500 ||
 		len([]rune(in.Contact)) > 200 {
 		return ErrInvalidInput
 	}
-	if _, _, err := NormalizeClassification(in.BlogType, in.BlogTags); err != nil {
+	if _, err := NormalizeBlogTags(in.BlogTags); err != nil {
 		return err
 	}
 	return nil

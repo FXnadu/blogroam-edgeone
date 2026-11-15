@@ -406,8 +406,7 @@
 
   /* ---------------------- 认领后的资料 / Feed 维护 ------------------------
    * 后端 PATCH 白名单不校验 name / site_url，前端必须先挡一层；
-   * blog_type / blog_tags 的限额与服务端 NormalizeClassification 对齐，
-   * 且 blog_tags 提交的是逗号串（Blog.blog_tags 读出来是数组）。
+   * blog_tags 的限额与服务端对齐，且提交的是逗号串（Blog.blog_tags 读出来是数组）。
    * 文章 tag 由 feed 派生，任何写接口出现 `tags` 一律 400，故表单不含它。
    * --------------------------------------------------------------------- */
 
@@ -436,16 +435,12 @@
             <span>简介（不超过 500 字）</span>
             <textarea name="description" rows="2" maxlength="500">${escapeHtml(blog.description || '')}</textarea>
           </label>
-          <label class="mb-field">
-            <span>博客类型（不超过 40 字）</span>
-            <input name="blog_type" type="text" maxlength="40" value="${escapeHtml(blog.blog_type || '')}">
-          </label>
-          <label class="mb-field">
-            <span>博客标签（逗号分隔，最多 5 个、单个不超过 20 字）</span>
-            <input name="blog_tags" type="text" value="${escapeHtml(tags)}" placeholder="如：摄影, 随笔">
+          <label class="mb-field mb-field--wide">
+            <span>博客标签（逗号分隔，最多 6 个、每个不超过 40 字）</span>
+            <input name="blog_tags" type="text" maxlength="250" value="${escapeHtml(tags)}" placeholder="如：摄影, 随笔">
           </label>
         </div>
-        <p class="mb-form-hint">这里填的是博客自填分类；文章标签由文章自动归集，不能在此修改。</p>
+        <p class="mb-form-hint">这里填的是博客自填标签；文章标签由文章自动归集，不能在此修改。</p>
         <div class="mb-form-actions">
           <button class="btn btn--primary" type="submit">保存资料</button>
           <button class="btn-link" type="button" data-action="cancel">取消</button>
@@ -491,7 +486,7 @@
     editor.innerHTML = '<p class="mb-form-hint">正在读取当前资料…</p>';
     try {
       if (mode === 'profile') {
-        // 列表投影不含 description / blog_type / blog_tags，按需取完整详情。
+        // 列表投影不含 description / blog_tags，按需取完整详情。
         const detail = await fetchBlog(blogId);
         editor.innerHTML = profileFormHtml(detail.blog);
       } else {
@@ -520,7 +515,6 @@
       if (form.dataset.mode === 'profile') {
         const name = String(data.get('name') || '').trim();
         const site = String(data.get('site_url') || '').trim();
-        const blogType = String(data.get('blog_type') || '').trim();
         const tags = splitTags(String(data.get('blog_tags') || ''));
         if (!name || [...name].length > 100) {
           setError('博客名称不能为空，且不超过 100 字。');
@@ -530,19 +524,14 @@
           setError('站点地址需为 http(s) 开头的完整网址。');
           return;
         }
-        if ([...blogType].length > 40 || blogType.includes('\n')) {
-          setError('博客类型不超过 40 字，且只能单行。');
-          return;
-        }
-        if (tags.length > 5 || tags.some((tag) => [...tag].length > 20)) {
-          setError('博客标签最多 5 个、单个不超过 20 字。');
+        if (tags.length > 6 || tags.some((tag) => [...tag].length > 40)) {
+          setError('博客标签最多 6 个、每个不超过 40 字。');
           return;
         }
         const patch: BlogProfilePatch = {
           name,
           site_url: site,
           description: String(data.get('description') || '').trim(),
-          blog_type: blogType,
           blog_tags: tags.join(','),
         };
         await patchBlogProfile(blogId, patch);

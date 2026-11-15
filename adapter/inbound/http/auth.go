@@ -92,8 +92,8 @@ func authError(err error) (status int, code, message string) {
 		return http.StatusConflict, "E-04-16", "该邮箱已注册为另一个账号，请先用邮箱登录，再到账号页绑定 GitHub"
 	case errors.Is(err, account.ErrBindConflict):
 		// 目标身份已在另一个 users 行上时，两个账号会双向撞 409、用户没有自助出口。
-		// 文案必须给出下一步：改用原账号登录，或由维护者人工合并（见 F-04 §6）。
-		return http.StatusConflict, "E-04-16", "该登录方式或邮箱已属于另一个账号，无法绑定。请改用原账号登录；若两个账号都有数据需要合并，请联系站长人工处理"
+		// 文案必须给出两条可执行路径：注销旧账号释放身份，或由维护者人工合并（F-04 §6）。
+		return http.StatusConflict, "E-04-16", "该 GitHub 或邮箱已经绑定在另一个账号上，无法直接绑定到当前账号。如果旧账号里没有要保留的内容：用它登录后在账号设置里注销，释放后再回来绑定；如果两个账号都有内容需要保留：请联系站长人工合并"
 	case errors.Is(err, account.ErrBindAlready):
 		return http.StatusConflict, "E-04-17", "当前账号已绑定该登录方式，无需重复绑定"
 	// F-04 v0.6 密码登录：统一 401 文案防枚举；弱密码 400；改密旧密码错 403。
@@ -112,6 +112,11 @@ func authError(err error) (status int, code, message string) {
 		return http.StatusForbidden, "E-04-22", "该账号不支持在此登录"
 	case errors.Is(err, account.ErrConsoleScopeForbidden):
 		return http.StatusForbidden, "E-04-23", "该账号没有后台权限，请改用管理员账号登录"
+	// F-04 v0.12 自助注销：confirm 缺失 400；最后一个管理员 403。
+	case errors.Is(err, account.ErrDeleteUnconfirmed):
+		return http.StatusBadRequest, "E-04-25", "请先确认注销：重新勾选后再提交"
+	case errors.Is(err, account.ErrLastAdmin):
+		return http.StatusForbidden, "E-04-26", "当前是最后一个管理员账号，无法自助注销；如确需注销，请先转移后台权限或联系站长"
 	default:
 		return http.StatusInternalServerError, "E-90-02", "服务内部错误，请稍后重试"
 	}
@@ -125,6 +130,22 @@ func (s *server) writeAuthError(w http.ResponseWriter, r *http.Request, err erro
 			"feature", "F-04", "error_code", code)
 	}
 	writeError(w, r, status, code, msg, nil)
+}
+
+// redirectBindError 把登录态下的身份冲突（E-04-16 / E-04-17）带回账号页展示。
+// 绑定走浏览器顶层导航（OAuth 回调 / 点邮件链接），直接在响应体写 JSON 会让
+// 用户停在裸错误页、看不到下一步；只有「已登录 + 身份冲突」改走 302，
+// 匿名登录与其它错误仍保持原有 JSON 契约。
+func (s *server) redirectBindError(w http.ResponseWriter, r *http.Request, actorID string, err error) bool {
+	if actorID == "" {
+		return false
+	}
+	_, code, _ := authError(err)
+	if code != "E-04-16" && code != "E-04-17" {
+		return false
+	}
+	http.Redirect(w, r, "/account?bind_error="+code, http.StatusFound)
+	return true
 }
 
 // ---- cookie（X-04 S-03）----
@@ -209,8 +230,13 @@ func (s *server) handleGitHubCallback(w http.ResponseWriter, r *http.Request) {
 		s.writeAuthError(w, r, account.ErrOAuthRejected)
 		return
 	}
-	res, err := uc.GitHubCallbackFor(r.Context(), q.Get("code"), q.Get("state"), s.bindActorID(r, uc))
+	// 顶层导航会带 SameSite=Lax cookie；绑定意图的目标账号比对在用例层完成。
+	bindActor := s.bindActorID(r, uc)
+	res, err := uc.GitHubCallbackFor(r.Context(), q.Get("code"), q.Get("state"), bindActor)
 	if err != nil {
+		if s.redirectBindError(w, r, bindActor, err) {
+			return
+		}
 		s.writeAuthError(w, r, err)
 		return
 	}
@@ -253,8 +279,12 @@ func (s *server) handleMagicLinkVerify(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	res, err := uc.VerifyMagicLinkFor(r.Context(), r.URL.Query().Get("token"), s.bindActorID(r, uc))
+	bindActor := s.bindActorID(r, uc)
+	res, err := uc.VerifyMagicLinkFor(r.Context(), r.URL.Query().Get("token"), bindActor)
 	if err != nil {
+		if s.redirectBindError(w, r, bindActor, err) {
+			return
+		}
 		s.writeAuthError(w, r, err)
 		return
 	}
@@ -382,6 +412,8 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 		"has_email":  p.HasEmail,
 		// F-04 v0.6：账号页据此决定展示「设置 / 修改密码」入口。
 		"has_password": p.HasPassword,
+		// F-04 v0.13：待执行注销的时间（unix 秒），0 = 无；账号页据此展示冷静期状态。
+		"deletion_scheduled_at": p.DeletionScheduledAt,
 	})
 }
 
@@ -413,6 +445,57 @@ func (s *server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 		"ok":           true,
 		"display_name": name,
 	})
+}
+
+// ---- POST /api/v1/account/delete/request（F-04 v0.13，需登录）----
+
+// handleRequestAccountDeletion 申请注销：校验旧身份后把注销调度到 7 天后。
+// 请求体：{ "password": "..." }（已设密码）或 { "code": "123456" }（未设密码，
+// 验证码由 /auth/email/change/code 发到当前邮箱）；纯 GitHub 账号无需额外字段。
+// 成功返回 { "ok": true, "scheduled_at": <unix 秒> }；失败按错误码返回。
+func (s *server) handleRequestAccountDeletion(w http.ResponseWriter, r *http.Request) {
+	uc, ok := s.authUC(w, r)
+	if !ok {
+		return
+	}
+	p, err := s.currentPrincipal(r, uc)
+	if err != nil {
+		s.writeAuthError(w, r, account.ErrBindForbidden)
+		return
+	}
+	var req struct {
+		Password string `json:"password"`
+		Code     string `json:"code"`
+	}
+	// 非法 / 空 body 不报错：纯 GitHub 账号本来就不需要密码或验证码。
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	scheduledAt, err := uc.RequestAccountDeletion(r.Context(), p.ID.String(), p.Email, req.Password, req.Code)
+	if err != nil {
+		s.writeAuthError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"ok": true, "scheduled_at": scheduledAt})
+}
+
+// ---- POST /api/v1/account/delete/cancel（F-04 v0.13，需登录）----
+
+// handleCancelAccountDeletion 取消待执行的注销（冷静期内可随时撤销）。
+// 成功返回 { "ok": true }；账号不存在 / 非 active 返回 401 E-04-10。
+func (s *server) handleCancelAccountDeletion(w http.ResponseWriter, r *http.Request) {
+	uc, ok := s.authUC(w, r)
+	if !ok {
+		return
+	}
+	p, err := s.currentPrincipal(r, uc)
+	if err != nil {
+		s.writeAuthError(w, r, account.ErrBindForbidden)
+		return
+	}
+	if err := uc.CancelAccountDeletion(r.Context(), p.ID.String()); err != nil {
+		s.writeAuthError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})
 }
 
 // ---- POST /api/v1/auth/logout ----

@@ -528,10 +528,10 @@ html.js .theme-toggle:hover {
   background: color-mix(in oklab, var(--paper-2) 45%, transparent);
 }
 
-/* 两列：左侧品牌与三条要点，右侧三组站内导航；窄屏在 mobile.css 折成单列。 */
+/* 两列：左侧刊头与一句要点，右侧三组站内导航；窄屏在 mobile.css 折成单列。 */
 .footer-inner {
   display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 32px clamp(32px, 5vw, 72px);
   max-width: var(--maxw);
   margin: 0 auto;
@@ -543,42 +543,20 @@ html.js .theme-toggle:hover {
   min-width: 0;
 }
 
-/* 左栏只有一枚词标，撑不满右栏导航的高度。让品牌块在栏内垂直居中、
-   并把标记与词标放大成「刊头」，上下空白变成有意的留白。 */
+/* 左栏内容比右栏导航矮，让品牌块在栏内垂直居中，上下空白变成有意的留白。 */
 .footer-about {
   display: grid;
   align-content: center;
+  gap: 16px;
 }
 
+/* 词标单独成块：英文刊名在上、中文标语在下，不再配图形标记。 */
 .footer-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 14px;
+  display: grid;
+  justify-items: start;
+  gap: 6px;
   color: var(--ink);
   transition: color 0.15s ease;
-}
-
-/* 与页头同一枚标记，尺寸放大到 46px，与词标同高。 */
-.footer-mark {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 46px;
-  height: 46px;
-  border-radius: 40% 40% 35% 40%;
-  background: var(--ink);
-  color: var(--paper);
-}
-
-.footer-mark svg {
-  display: block;
-  width: 23px;
-  height: 23px;
-}
-
-.footer-brand-text {
-  display: grid;
-  gap: 6px;
 }
 
 /* 页脚以英文词标为主：斜体衬线 + 大字，像刊物扉页的刊名。 */
@@ -602,10 +580,20 @@ html.js .theme-toggle:hover {
   color: var(--accent-text);
 }
 
-/* 入口按「参与 / 条款」分两组，每组一个中文小标题。 */
+.footer-lede {
+  max-width: 34ch;
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  line-height: 1.8;
+  text-wrap: pretty;
+}
+
+/* 入口按「参与 / 站点 / 条款」分三组，每组一个中文小标题；三列等宽，
+   末列右缘与底栏右缘对齐。 */
 .footer-nav {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, max-content));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 24px clamp(20px, 3vw, 40px);
   align-content: start;
   padding-top: 6px;
@@ -1545,7 +1533,7 @@ body#top .monogram:has(img) {
   letter-spacing: 0;
 }
 
-/* 8.2 博客自填分类（迁移 0010）-----------------------------------------
+/* 8.2 博客自填标签 ------------------------------------------------------
    与文章派生 tag 分行、明确标注：目录卡片一组、详情页两组。
    只用中性灰阶与既有 .tag，不引入新色相（三层色彩预算）。 */
 .blog-classification,
@@ -2846,6 +2834,11 @@ body#top .state:not(.state--error) .state-icon {
 /* 个人中心的关注列表复用成员页卡片网格。 */
 .following-blog-grid {
   margin-top: 14px;
+}
+
+/* 最新文章复用初版关注卡片样式，这里只处理它在成员卡片中的外边距。 */
+.following-blog-grid .follow-item-latest {
+  margin: 0 20px 16px;
 }
 
 /* 独立关注页：头像 + 昵称的单行横向轨道，溢出时用滚轮左右滑动。 */

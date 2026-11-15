@@ -109,7 +109,7 @@ func nullIfZero(t int64) any {
 
 const sourceCols = `id, name, site_url, feed_url, pending_feed_url, status, description,
 	consecutive_failures, last_success_at, last_checked_at, last_failure_reason,
-	discovered_from, created_at, etag, last_modified, icon_url`
+	discovered_from, created_at, etag, last_modified, icon_url, archived_at`
 
 func scanSource(s scanner) (*model.Source, error) {
 	var (
@@ -123,10 +123,11 @@ func scanSource(s scanner) (*model.Source, error) {
 		etag           sql.NullString
 		lastModified   sql.NullString
 		iconURL        sql.NullString
+		archivedAt     sql.NullInt64
 	)
 	if err := s.Scan(&src.ID, &src.Name, &src.SiteURL, &src.FeedURL, &pendingFeed, &src.Status,
 		&description, &src.ConsecutiveFailures, &lastSuccess, &lastChecked, &lastFailReason,
-		&discoveredFrom, &src.CreatedAt, &etag, &lastModified, &iconURL); err != nil {
+		&discoveredFrom, &src.CreatedAt, &etag, &lastModified, &iconURL, &archivedAt); err != nil {
 		return nil, err
 	}
 	src.PendingFeedURL = pendingFeed.String
@@ -138,6 +139,7 @@ func scanSource(s scanner) (*model.Source, error) {
 	src.ETag = etag.String
 	src.LastModified = lastModified.String
 	src.IconURL = iconURL.String
+	src.ArchivedAt = archivedAt.Int64
 	return &src, nil
 }
 
@@ -153,7 +155,7 @@ func (r *Repository) ListDue(ctx context.Context, _ time.Time, limit int) ([]*mo
 	}
 	rows, err := r.db.Read().QueryContext(ctx, `
 SELECT `+sourceCols+` FROM blogs
-WHERE status = 'normal'
+WHERE status = 'normal' AND archived_at IS NULL
 ORDER BY last_checked_at ASC
 LIMIT ?`, limit)
 	if err != nil {
@@ -193,7 +195,7 @@ func (r *Repository) Save(ctx context.Context, s *model.Source) error {
 	}
 	if _, err := tx.ExecContext(ctx, `
 INSERT INTO blogs (`+sourceCols+`)
-VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT (id) DO UPDATE SET
 	name = excluded.name, site_url = excluded.site_url, feed_url = excluded.feed_url,
 	pending_feed_url = excluded.pending_feed_url, status = excluded.status,
@@ -204,7 +206,8 @@ ON CONFLICT (id) DO UPDATE SET
 		s.ID, s.Name, s.SiteURL, s.FeedURL, nullIfEmpty(s.PendingFeedURL), s.Status,
 		nullIfEmpty(s.Description), s.ConsecutiveFailures, nullIfZero(s.LastSuccessAt),
 		nullIfZero(s.LastCheckedAt), nullIfEmpty(s.LastFailureReason), nullIfEmpty(s.DiscoveredFrom),
-		s.CreatedAt, nullIfEmpty(s.ETag), nullIfEmpty(s.LastModified), nullIfEmpty(s.IconURL)); err != nil {
+		s.CreatedAt, nullIfEmpty(s.ETag), nullIfEmpty(s.LastModified), nullIfEmpty(s.IconURL),
+		nil); err != nil {
 		return fmt.Errorf("save source %s: %w", s.ID, err)
 	}
 	if existing == 0 {
@@ -361,7 +364,7 @@ func (r *Repository) Feed(ctx context.Context, q port.FeedQuery) ([]*model.Artic
 	sqlBuf := `SELECT ` + articleCols + `
 FROM articles a
 JOIN blogs b ON b.id = a.blog_id
-WHERE b.status = 'normal'`
+WHERE b.status = 'normal' AND b.archived_at IS NULL`
 	args := make([]any, 0, 5)
 	if r.feedWindowDays > 0 {
 		since := r.clock.Now().Add(-time.Duration(r.feedWindowDays) * 24 * time.Hour).Unix()
@@ -408,7 +411,7 @@ func (r *Repository) searchWhere(q port.SearchQuery) (string, []any) {
 	where := `
 FROM articles a
 JOIN blogs b ON b.id = a.blog_id
-WHERE b.status = 'normal'`
+WHERE b.status = 'normal' AND b.archived_at IS NULL`
 	args := make([]any, 0, 4)
 	if r.searchSinceDays > 0 {
 		since := r.clock.Now().Add(-time.Duration(r.searchSinceDays) * 24 * time.Hour).Unix()

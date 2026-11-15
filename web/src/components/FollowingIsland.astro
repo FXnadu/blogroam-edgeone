@@ -278,6 +278,13 @@ const { listOnly = false } = Astro.props;
   function renderFollowItem(item: FollowedBlog) {
     if (listOnlyMode) {
       const host = hostOf(item.site_url);
+      const latest = item.latest_article;
+      const latestHtml = latest
+        ? `<a class="follow-item-latest" href="${escapeHtml(safeHttpUrl(latest.url) || '#')}" target="_blank" rel="noopener noreferrer">
+            <span><span class="follow-item-latest-label">最新</span>${escapeHtml(latest.title)}</span>
+            <time class="follow-item-latest-time" datetime="${escapeHtml(latest.published_at)}" title="${escapeHtml(latest.published_at)}">${formatRelativeTime(latest.published_at)}</time>
+          </a>`
+        : `<p class="follow-item-latest follow-item-latest--empty">${item.status === 'offline' ? '该博客已下架，不再展示文章。' : '还没有抓取到文章。'}</p>`;
       return `
         <article class="blog-card" data-blog-id="${escapeHtml(item.blog_id)}">
           <a href="${escapeHtml(blogPath(item.blog_id, item.blog_no))}" class="blog-link">
@@ -296,6 +303,7 @@ const { listOnly = false } = Astro.props;
               <span>关注于 ${formatRelativeTime(item.followed_at)}</span>
             </div>
           </a>
+          ${latestHtml}
         </article>
       `;
     }

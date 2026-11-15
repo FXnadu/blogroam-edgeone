@@ -36,8 +36,7 @@ export interface Blog {
   description: string | null;
   /** 收录来源（迁移 0012）：curated = 系统订阅、submitted = 用户申请审核通过；只读。 */
   origin: 'curated' | 'submitted';
-  /** 博客自填分类（迁移 0010）；与下面 BlogListItem.tags（文章派生）不同源。 */
-  blog_type: string;
+  /** 博客自填标签；与下面 BlogListItem.tags（文章派生）不同源。 */
   blog_tags: string[];
 }
 

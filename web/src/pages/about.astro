@@ -1,6 +1,8 @@
 ---
 import Layout from '../layouts/Layout.astro';
-import { CONTACT_EMAIL } from '../lib/legal';
+
+/** 关于页的联系邮箱就写死这个真实地址，不跟随构建期的占位值回落。 */
+const CONTACT_EMAIL = 'hello@blogroam.com';
 ---
 
 <Layout
@@ -35,7 +37,7 @@ import { CONTACT_EMAIL } from '../lib/legal';
         </div>
         <div class="about-row">
           <dt>两种标签</dt>
-          <dd>文章标签来自 feed 条目自带的 category，原样汇总、不做归一；博客目录里的「博客分类」由博主提交时自己填写、管理员审核时可修正，两者分开显示、互不覆盖。</dd>
+          <dd>文章标签来自 feed 条目自带的 category，原样汇总、不做归一；博客目录里的「博客标签」由博主自己填写、管理员审核时可修正，两者分开显示、互不覆盖。</dd>
         </div>
         <div class="about-row">
           <dt>默认每小时一轮</dt>

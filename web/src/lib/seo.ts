@@ -123,6 +123,14 @@ export const SITE_PAGES: readonly SitePage[] = [
     schema: 'WebPage',
   },
   {
+    path: '/changelog',
+    name: '更新日志',
+    summary: '按日期倒序的功能更新记录，写清每次上线新增了什么、改了什么、修了什么；内部重构与部署细节不列。',
+    indexable: true,
+    llmGroup: 'core',
+    schema: 'WebPage',
+  },
+  {
     path: '/submit',
     name: '入驻',
     summary: '提交独立博客，通过自动检查与人工审核后进入收录池；审核通过即视为已认领。',

@@ -36,7 +36,7 @@ import (
 type AdminStore interface {
 	Stats(ctx context.Context) (sources, articles, abnormal, claims int64, err error)
 	ListSourcesPaged(ctx context.Context, status, cursor string, limit int) ([]*model.Source, error)
-	AddSource(ctx context.Context, id, name, siteURL, feedURL, description, blogType, blogTags string, now int64) error
+	AddSource(ctx context.Context, id, name, siteURL, feedURL, description, blogTags string, now int64) error
 	PatchSource(ctx context.Context, id string, patch map[string]any, now int64) (bool, error)
 	SourceByID(ctx context.Context, id model.SourceID) (*model.Source, bool, error)
 	OwnerOf(ctx context.Context, id model.SourceID) (string, bool, error)
@@ -152,7 +152,7 @@ type submissionJSON struct {
 	BlogName        string          `json:"blog_name"`
 	SiteURL         string          `json:"site_url"`
 	FeedURL         string          `json:"feed_url"`
-	BlogType        string          `json:"blog_type"`
+	IconURL         string          `json:"icon_url"`
 	BlogTags        []string        `json:"blog_tags"`
 	Status          string          `json:"status"`
 	AutoCheckResult json.RawMessage `json:"auto_check_result,omitempty"`
@@ -162,9 +162,9 @@ type submissionJSON struct {
 
 func submissionToJSON(x *submission.Submission) submissionJSON {
 	j := submissionJSON{
-		ID: x.ID, BlogName: x.BlogName, SiteURL: x.SiteURL, FeedURL: x.FeedURL,
-		BlogType: x.BlogType, BlogTags: submission.BlogTagsOf(x.BlogTags),
-		Status: string(x.Status), RejectReason: x.RejectReason, CreatedAt: iso(x.CreatedAt),
+		ID: x.ID, BlogName: x.BlogName, SiteURL: x.SiteURL, FeedURL: x.FeedURL, IconURL: x.IconURL,
+		BlogTags: submission.BlogTagsOf(x.BlogTags),
+		Status:   string(x.Status), RejectReason: x.RejectReason, CreatedAt: iso(x.CreatedAt),
 	}
 	if x.AutoCheckResult != "" {
 		j.AutoCheckResult = json.RawMessage(x.AutoCheckResult)
@@ -309,21 +309,13 @@ func (s *server) handleAdminListSources(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, r, http.StatusOK, map[string]any{"items": out, "next_cursor": next})
 }
 
-// applyClassificationPatch 把请求体里的博客自填分类规范化后并入白名单 patch。
+// applyClassificationPatch 把请求体里的博客自填标签规范化后并入白名单 patch。
 // 两处写路径（管理员改资料 / 认领人改资料）共用同一口径；文章 tag 的拒绝
-// 仍由各 handler 自行处理（E-08-04），本函数只管 blog_type / blog_tags。
+// 仍由各 handler 自行处理（E-08-04），本函数只管 blog_tags。
 func applyClassificationPatch(raw, patch map[string]any) error {
-	if v, ok := raw["blog_type"]; ok {
-		t, _ := v.(string)
-		nt, _, err := submission.NormalizeClassification(t, "")
-		if err != nil {
-			return err
-		}
-		patch["blog_type"] = nt
-	}
 	if v, ok := raw["blog_tags"]; ok {
 		t, _ := v.(string)
-		_, ntags, err := submission.NormalizeClassification("", t)
+		ntags, err := submission.NormalizeBlogTags(t)
 		if err != nil {
 			return err
 		}
@@ -341,7 +333,6 @@ type addSourceRequest struct {
 	AuthorName  string `json:"author_name"`
 	Description string `json:"description"`
 	Contact     string `json:"contact"`
-	BlogType    string `json:"blog_type"`
 	BlogTags    string `json:"blog_tags"`
 	Tags        any    `json:"tags"` // 文章 tag 出现即拒绝（E-08-04）
 }
@@ -357,12 +348,12 @@ func (s *server) handleAdminAddSource(w http.ResponseWriter, r *http.Request) {
 	var body addSourceRequest
 	decodeBody(r, &body)
 	if body.Tags != nil {
-		writeError(w, r, http.StatusBadRequest, "E-08-04", "文章 tag 由 feed 生成，不可写入；博客分类请用 blog_type / blog_tags", nil)
+		writeError(w, r, http.StatusBadRequest, "E-08-04", "文章 tag 由 feed 生成，不可写入；博客标签请用 blog_tags", nil)
 		return
 	}
-	blogType, blogTags, err := submission.NormalizeClassification(body.BlogType, body.BlogTags)
+	blogTags, err := submission.NormalizeBlogTags(body.BlogTags)
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, "E-08-02", "博客类型或标签格式不正确（类型不超过 40 字，标签最多 5 个、单个不超过 20 字）", nil)
+		writeError(w, r, http.StatusBadRequest, "E-08-02", "博客标签格式不正确（最多 6 个、单个不超过 40 字）", nil)
 		return
 	}
 	body.BlogName = strings.TrimSpace(body.BlogName)
@@ -394,7 +385,7 @@ func (s *server) handleAdminAddSource(w http.ResponseWriter, r *http.Request) {
 	}
 	id := idgen.New()
 	if err := s.deps.Admin.AddSource(r.Context(), id, body.BlogName, body.SiteURL,
-		body.FeedURL, strings.TrimSpace(body.Description), blogType, blogTags, s.nowUnix()); err != nil {
+		body.FeedURL, strings.TrimSpace(body.Description), blogTags, s.nowUnix()); err != nil {
 		writeError(w, r, http.StatusConflict, "E-08-03", "该 Feed 已收录", nil)
 		return
 	}
@@ -415,14 +406,14 @@ func (s *server) handleAdminPatchSource(w http.ResponseWriter, r *http.Request) 
 	var raw map[string]any
 	decodeBody(r, &raw)
 	if _, has := raw["tags"]; has {
-		writeError(w, r, http.StatusBadRequest, "E-08-04", "文章 tag 由 feed 生成，不可写入；博客分类请用 blog_type / blog_tags", nil)
+		writeError(w, r, http.StatusBadRequest, "E-08-04", "文章 tag 由 feed 生成，不可写入；博客标签请用 blog_tags", nil)
 		return
 	}
 	patch := map[string]any{}
 
 	// 博客自填分类单独规范化后写入，避免原始分隔符直接进入 DB。
 	if err := applyClassificationPatch(raw, patch); err != nil {
-		writeError(w, r, http.StatusBadRequest, "E-08-02", "博客类型不超过 40 字；标签最多 5 个、单个不超过 20 字", nil)
+		writeError(w, r, http.StatusBadRequest, "E-08-02", "博客标签最多 6 个、单个不超过 40 字", nil)
 		return
 	}
 	// feed_url 单独走 health.ChangeFeed 的即时验证（F-07 §6「同 feed 自改」），
@@ -513,7 +504,7 @@ func (s *server) handlePatchBlog(w http.ResponseWriter, r *http.Request) {
 	var raw map[string]any
 	decodeBody(r, &raw)
 	if _, has := raw["tags"]; has {
-		writeError(w, r, http.StatusBadRequest, "E-08-04", "文章 tag 由 feed 生成，不可写入；博客分类请用 blog_type / blog_tags", nil)
+		writeError(w, r, http.StatusBadRequest, "E-08-04", "文章 tag 由 feed 生成，不可写入；博客标签请用 blog_tags", nil)
 		return
 	}
 	patch := map[string]any{}
@@ -523,7 +514,7 @@ func (s *server) handlePatchBlog(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := applyClassificationPatch(raw, patch); err != nil {
-		writeError(w, r, http.StatusBadRequest, "E-03-10", "博客类型不超过 40 字；标签最多 5 个、单个不超过 20 字", nil)
+		writeError(w, r, http.StatusBadRequest, "E-03-10", "博客标签最多 6 个、单个不超过 40 字", nil)
 		return
 	}
 	changed, err := s.deps.Admin.PatchSource(r.Context(), id, patch, s.nowUnix())

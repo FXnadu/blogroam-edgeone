@@ -133,6 +133,18 @@ func TestCacheKeyIgnoresIrrelevantParams(t *testing.T) {
 	}
 }
 
+func TestCacheKeyAndTagsUseBlogTag(t *testing.T) {
+	r := httptest.NewRequest(http.MethodGet, "/api/v1/blogs?blog_tag=Go&tag=RSS&q=x&type=legacy", nil)
+	want := "GET /api/v1/blogs?blog_tag=Go&q=x&tag=RSS"
+	if got := cacheKey(r); got != want {
+		t.Fatalf("cacheKey = %q, want %q", got, want)
+	}
+	tags := cacheTags(r)
+	if !hasPrefix(tags, "blog_tag:Go") || !hasPrefix(tags, "tag:RSS") {
+		t.Fatalf("cacheTags = %v, want blog_tag 与文章 tag", tags)
+	}
+}
+
 func keysOf(c *fakeCacheCounting) []string {
 	out := make([]string, 0, len(c.store))
 	for k := range c.store {

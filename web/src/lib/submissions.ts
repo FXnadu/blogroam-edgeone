@@ -5,7 +5,7 @@
  *   重提均需登录），fetch 统一带 credentials: 'same-origin'。
  * - 表单**没有 tags（文章 tag）**：文章 tag 由 feed 抓取派生，写请求带 tags
  *   会被后端以 E-06-01 直接拒绝（F-2.5 / F-10）。
- * - 表单有 blog_type / blog_tags 两个**博客自填分类**字段（迁移 0010）：
+ * - 表单只有 blog_tags 一个**博客自填标签**字段：
  *   由博主填写、管理员审核时可改，与文章派生 tag 是两套数据，互不覆盖。
  * - 错误体遵循 X-03：{ error: { code, message, request_id } }，统一解析并抛出
  *   携带 HTTP 状态与 code 的 SubmissionError（对齐 lib/auth.ts、lib/admin.ts）。
@@ -28,17 +28,17 @@ export interface CheckResult {
   reason?: string;
 }
 
-/** 入驻表单字段；文章 tag 由 feed 生成，故不存在 tags；博客分类由博主自填。 */
+/** 入驻表单字段；文章 tag 由 feed 生成，故不存在 tags；博客标签由博主自填。 */
 export interface SubmissionForm {
   blog_name: string;
   site_url: string;
   feed_url: string;
+  /** 网站头像（favicon）绝对地址；留空由抓取流程自动发现。 */
+  icon_url: string;
   author_name: string;
   description: string;
   contact: string;
-  /** 博客类型：单行自由文本，服务端上限 40 字。 */
-  blog_type: string;
-  /** 博客标签：逗号 / 顿号 / 分号分隔，服务端最多 5 个、单个 20 字。 */
+  /** 博客标签：逗号 / 顿号 / 分号分隔，最多 6 个、单个 40 字。 */
   blog_tags: string;
 }
 
@@ -48,7 +48,7 @@ export interface SubmissionItem {
   blog_name: string;
   site_url: string;
   feed_url: string;
-  blog_type: string;
+  icon_url: string;
   blog_tags: string[];
   status: SubmissionStatus;
   /** 列表里是 json.RawMessage（对象）；兼容旧数据中的 JSON 字符串。 */

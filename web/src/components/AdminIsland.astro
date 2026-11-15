@@ -57,16 +57,10 @@
           <input class="search-input" name="feed_url" type="text" inputmode="url" placeholder="https://example.com/feed.xml" required />
         </div>
       </label>
-      <label style="flex: 1 1 160px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-soft);">
-        <span>博客类型</span>
+      <label style="flex: 1 1 240px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-soft);">
+        <span>博客标签（最多 6 个、每个不超过 40 字）</span>
         <div class="search-bar" style="margin: 0; padding: 2px 2px 2px 12px;">
-          <input class="search-input" name="blog_type" type="text" maxlength="40" placeholder="例如：技术随笔" />
-        </div>
-      </label>
-      <label style="flex: 1 1 200px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-soft);">
-        <span>博客标签</span>
-        <div class="search-bar" style="margin: 0; padding: 2px 2px 2px 12px;">
-          <input class="search-input" name="blog_tags" type="text" maxlength="120" placeholder="逗号分隔，例如：Go, 前端" />
+          <input class="search-input" name="blog_tags" type="text" maxlength="250" placeholder="逗号分隔，例如：Go, 前端" />
         </div>
       </label>
       <button class="btn btn--primary" type="submit" style="height: 40px;">添加源</button>
@@ -190,27 +184,21 @@
     status: string;
     createdAt: string;
     id: string;
-    /** 仅入驻申请有：博主自填分类，审核时可直接修正后随决定提交。 */
-    classification?: { blog_type: string; blog_tags: string[] };
+    /** 仅入驻申请有：博主自填标签，审核时可直接修正后随决定提交。 */
+    classification?: { blog_tags: string[] };
   }
 
   /** 入驻 / 认领共用卡片：通过 / 拒绝（拒绝时展开必填原因）。 */
   function queueCardHtml(c: QueueCard): string {
     const classificationHtml = c.classification
-      ? `<div style="display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px;">
-            <label style="flex: 1 1 150px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-mute);">
-              博客类型
-              <div class="search-bar" style="margin: 0; padding: 2px 2px 2px 10px;">
-                <input class="search-input" type="text" maxlength="40" data-role="blog-type" value="${escapeHtml(c.classification.blog_type)}" placeholder="未填写" />
-              </div>
-            </label>
-            <label style="flex: 2 1 220px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-mute);">
-              博客标签（逗号分隔）
-              <div class="search-bar" style="margin: 0; padding: 2px 2px 2px 10px;">
-                <input class="search-input" type="text" maxlength="120" data-role="blog-tags" value="${escapeHtml(c.classification.blog_tags.join(', '))}" placeholder="未填写" />
-              </div>
-            </label>
-          </div>`
+      ? `<div style="margin-top: 10px;">
+          <label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-mute);">
+            博客标签（逗号分隔，最多 6 个、每个不超过 40 字）
+            <div class="search-bar" style="margin: 0; padding: 2px 2px 2px 10px;">
+              <input class="search-input" type="text" maxlength="250" data-role="blog-tags" value="${escapeHtml(c.classification.blog_tags.join(', '))}" placeholder="未填写" />
+            </div>
+          </label>
+        </div>`
       : '';
     return `
       <div class="blog-card">
@@ -253,7 +241,6 @@
               createdAt: item.created_at,
               id: item.id,
               classification: {
-                blog_type: item.blog_type || '',
                 blog_tags: item.blog_tags || [],
               },
             })
@@ -300,7 +287,7 @@
     }
   }
 
-  /** 异常源卡片：重试 / 编辑 feed / 下架，编辑时展开 Feed 输入框。 */
+  /** 异常源卡片：重试 / 编辑 Feed 与博客标签 / 下架，编辑时展开并回填当前值。 */
   function sourceCardHtml(s: SourceItem): string {
     const safeSite = safeHttpUrl(s.site_url);
     const siteHtml = safeSite
@@ -324,12 +311,23 @@
             <span>最近检查 ${escapeHtml(s.last_checked_at)}</span>
           </div>
           <p class="blog-desc" style="margin-top: 6px;">失败原因：${escapeHtml(s.last_failure_reason || '暂无')}</p>
-          <div class="search-bar" data-role="edit-bar" style="display: none; margin: 10px 0 0; padding: 3px 3px 3px 12px;">
-            <input class="search-input" type="text" data-role="edit-feed" value="${escapeHtml(s.feed_url)}" placeholder="新的 Feed 地址" />
+          <div data-role="edit-bar" style="display: none; margin: 10px 0 0;">
+            <label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-mute);">
+              Feed 地址
+              <div class="search-bar" style="margin: 0; padding: 3px 3px 3px 12px;">
+                <input class="search-input" type="text" data-role="edit-feed" value="${escapeHtml(s.feed_url)}" placeholder="新的 Feed 地址" />
+              </div>
+            </label>
+            <label style="display: flex; flex-direction: column; gap: 4px; margin-top: 8px; font-size: 12px; color: var(--ink-mute);">
+              博客标签（逗号分隔，最多 6 个、每个不超过 40 字）
+              <div class="search-bar" style="margin: 0; padding: 3px 3px 3px 12px;">
+                <input class="search-input" type="text" maxlength="250" data-role="edit-tags" value="${escapeHtml((s.blog_tags || []).join(', '))}" placeholder="未填写" />
+              </div>
+            </label>
           </div>
           <div class="entry-foot" style="gap: 8px; margin-top: 12px;">
             <button class="btn" type="button" data-act="retry" data-id="${escapeHtml(s.id)}">重试</button>
-            <button class="btn" type="button" data-act="edit" data-id="${escapeHtml(s.id)}">编辑 feed</button>
+            <button class="btn" type="button" data-act="edit" data-id="${escapeHtml(s.id)}">编辑 Feed / 标签</button>
             <button class="btn btn--primary" type="button" data-act="save" data-id="${escapeHtml(s.id)}" style="display: none;">保存</button>
             <button class="btn" type="button" data-act="offline" data-id="${escapeHtml(s.id)}">下架</button>
           </div>
@@ -439,6 +437,7 @@
           blog_name: '林间小站',
           site_url: 'https://example.com',
           feed_url: 'https://example.com/feed.xml',
+          blog_tags: ['随笔'],
           status: 'pending',
           created_at: '2026-11-15 10:30',
         }],
@@ -463,6 +462,7 @@
             name: '示例博客',
             site_url: 'https://example.com',
             feed_url: 'https://example.com/feed.xml',
+            blog_tags: ['技术', '随笔'],
             status: 'abnormal',
             consecutive_failures: 6,
             last_failure_reason: 'Feed 响应超时',
@@ -473,6 +473,7 @@
             name: '另一个博客',
             site_url: 'https://example.net',
             feed_url: 'https://example.net/rss.xml',
+            blog_tags: [],
             status: 'abnormal',
             consecutive_failures: 5,
             last_failure_reason: 'Feed 地址返回 HTTP 404',
@@ -547,29 +548,49 @@
   }
 
   interface ClassificationPatch {
-    blog_type?: string;
     blog_tags?: string;
+  }
+
+  function splitBlogTags(raw: string): string[] {
+    const seen = new Set<string>();
+    return raw
+      .split(/[,，、;；\s]+/u)
+      .map((tag) => tag.trim())
+      .filter((tag) => {
+        if (!tag || seen.has(tag)) return false;
+        seen.add(tag);
+        return true;
+      });
+  }
+
+  function blogTagsError(raw: string): string | null {
+    const tags = splitBlogTags(raw);
+    if (tags.length > 6) return '博客标签最多 6 个。';
+    if (tags.some((tag) => [...tag].length > 40)) return '单个博客标签不能超过 40 字。';
+    return null;
   }
 
   function decideBody(approve: boolean, reason?: string, c?: ClassificationPatch): DecideBody {
     const body: DecideBody = { approve };
     if (reason) body.reason = reason;
-    if (c) {
-      body.blog_type = c.blog_type ?? '';
-      body.blog_tags = c.blog_tags ?? '';
-    }
+    if (c) body.blog_tags = c.blog_tags ?? '';
     return body;
   }
 
-  /** 审核卡片上可修正的博客自填分类；认领卡片没有这两个输入。 */
+  /** 审核卡片上可修正的博客自填标签；认领卡片没有这个输入。 */
   function classificationOf(card: HTMLElement): ClassificationPatch | undefined {
-    const typeInput = card.querySelector<HTMLInputElement>('[data-role="blog-type"]');
-    if (!typeInput) return undefined;
     const tagsInput = card.querySelector<HTMLInputElement>('[data-role="blog-tags"]');
-    return {
-      blog_type: typeInput.value.trim(),
-      blog_tags: tagsInput?.value.trim() ?? '',
-    };
+    if (!tagsInput) return undefined;
+    return { blog_tags: tagsInput.value.trim() };
+  }
+
+  function validateClassification(card: HTMLElement, c?: ClassificationPatch): boolean {
+    if (!c) return true;
+    const error = blogTagsError(c.blog_tags ?? '');
+    if (!error) return true;
+    notice(error, 'bad');
+    card.querySelector<HTMLInputElement>('[data-role="blog-tags"]')?.focus();
+    return false;
   }
 
   /** 队列：通过 / 拒绝，拒绝时展开原因输入框并校验必填。 */
@@ -588,6 +609,7 @@
       const classification = classificationOf(card);
 
       if (btn.dataset.act === 'approve') {
+        if (!validateClassification(card, classification)) return;
         void runAction(() => decide(id, true, undefined, classification), '已通过');
         return;
       }
@@ -603,6 +625,7 @@
           reasonInput?.focus();
           return;
         }
+        if (!validateClassification(card, classification)) return;
         void runAction(() => decide(id, false, reason, classification), '已拒绝');
       }
     });
@@ -640,31 +663,43 @@
       }
       case 'save': {
         const input = card.querySelector<HTMLInputElement>('[data-role="edit-feed"]');
+        const tagsInput = card.querySelector<HTMLInputElement>('[data-role="edit-tags"]');
         const feedUrl = input?.value.trim() ?? '';
+        const blogTags = tagsInput?.value.trim() ?? '';
         if (!feedUrl) {
           notice('请填写 Feed 地址。', 'bad');
           input?.focus();
           return;
         }
-        // PATCH 只发送 feed_url，绝不携带文章 tags（F-08 §6 / E-08-04）；
-        // 博客分类用 blog_type / blog_tags，不走这条路径。
-        void runAction(() => updateSource(id, { feed_url: feedUrl }), '已保存');
+        const tagsError = blogTagsError(blogTags);
+        if (tagsError) {
+          notice(tagsError, 'bad');
+          tagsInput?.focus();
+          return;
+        }
+        // PATCH 只发送 feed_url / blog_tags，绝不携带文章 tags（F-08 §6 / E-08-04）。
+        void runAction(() => updateSource(id, { feed_url: feedUrl, blog_tags: blogTags }), '已保存');
         break;
       }
     }
   });
 
-  /** 手动加源：站点三要素 + 博客自填分类；文章 tag 不在表单里。 */
+  /** 手动加源：站点三要素 + 博客自填标签；文章 tag 不在表单里。 */
   addForm.addEventListener('submit', (event) => {
     event.preventDefault();
     const data = new FormData(addForm);
     const blogName = String(data.get('blog_name') ?? '').trim();
     const siteUrl = String(data.get('site_url') ?? '').trim();
     const feedUrl = String(data.get('feed_url') ?? '').trim();
-    const blogType = String(data.get('blog_type') ?? '').trim();
     const blogTags = String(data.get('blog_tags') ?? '').trim();
     if (!blogName || !siteUrl || !feedUrl) {
       notice('请填写博客名称、站点地址与 Feed 地址。', 'bad');
+      return;
+    }
+    const tagsError = blogTagsError(blogTags);
+    if (tagsError) {
+      notice(tagsError, 'bad');
+      addForm.querySelector<HTMLInputElement>('[name="blog_tags"]')?.focus();
       return;
     }
     void runAction(async () => {
@@ -672,7 +707,6 @@
         blog_name: blogName,
         site_url: siteUrl,
         feed_url: feedUrl,
-        blog_type: blogType,
         blog_tags: blogTags,
       });
       addForm.reset();

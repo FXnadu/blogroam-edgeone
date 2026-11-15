@@ -151,6 +151,10 @@ func RunServe() error {
 	go runClaimReviewLoop(ctx, claimReviewer, cfg.ClaimReviewInterval, logger)
 	logger.Info("serve_claim_submission_health_ready", "feature", "T-4.x/T-5.1")
 
+	// F-04 v0.13：注销冷静期执行循环。用户申请注销后账号进入 7 天冷静期，
+	// 到期由该循环逐个执行真正匿名化（DeleteAccountData）。
+	go runDeletionExecutionLoop(ctx, accountUC, cfg.DeletionScanInterval, logger)
+
 	// 事件订阅（结构 §8：订阅者只做进程内、无网络 I/O 的工作）。
 	// 新增订阅 = 在组合根加一行，core 现有包零改动（T-1.3 完成条件）。
 	// 后续接入：notify.OnSourceUnhealthy(outbox)（T-4.6）。
@@ -298,6 +302,32 @@ func runClaimReviewLoop(ctx context.Context, r *claim.Reviewer, interval time.Du
 			}
 			logger.Info("claim_review_finished", "feature", "F-05",
 				"checked", checked, "revoked", revoked)
+		}
+	}
+}
+
+// runDeletionExecutionLoop 周期性执行已到期的注销（F-04 v0.13 冷静期）。
+// 每轮调用 accountUC.ExecuteScheduledDeletions，逐个匿名化到期账号。
+// 单轮失败只记日志，下一轮重试（与 claim review / mail worker 同语义）。
+func runDeletionExecutionLoop(ctx context.Context, uc *account.UseCase, interval time.Duration, logger *slog.Logger) {
+	if interval <= 0 {
+		interval = config.DefaultDeletionScanInterval
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			done, err := uc.ExecuteScheduledDeletions(ctx, time.Now().Unix())
+			if err != nil {
+				logger.Warn("account_deletion_scan_failed", "feature", "F-04", "error", err.Error())
+				continue
+			}
+			if done > 0 {
+				logger.Info("account_deletion_exec_finished", "feature", "F-04", "deleted", done)
+			}
 		}
 	}
 }

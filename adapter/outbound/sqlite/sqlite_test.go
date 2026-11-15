@@ -117,10 +117,12 @@ func TestMigrateDownAndUpAgain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("migrate down: %v", err)
 	}
-	// 0012（收录来源）加入后，全量回滚应包含 [12 11 10 9 8 7 6 5 4 3 2 1]。
-	if len(ran) != 12 || ran[0] != 12 || ran[1] != 11 || ran[2] != 10 || ran[3] != 9 || ran[4] != 8 ||
-		ran[5] != 7 || ran[6] != 6 || ran[7] != 5 || ran[8] != 4 || ran[9] != 3 || ran[10] != 2 || ran[11] != 1 {
-		t.Fatalf("down rolled back %v, want [12 11 10 9 8 7 6 5 4 3 2 1]", ran)
+	// 全量回滚应包含 [16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1]。
+	if len(ran) != 16 || ran[0] != 16 || ran[1] != 15 || ran[2] != 14 || ran[3] != 13 ||
+		ran[4] != 12 || ran[5] != 11 || ran[6] != 10 || ran[7] != 9 || ran[8] != 8 ||
+		ran[9] != 7 || ran[10] != 6 || ran[11] != 5 || ran[12] != 4 || ran[13] != 3 ||
+		ran[14] != 2 || ran[15] != 1 {
+		t.Fatalf("down rolled back %v, want [16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1]", ran)
 	}
 	var n int
 	_ = db.Read().QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='articles'").Scan(&n)
@@ -138,6 +140,106 @@ func TestMigrateDownAndUpAgain(t *testing.T) {
 	}
 	if blogs != 2 {
 		t.Fatalf("seeded blogs = %d, want 2", blogs)
+	}
+}
+
+func TestMigration0016MergesBlogTypeIntoTags(t *testing.T) {
+	db, _ := openTestDB(t)
+	ctx := context.Background()
+	dir := filepath.Join("..", "..", "..", "migrations")
+
+	// 回到 0015，准备包含旧主类型的真实存量数据。
+	rolled, err := db.MigrateDown(ctx, dir, 15)
+	if err != nil || len(rolled) != 1 || rolled[0] != 16 {
+		t.Fatalf("down 0016 = %v / %v", rolled, err)
+	}
+	seedUser(t, db, "u1")
+	blogCases := []struct {
+		id, typ, tags, want string
+	}{
+		{"m1", "技术随笔", "Go,前端", "技术随笔,Go,前端"},
+		{"m2", "", "Go", "Go"},
+		{"m3", "生活记录", "", "生活记录"},
+		{"m4", "Go", "前端,Go,后端", "前端,Go,后端"},
+		{"m5", "Go", "GoLang,前端", "Go,GoLang,前端"},
+		{"m6", "", "", ""},
+	}
+	for _, tc := range blogCases {
+		if _, err := db.Write().Exec(`INSERT INTO blogs
+			(id, name, site_url, feed_url, status, blog_type, blog_tags, created_at)
+			VALUES (?, ?, ?, ?, 'normal', ?, ?, 1)`,
+			tc.id, tc.id, "https://"+tc.id+".invalid/", "https://"+tc.id+".invalid/feed", tc.typ, tc.tags); err != nil {
+			t.Fatalf("seed blog %s: %v", tc.id, err)
+		}
+	}
+	if _, err := db.Write().Exec(`INSERT INTO submissions
+		(id, user_id, blog_name, site_url, feed_url, blog_type, blog_tags, status, created_at)
+		VALUES ('ms1', 'u1', '申请', 'https://sub.invalid/', 'https://sub.invalid/feed',
+		'技术随笔', 'Go,前端', 'approved', 1)`); err != nil {
+		t.Fatalf("seed submission: %v", err)
+	}
+	// 同名的文章派生标签必须原样保留，证明两套数据没有混写。
+	if _, err := db.Write().Exec(`INSERT INTO articles
+		(id, blog_id, url, normalized_url, title, published_at, first_seen_at)
+		VALUES ('ma1', 'm1', 'https://m1.invalid/a', 'https://m1.invalid/a', '文章', 1, 1)`); err != nil {
+		t.Fatalf("seed article: %v", err)
+	}
+	if _, err := db.Write().Exec(`INSERT INTO tags (tag) VALUES ('文章原标签')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Write().Exec(`INSERT INTO article_tags (article_id, tag) VALUES ('ma1', '文章原标签')`); err != nil {
+		t.Fatal(err)
+	}
+
+	applied, err := db.MigrateUp(ctx, dir)
+	if err != nil || len(applied) != 1 || applied[0] != 16 {
+		t.Fatalf("up 0016 = %v / %v", applied, err)
+	}
+	assertBlogTags := func() {
+		t.Helper()
+		for _, tc := range blogCases {
+			var got string
+			if err := db.Read().QueryRow(`SELECT blog_tags FROM blogs WHERE id = ?`, tc.id).Scan(&got); err != nil {
+				t.Fatalf("read blog %s: %v", tc.id, err)
+			}
+			if got != tc.want {
+				t.Fatalf("blog %s tags = %q, want %q", tc.id, got, tc.want)
+			}
+		}
+		var submissionTags string
+		if err := db.Read().QueryRow(`SELECT blog_tags FROM submissions WHERE id = 'ms1'`).Scan(&submissionTags); err != nil {
+			t.Fatal(err)
+		}
+		if submissionTags != "技术随笔,Go,前端" {
+			t.Fatalf("submission tags = %q", submissionTags)
+		}
+		if n := countRows(t, db, `SELECT count(*) FROM article_tags WHERE article_id='ma1' AND tag='文章原标签'`); n != 1 {
+			t.Fatalf("文章派生标签变化，count = %d", n)
+		}
+	}
+	assertBlogTags()
+	if hasColumn(t, db, "blog_type") {
+		t.Fatal("0016 后 blogs.blog_type 仍存在")
+	}
+
+	// down 只恢复空类型列；再次 up 不得重复追加已合并标签。
+	if _, err := db.MigrateDown(ctx, dir, 15); err != nil {
+		t.Fatalf("down 0016 again: %v", err)
+	}
+	var restoredType, restoredTags string
+	if err := db.Read().QueryRow(`SELECT blog_type, blog_tags FROM blogs WHERE id='m1'`).Scan(&restoredType, &restoredTags); err != nil {
+		t.Fatal(err)
+	}
+	if restoredType != "" || restoredTags != "技术随笔,Go,前端" {
+		t.Fatalf("down 恢复 = %q / %q", restoredType, restoredTags)
+	}
+	if _, err := db.MigrateUp(ctx, dir); err != nil {
+		t.Fatalf("up 0016 again: %v", err)
+	}
+	assertBlogTags()
+	var version int
+	if err := db.Read().QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&version); err != nil || version != 16 {
+		t.Fatalf("最终迁移版本 = %d / %v, want 16", version, err)
 	}
 }
 

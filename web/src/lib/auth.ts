@@ -43,6 +43,9 @@ export interface Me {
   has_password?: boolean;
   /** F-04 v0.9：头像外链（用户自填或 GitHub 带入）；空串 / 缺省 = 用昵称首字。 */
   avatar_url?: string;
+  /** F-04 v0.13：待执行注销的时间（unix 秒），0 / 缺省 = 没有待执行注销；
+   *  非零时账号进入冷静期，到期由后台匿名化。 */
+  deletion_scheduled_at?: number;
 }
 
 export interface MagicLinkResult {
@@ -290,6 +293,41 @@ export async function requestEmailChange(input: {
 export async function logout(): Promise<void> {
   if (USE_MOCK) return;
   await authFetch<void>(`${BASE}/logout`, { method: 'POST' });
+}
+
+/* ------------------------------ 自助注销（F-04 v0.13 冷静期）---------------- */
+
+/**
+ * POST /account/delete/request —— 申请注销当前账号（UC-04-18）。
+ * 注销不再即时生效，而是进入 7 天冷静期：服务端校验旧身份后把
+ * deletion_scheduled_at 设为 now + 7d，到期由后台循环真正匿名化。
+ *
+ * 身份校验口径（与换绑邮箱一致）：
+ *   - 已设密码 → 传 password；
+ *   - 未设密码但已绑定邮箱 → 先调 requestEmailChangeCode() 发验证码，再传 code；
+ *   - 纯 GitHub 账号（无密码、无邮箱）→ 不传任何字段，会话本身即所有权证明。
+ *
+ * 返回 { scheduled_at }（unix 秒 UTC），供前端展示冷静期到期时间。
+ * 失败：E-04-20 当前密码错 / E-04-08、E-04-09 验证码失效 / E-04-26 最后一个管理员。
+ */
+export async function requestAccountDeletion(input: {
+  password?: string;
+  code?: string;
+}): Promise<{ scheduled_at: number }> {
+  if (USE_MOCK) return { scheduled_at: Math.floor(Date.now() / 1000) + 7 * 24 * 3600 };
+  return authFetch<{ scheduled_at: number }>('/api/v1/account/delete/request', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+/**
+ * POST /account/delete/cancel —— 取消待执行的注销（冷静期内可随时撤销）。
+ * 成功后 deletion_scheduled_at 被清掉，账号恢复正常态。
+ */
+export async function cancelAccountDeletion(): Promise<void> {
+  if (USE_MOCK) return;
+  await authFetch<void>('/api/v1/account/delete/cancel', { method: 'POST' });
 }
 
 /* ------------------------------ GitHub 入口 ------------------------------ */

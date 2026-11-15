@@ -285,8 +285,7 @@ type blogJSON struct {
 	Claimed       bool     `json:"claimed"`
 	Origin        string   `json:"origin"`    // 收录来源（迁移 0012）：curated / submitted；只读，写接口不接受
 	Tags          []string `json:"tags"`      // 文章派生 tag（F-03 §4，查询时聚合，不落库）
-	BlogType      string   `json:"blog_type"` // 博客自填类型（迁移 0010）
-	BlogTags      []string `json:"blog_tags"` // 博客自填标签（迁移 0010，与 tags 不同源）
+	BlogTags      []string `json:"blog_tags"` // 博客自填标签（迁移 0016，与 tags 不同源）
 }
 
 func blogToJSON(c *directory.BlogCard) blogJSON {
@@ -298,7 +297,6 @@ func blogToJSON(c *directory.BlogCard) blogJSON {
 		Claimed:  c.Claimed,
 		Origin:   string(c.Blog.Origin),
 		Tags:     tagsJSON(c.Tags),
-		BlogType: c.Blog.BlogType,
 		BlogTags: submission.BlogTagsOf(c.Blog.BlogTags),
 	}
 	// 零值兜底：只有未迁移库或测试里手工构造的 Blog 才会是空串，
@@ -332,11 +330,11 @@ func (s *server) handleBlogs(w http.ResponseWriter, r *http.Request) {
 		kw = string([]rune(kw)[:s.deps.Options.MaxQueryLen])
 	}
 	lq := directory.ListQuery{
-		Cursor:   q.Get("cursor"),
-		Limit:    s.parseLimit(q.Get("limit")),
-		Tag:      strings.TrimSpace(q.Get("tag")),
-		BlogType: strings.TrimSpace(q.Get("type")),
-		Q:        kw,
+		Cursor:  q.Get("cursor"),
+		Limit:   s.parseLimit(q.Get("limit")),
+		Tag:     strings.TrimSpace(q.Get("tag")),
+		BlogTag: strings.TrimSpace(q.Get("blog_tag")),
+		Q:       kw,
 	}
 	cards, err := s.deps.Directory.List(r.Context(), lq)
 	if err != nil {

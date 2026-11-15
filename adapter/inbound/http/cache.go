@@ -78,8 +78,8 @@ func (s *server) cacheMiddleware(next http.Handler) http.Handler {
 // 参数排序、空白 trim、忽略无关参数；不含 cookie 与用户标识）。
 func cacheKey(r *http.Request) string {
 	q := r.URL.Query()
-	parts := make([]string, 0, 4)
-	for _, name := range []string{"cursor", "limit", "q", "tag", "type"} { // 字典序 = 排序
+	parts := make([]string, 0, 5)
+	for _, name := range []string{"blog_tag", "cursor", "limit", "q", "tag"} { // 字典序 = 排序
 		if v := strings.TrimSpace(q.Get(name)); v != "" {
 			parts = append(parts, name+"="+v)
 		}
@@ -87,8 +87,8 @@ func cacheKey(r *http.Request) string {
 	return r.Method + " " + r.URL.Path + "?" + strings.Join(parts, "&")
 }
 
-// cacheTags 登记失效标签：path:<类> + day:<今天> + tag:<原样 tag>（如有）
-// + type:<博客自填类型>（如有，迁移 0010）。
+// cacheTags 登记失效标签：path:<类> + day:<今天> + tag:<原样文章 tag>（如有）
+// + blog_tag:<博客自填标签>（如有，迁移 0016）。
 func cacheTags(r *http.Request) []string {
 	class := "blogs"
 	switch {
@@ -101,8 +101,8 @@ func cacheTags(r *http.Request) []string {
 	if tag := strings.TrimSpace(r.URL.Query().Get("tag")); tag != "" {
 		tags = append(tags, "tag:"+tag)
 	}
-	if typ := strings.TrimSpace(r.URL.Query().Get("type")); typ != "" {
-		tags = append(tags, "type:"+typ)
+	if blogTag := strings.TrimSpace(r.URL.Query().Get("blog_tag")); blogTag != "" {
+		tags = append(tags, "blog_tag:"+blogTag)
 	}
 	return tags
 }

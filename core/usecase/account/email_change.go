@@ -86,13 +86,23 @@ func (uc *UseCase) verifyCurrentIdentity(ctx context.Context, actorID, currentEm
 		return err
 	}
 	if hash != "" {
-		if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
-			warn(ctx, "auth_email_change_rejected", "email_change_password_wrong")
-			return ErrPasswordWrong
-		}
-		return nil
+		return uc.verifyPassword(ctx, hash, password)
 	}
+	return uc.verifyEmailCode(ctx, currentEmail, code)
+}
 
+// verifyPassword 校验当前密码哈希与明文是否匹配；不匹配返回 ErrPasswordWrong。
+func (uc *UseCase) verifyPassword(ctx context.Context, hash, password string) error {
+	if bcrypt.CompareHashAndPassword([]byte(hash), []byte(password)) != nil {
+		warn(ctx, "auth_email_change_rejected", "email_change_password_wrong")
+		return ErrPasswordWrong
+	}
+	return nil
+}
+
+// verifyEmailCode 消费发到当前邮箱的 6 位验证码（用后即焚）。
+// 验证码无效 / 过期分别返回 ErrMagicTokenInvalid / ErrMagicTokenExpired。
+func (uc *UseCase) verifyEmailCode(ctx context.Context, currentEmail, code string) error {
 	if !validCode(code) {
 		return ErrMagicTokenInvalid
 	}

@@ -4,7 +4,7 @@ package sqlite
 // 统计口径按 F-08 §4 写死（不受前台 30 天限制）：sources = status!=offline、
 // articles = 全量、abnormal = status=abnormal、claims = status=claimed。
 // 改资料只按白名单列 UPDATE，**绝不接受 tags（文章 tag）**（E-08-04）；
-// blog_type / blog_tags 是独立的博客自填分类，走同一白名单（迁移 0010）。
+// blog_tags 是独立的博客自填标签，走同一白名单（迁移 0016）。
 
 import (
 	"context"
@@ -69,7 +69,7 @@ func (r *Repository) ListSourcesPaged(ctx context.Context, status, cursor string
 // AddSource 手动加源（F-08 B-08-03；表单无**文章 tag**，但可带博客自填分类）。
 // feed_url 唯一由 C-05 索引兜底；重复由入口层先经 FeedTaken 判 E-08-03。
 // 公开编号 no 在同一事务内分配（迁移 0009）。
-func (r *Repository) AddSource(ctx context.Context, id, name, siteURL, feedURL, description, blogType, blogTags string, now int64) error {
+func (r *Repository) AddSource(ctx context.Context, id, name, siteURL, feedURL, description, blogTags string, now int64) error {
 	tx, err := r.db.Write().BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin admin add source %s: %w", id, err)
@@ -82,9 +82,9 @@ func (r *Repository) AddSource(ctx context.Context, id, name, siteURL, feedURL, 
 	}
 	// 后台手动加源 = 系统订阅（迁移 0012），显式写 origin，不依赖列默认值。
 	if _, err := tx.ExecContext(ctx, `
-INSERT INTO blogs (id, no, name, site_url, feed_url, status, description, blog_type, blog_tags, origin, created_at)
-VALUES (?, ?, ?, ?, ?, 'normal', ?, ?, ?, ?, ?)`, id, no, name, siteURL, feedURL,
-		nullIfEmpty(description), blogType, blogTags, string(model.BlogOriginCurated), now); err != nil {
+INSERT INTO blogs (id, no, name, site_url, feed_url, status, description, blog_tags, origin, created_at)
+VALUES (?, ?, ?, ?, ?, 'normal', ?, ?, ?, ?)`, id, no, name, siteURL, feedURL,
+		nullIfEmpty(description), blogTags, string(model.BlogOriginCurated), now); err != nil {
 		return fmt.Errorf("admin add source %s: %w", id, err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -94,14 +94,13 @@ VALUES (?, ?, ?, ?, ?, 'normal', ?, ?, ?, ?, ?)`, id, no, name, siteURL, feedURL
 }
 
 // patchColumns 是 PATCH 允许的列白名单（F-08 §6；**没有文章 tag**，
-// 但含博客自填分类两列）。
+// 但含博客自填标签列）。
 var patchColumns = map[string]string{
 	"name":        "name",
 	"site_url":    "site_url",
 	"description": "description",
 	"feed_url":    "feed_url",
 	"status":      "status",
-	"blog_type":   "blog_type",
 	"blog_tags":   "blog_tags",
 }
 
@@ -111,7 +110,7 @@ func (r *Repository) PatchSource(ctx context.Context, id string, patch map[strin
 	set := make([]string, 0, len(patchColumns)+1)
 	args := make([]any, 0, len(patchColumns)+2)
 	// 固定顺序遍历，保证 SQL 可预测（map 迭代顺序随机不影响结果，但便于测试）。
-	for _, key := range []string{"name", "site_url", "description", "feed_url", "status", "blog_type", "blog_tags"} {
+	for _, key := range []string{"name", "site_url", "description", "feed_url", "status", "blog_tags"} {
 		if v, ok := patch[key]; ok {
 			set = append(set, patchColumns[key]+" = ?")
 			args = append(args, v)

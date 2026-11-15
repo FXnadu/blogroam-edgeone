@@ -54,7 +54,7 @@ func TestBlogNoBackfillAndAllocation(t *testing.T) {
 
 	// AddSource 也走同一计数器，编号连续不复用。
 	if err := repo.AddSource(ctx, "01JBLOGNO0000000000000002", "admin", "https://a.invalid/",
-		"https://a.invalid/feed.xml", "", "", "", clk.t.Unix()); err != nil {
+		"https://a.invalid/feed.xml", "", "", clk.t.Unix()); err != nil {
 		t.Fatalf("add source: %v", err)
 	}
 	card, err := repo.GetBlogByNo(ctx, 1004)

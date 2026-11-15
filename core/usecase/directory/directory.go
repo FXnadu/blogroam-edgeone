@@ -18,13 +18,13 @@ var ErrNotFound = errors.New("directory: 博客不存在")
 
 // ListQuery 是目录 / 博客文章列表的分页参数（X-01 §1：cursor 不透明、
 // limit 收敛由 inbound 完成；tag 为**文章派生 tag** 精确过滤，与 /search 的
-// 文章级 tag 语义不同，见 F-03 §6；blog_type 为**博客自填类型**精确过滤，
+// 文章级 tag 语义不同，见 F-03 §6；BlogTag 为**博客自填标签**整项过滤，
 // 两者是不同数据源，可同时使用）。
 type ListQuery struct {
-	Cursor   string
-	Limit    int
-	Tag      string
-	BlogType string
+	Cursor  string
+	Limit   int
+	Tag     string
+	BlogTag string
 	// Q 是成员搜索关键词（博客名 / 站点域名 / 简介子串匹配），与 /search
 	// 的文章搜索相互独立：不参与时间窗口裁剪，也不做关键词长度拒绝。
 	Q string

@@ -16,19 +16,21 @@ POST /api/v1/auth/logout，只 revoke 当前会话；本脚本处理的是整个
   status 置 disabled —— Me() 与 issueSession() 都会按 status != active 拒签
   （core/usecase/account/account.go），账号随即不可用。
 
-事务内做 7 件事（全在 BEGIN IMMEDIATE 里，任一步失败整体回滚）：
+事务内做 8 件事（全在 BEGIN IMMEDIATE 里，任一步失败整体回滚）：
   1. sessions              删除该用户全部会话（含 console 会话）
   2. magic_links           删除该邮箱未消费的一次性凭证
   3. notifications         删除站内通知
   4. notification_outbox   删除 outbox 中 recipient = user:<id> / email:<email> 的记录
-  5. claims                未终态的认领置 revoked 并覆盖 challenge 明文，
-                           名下博客归属回到「未认领」（释放部分唯一索引）
-  6. submissions           清空表单里填的 contact（联系方式），保留审核记录本身
-  7. users                 匿名化 + status=disabled
+  5. blogs (archived)      名下已认领博客置 archived_at = now：旧文章保留可访问，
+                           但不再抓取更新，也不进入信息流与搜索
+  6. claims                未终态认领置 revoked 并覆盖 challenge 明文，
+                           名下博客回到「未认领」（释放部分唯一索引）
+  7. submissions           清空表单里填的 contact（联系方式），保留审核记录本身
+  8. users                 匿名化 + status=disabled
 
 按隐私政策 / F-13 B-13-23 的既有口径**保留**：submissions 主体、claims 历史行、
-user_blog_states（关注 / 隐藏关系）、blogs 与 articles。这些行不含账号身份信息，
-保留可避免影响审核留痕与关注计数口径；如需一并清除，要先改 F-13 的边界决策。
+blogs 与 articles（本站只提供文章入口，内容不属于用户私产，归档即停止更新并断开
+归属）、其它用户的 user_blog_states（关注 / 隐藏关系）。
 
 用法（默认预演，不改任何数据）：
     python3 deploy/production/close-account.py --email user@example.com
@@ -168,6 +170,13 @@ def report_plan(conn: sqlite3.Connection, row, uid: str, email: str | None) -> N
         "  notification_outbox   删除 "
         f"{count(conn, 'notification_outbox', 'recipient IN (?, ?)', outbox_params)} 行"
     )
+    if table_exists(conn, "blogs") and table_exists(conn, "claims"):
+        archived_n = conn.execute(
+            "SELECT COUNT(*) FROM blogs b JOIN claims c ON c.blog_id = b.id "
+            "WHERE c.user_id = ? AND c.status = 'claimed' AND b.archived_at IS NULL",
+            (uid,),
+        ).fetchone()[0]
+        print(f"  blogs (archived)      归档 {archived_n} 个博客（停更，旧文保留）")
     open_claims_where = "user_id = ? AND status IN ('pending','claimed','manual_review')"
     print(
         "  claims                置 revoked "
@@ -224,6 +233,18 @@ def execute(conn: sqlite3.Connection, uid: str, email: str | None, now: int) -> 
     else:
         steps["notification_outbox"] = 0
 
+    # 5) 名下博客归档（archived_at = now）：旧文章保留可访问，但不再抓取更新，
+    #    也不进入信息流与搜索。博客与文章本身保留，仅断开归属关系。
+    if table_exists(conn, "blogs") and table_exists(conn, "claims"):
+        steps["blogs_archived"] = conn.execute(
+            "UPDATE blogs SET archived_at = ? "
+            "WHERE id IN (SELECT blog_id FROM claims WHERE user_id = ? AND status = 'claimed') "
+            "AND archived_at IS NULL",
+            (now, uid),
+        ).rowcount
+    else:
+        steps["blogs_archived"] = 0
+
     if table_exists(conn, "claims"):
         # challenge 是明文一次性验证串（NOT NULL UNIQUE），注销后不该留在库里；
         # 用 'closed-'||id 覆盖，既不复用原值也保持唯一。
@@ -273,6 +294,14 @@ def verify(conn: sqlite3.Connection, uid: str, email: str | None) -> bool:
         ) == 0,
         "该账号无残留站内通知": count(conn, "notifications", "user_id = ?", (uid,)) == 0,
     }
+    # 该用户曾认领的博客应已全部归档（archived_at 非空）。
+    if table_exists(conn, "blogs") and table_exists(conn, "claims"):
+        unarchived = conn.execute(
+            "SELECT COUNT(*) FROM blogs b JOIN claims c ON c.blog_id = b.id "
+            "WHERE c.user_id = ? AND b.archived_at IS NULL",
+            (uid,),
+        ).fetchone()[0]
+        checks["该用户名下博客已全部归档"] = unarchived == 0
     recipients = [f"user:{uid}"]
     if email:
         recipients.append(f"email:{email.lower()}")
@@ -348,7 +377,7 @@ def main() -> None:
         if not verify(conn, uid, email):
             fail(f"复核未全部通过，请用快照 {backup} 排查（主库已提交，勿重复执行）")
         print(f"\n账号已注销。原邮箱与 GitHub ID 已释放，可重新建号；"
-              f"名下博客归属已回到「未认领」。")
+              f"名下博客的认领已撤销，博客与文章内容保留。")
         print("提醒：历史备份快照仍保留最多 7 天（隐私政策口径），到期自动过期。")
     finally:
         conn.close()

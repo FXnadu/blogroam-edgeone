@@ -29,8 +29,7 @@ export interface SubmissionItem {
   blog_name: string;
   site_url: string;
   feed_url: string;
-  /** 博客自填分类（迁移 0010）；列表响应已暴露，供审核时查看与修正。 */
-  blog_type: string;
+  /** 博客自填标签；列表响应已暴露，供审核时查看与修正。 */
   blog_tags: string[];
   status: string;
   created_at: string;
@@ -53,6 +52,7 @@ export interface SourceItem {
   name: string;
   site_url: string;
   feed_url: string;
+  blog_tags: string[];
   status: string;
   consecutive_failures: number;
   last_failure_reason: string;
@@ -69,7 +69,7 @@ export interface Paginated<T> {
 
 /**
  * 手动加源：字段白名单，**没有文章 tags**（后端 E-08-04 会直接拒绝），
- * 但有博客自填分类 blog_type / blog_tags（迁移 0010）。
+ * 但有博客自填标签 blog_tags。
  * description / author_name / contact 为后端接受的可选纯文本字段。
  */
 export interface AddSourceBody {
@@ -79,7 +79,6 @@ export interface AddSourceBody {
   description?: string;
   author_name?: string;
   contact?: string;
-  blog_type?: string;
   blog_tags?: string;
 }
 
@@ -87,18 +86,17 @@ export interface AddSourceResult {
   blog_id: string;
 }
 
-/** 审核决定：approve 必填，reason 在拒绝时必填；分类仅在需要修正时透传。 */
+/** 审核决定：approve 必填，reason 在拒绝时必填；博客标签可随决定覆盖。 */
 export interface DecideBody {
   approve: boolean;
   reason?: string;
-  blog_type?: string;
   blog_tags?: string;
 }
 
 /**
  * PATCH /admin/sources/{id} 请求体，与 X-01 §2 / F-08 §6 一致。
  * 绝不能出现文章 tags（后端 E-08-04 会直接拒绝）；
- * blog_type / blog_tags 是博客自填分类，可在此修正。
+ * blog_tags 是博客自填标签，可在此修正。
  */
 export interface UpdateSourceBody {
   name?: string;
@@ -106,7 +104,6 @@ export interface UpdateSourceBody {
   description?: string;
   feed_url?: string;
   status?: string;
-  blog_type?: string;
   blog_tags?: string;
 }
 
@@ -206,7 +203,7 @@ export function getAbnormalSources(
   );
 }
 
-/** POST /api/v1/admin/sources → 201 { blog_id }；表单无文章 tags，可带博客分类。 */
+/** POST /api/v1/admin/sources → 201 { blog_id }；表单无文章 tags，可带博客标签。 */
 export function addSource(body: AddSourceBody): Promise<AddSourceResult> {
   return adminFetch<AddSourceResult>(`${BASE}/sources`, {
     method: 'POST',
@@ -256,7 +253,6 @@ export function updateSource(id: string, body: UpdateSourceBody): Promise<void> 
   if (body.description !== undefined) payload.description = body.description;
   if (body.feed_url !== undefined) payload.feed_url = body.feed_url;
   if (body.status !== undefined) payload.status = body.status;
-  if (body.blog_type !== undefined) payload.blog_type = body.blog_type;
   if (body.blog_tags !== undefined) payload.blog_tags = body.blog_tags;
   return adminFetch<void>(`${BASE}/sources/${encodeURIComponent(id)}`, {
     method: 'PATCH',

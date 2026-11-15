@@ -65,7 +65,7 @@ function isActive(href: string): boolean {
  * 注意：/admin、/ops、/admin/login 走 ConsoleLayout，不加载本组件，
  * 后台路径不列在这里（2026-11-15 前后台布局拆分后清掉过时条目）。
  */
-const accountPaths = ['/account', '/login', '/about', '/terms', '/privacy'];
+const accountPaths = ['/account', '/login', '/about', '/changelog', '/terms', '/privacy'];
 const accountActive = accountPaths.some(
   (href) => pathname === href || pathname.startsWith(`${href}/`),
 );

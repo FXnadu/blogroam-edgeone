@@ -283,37 +283,52 @@ func TestListBlogsTagFilter(t *testing.T) {
 	}
 }
 
-// 0010：博客自填分类落库、可按类型精确筛选，并能与文章派生 tag 叠加；
-// 两套数据互不覆盖（F-2.5 v0.3）。
-func TestListBlogsBlogTypeFilter(t *testing.T) {
+// 0016：博客自填标签按完整逗号边界整项筛选，并能与文章派生 tag 叠加；
+// 两套数据互不覆盖。
+func TestListBlogsBlogTagFilter(t *testing.T) {
 	db, repo := openTestDB(t)
 	seedDirectoryData(t, repo)
 	ctx := context.Background()
-	if _, err := db.Write().Exec(
-		`UPDATE blogs SET blog_type='技术随笔', blog_tags='Go,前端' WHERE id IN ('b1','b2')`); err != nil {
+	if _, err := db.Write().Exec(`UPDATE blogs SET blog_tags = CASE id
+		WHEN 'b1' THEN '技术随笔,Go,前端'
+		WHEN 'b2' THEN '技术随笔,前端'
+		ELSE '技术随笔长,GoLang' END
+		WHERE id IN ('b1','b2','b3')`); err != nil {
 		t.Fatal(err)
 	}
-	cards, err := repo.ListBlogs(ctx, directory.ListQuery{BlogType: "技术随笔"})
+	cards, err := repo.ListBlogs(ctx, directory.ListQuery{BlogTag: "技术随笔"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(cards) != 2 || cards[0].Blog.BlogType != "技术随笔" || cards[0].Blog.BlogTags != "Go,前端" {
-		t.Fatalf("按类型筛选 / 投影 = %v / %+v", idsOf(cards), cards)
+	if len(cards) != 2 || cards[0].Blog.BlogTags == "" || cards[1].Blog.BlogTags == "" {
+		t.Fatalf("按博客标签筛选 / 投影 = %v / %+v", idsOf(cards), cards)
 	}
-	// 叠加派生 tag：自填类型 + 文章 tag 同时生效。
-	both, err := repo.ListBlogs(ctx, directory.ListQuery{BlogType: "技术随笔", Tag: "Go"})
+	// 叠加派生 tag：自填标签 + 文章 tag 同时生效。
+	both, err := repo.ListBlogs(ctx, directory.ListQuery{BlogTag: "技术随笔", Tag: "Go"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(both) != 1 || both[0].Blog.ID != "b1" {
-		t.Fatalf("类型 + tag 叠加应只命中 b1，得到 %v", idsOf(both))
+		t.Fatalf("博客标签 + 文章 tag 叠加应只命中 b1，得到 %v", idsOf(both))
 	}
-	// 精确匹配：不存在的类型不命中。
-	none, err := repo.ListBlogs(ctx, directory.ListQuery{BlogType: "随笔"})
-	if err != nil || len(none) != 0 {
-		t.Fatalf("类型精确匹配失败: %v / %v", idsOf(none), err)
+	// 整项匹配：子串与 GoLang 都不能被 Go / 随笔误命中。
+	for _, tag := range []string{"随笔", "GoLang"} {
+		none, err := repo.ListBlogs(ctx, directory.ListQuery{BlogTag: tag})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tag == "随笔" && len(none) != 0 {
+			t.Fatalf("博客标签整项匹配失败: %v", idsOf(none))
+		}
+		if tag == "GoLang" && len(none) != 1 {
+			t.Fatalf("GoLang 应只按完整项命中一条: %v", idsOf(none))
+		}
 	}
-	// 派生 tag 没有被自填分类覆盖。
+	goOnly, err := repo.ListBlogs(ctx, directory.ListQuery{BlogTag: "Go"})
+	if err != nil || len(goOnly) != 1 || goOnly[0].Blog.ID != "b1" {
+		t.Fatalf("blog_tag=Go 不应误命中 GoLang: %v / %v", idsOf(goOnly), err)
+	}
+	// 派生 tag 没有被自填标签覆盖。
 	if len(both[0].Tags) == 0 || both[0].Tags[0] != "Go" {
 		t.Fatalf("派生 tag 被覆盖或丢失: %v", both[0].Tags)
 	}

@@ -35,7 +35,7 @@ func TestBlogOriginWritePaths(t *testing.T) {
 
 	// 后台手动加源（POST /admin/sources）。
 	if err := repo.AddSource(ctx, "admin-src", "后台加的源", "https://admin.invalid/",
-		"https://admin.invalid/feed.xml", "", "", "", now); err != nil {
+		"https://admin.invalid/feed.xml", "", "", now); err != nil {
 		t.Fatalf("add source: %v", err)
 	}
 	if got := originOf(t, db, "admin-src"); got != model.BlogOriginCurated {

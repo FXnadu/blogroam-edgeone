@@ -74,7 +74,7 @@
   let isLoading = false;
   let pendingReset = false;
   let currentTag = '';
-  let currentType = '';
+  let currentBlogTag = '';
   let currentQ = '';
 
   function show(el: HTMLElement) {
@@ -87,25 +87,22 @@
 
   function renderBlog(blog: BlogListItem) {
     const host = hostOf(blog.site_url);
-    // 文章派生 tag（F-03 §4，查询时聚合）——放在卡片脚部，与自填分类分开。
+    // 文章派生 tag（F-03 §4，查询时聚合）——放在卡片脚部，与博客自填标签分开。
     const tagsHtml = blog.tags
       .slice(0, 1)
       .map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`)
       .join('');
-    // 博客自填分类（迁移 0010）。整卡是 <a>，这里只能用 span，
-    // 可点击的类型筛选入口放在详情页（blog-profile-classification）。
+    // 整卡是 <a>，这里只能用 span；可点击的标签筛选入口放在详情页。
     const selfTags = blog.blog_tags || [];
-    const classificationHtml =
-      blog.blog_type || selfTags.length
-        ? `<div class="blog-classification" aria-label="博客自填分类">
-            <span class="blog-classification-label">分类</span>
-            ${blog.blog_type ? `<span class="tag">${escapeHtml(blog.blog_type)}</span>` : ''}
-            ${selfTags
-              .slice(0, 3)
-              .map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`)
-              .join('')}
-          </div>`
-        : '';
+    const classificationHtml = selfTags.length
+      ? `<div class="blog-classification" aria-label="博客自填标签">
+          <span class="blog-classification-label">博客标签</span>
+          ${selfTags
+            .slice(0, 3)
+            .map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`)
+            .join('')}
+        </div>`
+      : '';
 
     return `
       <article class="blog-card">
@@ -158,7 +155,7 @@
         nextCursor || undefined,
         currentTag,
         30,
-        currentType,
+        currentBlogTag,
         currentQ
       );
       nextCursor = data.next_cursor;
@@ -216,21 +213,21 @@
 
   const query = new URLSearchParams(window.location.search);
   const tagParam = query.get('tag');
-  const typeParam = query.get('type');
+  const blogTagParam = query.get('blog_tag');
   const qParam = query.get('q');
   if (qParam) {
     currentQ = qParam.trim();
     inputEl.value = currentQ;
   }
-  if (tagParam || typeParam) {
+  if (tagParam || blogTagParam) {
     currentTag = tagParam || '';
-    currentType = typeParam || '';
-    filterNameEl.textContent = [typeParam, tagParam].filter(Boolean).join(' · ');
+    currentBlogTag = blogTagParam || '';
+    filterNameEl.textContent = [blogTagParam, tagParam].filter(Boolean).join(' · ');
     filterLabelEl.textContent =
-      typeParam && tagParam
-        ? '正在按博客类型与文章标签筛选：'
-        : typeParam
-          ? '正在按博客类型筛选：'
+      blogTagParam && tagParam
+        ? '正在按博客标签与文章标签筛选：'
+        : blogTagParam
+          ? '正在按博客标签筛选：'
           : '正在按文章标签筛选：';
     show(filterEl);
   }

@@ -24,18 +24,19 @@ var _ submission.Store = (*SubmissionStore)(nil)
 // NewSubmissionStore 构造（组合根装配）。
 func NewSubmissionStore(db *DB) *SubmissionStore { return &SubmissionStore{db: db} }
 
-const submissionCols = `id, user_id, blog_name, site_url, feed_url, author_name,
-	description, contact, blog_type, blog_tags, status, auto_check_result, reject_reason, reviewed_by, reviewed_at, created_at`
+const submissionCols = `id, user_id, blog_name, site_url, feed_url, icon_url, author_name,
+	description, contact, blog_tags, status, auto_check_result, reject_reason, reviewed_by, reviewed_at, created_at`
 
 func scanSubmission(s scanner) (*submission.Submission, error) {
 	var x submission.Submission
-	var author, description, contact, autoCheck, rejectReason, reviewedBy sql.NullString
+	var icon, author, description, contact, autoCheck, rejectReason, reviewedBy sql.NullString
 	var reviewedAt sql.NullInt64
 	if err := s.Scan(&x.ID, &x.UserID, &x.BlogName, &x.SiteURL, &x.FeedURL,
-		&author, &description, &contact, &x.BlogType, &x.BlogTags, &x.Status, &autoCheck, &rejectReason,
+		&icon, &author, &description, &contact, &x.BlogTags, &x.Status, &autoCheck, &rejectReason,
 		&reviewedBy, &reviewedAt, &x.CreatedAt); err != nil {
 		return nil, err
 	}
+	x.IconURL = icon.String
 	x.AuthorName = author.String
 	x.Description = description.String
 	x.Contact = contact.String
@@ -51,8 +52,8 @@ func (s *SubmissionStore) Create(ctx context.Context, x *submission.Submission) 
 INSERT INTO submissions (`+submissionCols+`)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		x.ID, x.UserID, x.BlogName, x.SiteURL, x.FeedURL,
-		nullIfEmpty(x.AuthorName), nullIfEmpty(x.Description), nullIfEmpty(x.Contact),
-		x.BlogType, x.BlogTags,
+		nullIfEmpty(x.IconURL), nullIfEmpty(x.AuthorName), nullIfEmpty(x.Description), nullIfEmpty(x.Contact),
+		x.BlogTags,
 		string(x.Status), nullIfEmpty(x.AutoCheckResult), nullIfEmpty(x.RejectReason),
 		nullIfEmpty(x.ReviewedBy), nullIfZero(x.ReviewedAt), x.CreatedAt)
 	if err != nil {
@@ -81,15 +82,15 @@ INSERT INTO submissions (`+submissionCols+`)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
 	user_id = excluded.user_id, blog_name = excluded.blog_name,
-	site_url = excluded.site_url, feed_url = excluded.feed_url,
+	site_url = excluded.site_url, feed_url = excluded.feed_url, icon_url = excluded.icon_url,
 	author_name = excluded.author_name, description = excluded.description,
-	contact = excluded.contact, blog_type = excluded.blog_type, blog_tags = excluded.blog_tags,
+	contact = excluded.contact, blog_tags = excluded.blog_tags,
 	status = excluded.status,
 	auto_check_result = excluded.auto_check_result, reject_reason = excluded.reject_reason,
 	reviewed_by = excluded.reviewed_by, reviewed_at = excluded.reviewed_at`,
 		x.ID, x.UserID, x.BlogName, x.SiteURL, x.FeedURL,
-		nullIfEmpty(x.AuthorName), nullIfEmpty(x.Description), nullIfEmpty(x.Contact),
-		x.BlogType, x.BlogTags,
+		nullIfEmpty(x.IconURL), nullIfEmpty(x.AuthorName), nullIfEmpty(x.Description), nullIfEmpty(x.Contact),
+		x.BlogTags,
 		string(x.Status), nullIfEmpty(x.AutoCheckResult), nullIfEmpty(x.RejectReason),
 		nullIfEmpty(x.ReviewedBy), nullIfZero(x.ReviewedAt), x.CreatedAt)
 	if err != nil {
@@ -180,15 +181,15 @@ WHERE id = ? AND status = 'pending_review'`, reviewer, now, x.ID)
 	if err != nil {
 		return false, err
 	}
-	// 审核通过时把博主自填分类一并带进 blogs（迁移 0010）；管理员在审核时
+	// 审核通过时把博主自填标签一并带进 blogs（迁移 0016）；管理员在审核时
 	// 若覆盖过分类，Approve 前已由 DecideWithClassification 写回 submission。
 	// origin 显式写 submitted（迁移 0012）：这是「用户申请加入」的唯一落库点，
 	// 与后台 / CLI 手动加源的 curated 区分；同一事务保证状态与来源不会分叉。
 	if _, err := tx.ExecContext(ctx, `
-INSERT INTO blogs (id, no, name, site_url, feed_url, status, description, blog_type, blog_tags, origin, created_at)
+INSERT INTO blogs (id, no, name, site_url, feed_url, status, description, icon_url, blog_tags, origin, created_at)
 VALUES (?, ?, ?, ?, ?, 'normal', ?, ?, ?, ?, ?)`,
-		blogID, no, x.BlogName, x.SiteURL, x.FeedURL, nullIfEmpty(x.Description),
-		x.BlogType, x.BlogTags, string(model.BlogOriginSubmitted), now); err != nil {
+		blogID, no, x.BlogName, x.SiteURL, x.FeedURL, nullIfEmpty(x.Description), nullIfEmpty(x.IconURL),
+		x.BlogTags, string(model.BlogOriginSubmitted), now); err != nil {
 		return false, fmt.Errorf("approve insert blog: %w", err)
 	}
 

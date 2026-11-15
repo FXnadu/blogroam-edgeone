@@ -1,0 +1,181 @@
+---
+import Layout from '../layouts/Layout.astro';
+import changelog from '../data/changelog.json';
+import '../styles/legal.css';
+
+/** JSON 里只存英文枚举，页面上不出现 added / fixed 这类术语。 */
+const TYPE_LABELS: Record<string, string> = {
+  added: '新增',
+  changed: '变更',
+  fixed: '修复',
+  removed: '移除',
+};
+
+const releases = changelog.releases;
+const latest = releases[0]!;
+---
+
+<Layout
+  title="更新日志 | 博客漫游"
+  description="博客漫游的更新记录：按日期倒序列出每次上线的变化，写清新增了什么、改了什么、修了什么。"
+>
+  <header class="hero hero--compact">
+    <h1>更新<em>日志</em></h1>
+    <p class="legal-meta">
+      <span>最近更新 {latest.date}</span>
+      <span aria-hidden="true">·</span>
+      <span>共 {releases.length} 条记录</span>
+    </p>
+  </header>
+
+  <div class="changelog">
+    <ol class="release-list">
+      {releases.map((release) => (
+        <li class="release">
+          <div class="release-head">
+            <h2 class="release-date"><time datetime={release.date}>{release.date}</time></h2>
+            <div class="release-main">
+              <p class="release-title">{release.title}</p>
+              <p class="release-summary">{release.summary}</p>
+              <ul class="release-changes">
+                {release.changes.map((change) => (
+                  <li class:list={['change', `change--${change.type}`]}>
+                    <span class="change-type">{TYPE_LABELS[change.type] ?? change.type}</span>
+                    <span class="change-text">{change.text}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        </li>
+      ))}
+    </ol>
+    <p class="changelog-note">
+      这里只记面向读者的变化：功能、规则与数据口径。内部重构、部署与开发环境的细节不逐条列出。条款与隐私政策的改动仍各自标注在<a href="/terms">服务条款</a>和<a href="/privacy">隐私政策</a>页首。
+    </p>
+  </div>
+</Layout>
+
+<style>
+  .changelog {
+    max-width: 780px;
+    margin-top: 26px;
+  }
+
+  .release-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--line);
+  }
+
+  .release {
+    padding: 24px 0;
+    border-bottom: 1px solid color-mix(in oklab, var(--line) 62%, transparent);
+  }
+
+  /* 日期占左栏、内容占右栏，与关于页的数据行同一种窄列节奏。 */
+  .release-head {
+    display: grid;
+    grid-template-columns: 168px minmax(0, 1fr);
+    gap: 12px 24px;
+    align-items: start;
+  }
+
+  .release-date {
+    margin: 0;
+    color: var(--ink-mute);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    line-height: 1.7;
+  }
+
+  .release-title {
+    margin: 0;
+    color: var(--ink);
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    line-height: 1.6;
+  }
+
+  .release-summary {
+    margin: 6px 0 0;
+    color: var(--ink-soft);
+    font-size: 14px;
+    line-height: 1.8;
+    text-wrap: pretty;
+  }
+
+  .release-changes {
+    display: grid;
+    gap: 9px;
+    margin: 14px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .change {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr);
+    gap: 12px;
+    align-items: baseline;
+  }
+
+  .change-type {
+    justify-self: start;
+    padding: 1px 8px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-pill);
+    color: var(--ink-mute);
+    font-size: 11.5px;
+    line-height: 1.7;
+    white-space: nowrap;
+  }
+
+  /* 只有「新增」用强调色，其余类型保持中性，避免一屏出现四种色相。 */
+  .change--added .change-type {
+    border-color: color-mix(in oklab, var(--accent-text) 32%, var(--line));
+    background: var(--accent-wash);
+    color: var(--accent-text);
+  }
+
+  .change-text {
+    color: var(--ink-soft);
+    font-size: 14px;
+    line-height: 1.78;
+    text-wrap: pretty;
+  }
+
+  .changelog-note {
+    margin: 18px 0 0;
+    color: var(--ink-mute);
+    font-size: 13px;
+    line-height: 1.8;
+    text-wrap: pretty;
+  }
+
+  .changelog-note a {
+    color: var(--accent-text);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+
+  @media (max-width: 620px) {
+    .release-head {
+      grid-template-columns: 1fr;
+      gap: 4px;
+    }
+
+    .release {
+      padding: 20px 0;
+    }
+
+    .change {
+      grid-template-columns: 52px minmax(0, 1fr);
+      gap: 10px;
+    }
+  }
+</style>

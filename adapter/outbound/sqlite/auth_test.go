@@ -3,6 +3,7 @@ package sqlite
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"testing"
 
@@ -269,5 +270,134 @@ func TestAccountStoreSessionRevokeOnlyCurrentSession(t *testing.T) {
 	// 过期会话不认。
 	if p, err := store.PrincipalByToken(ctx, hashB, expires); err != nil || p != nil {
 		t.Fatalf("expired session must not authenticate: p=%+v err=%v", p, err)
+	}
+}
+
+// T-04-18 注销账号（F-04 v0.12）：名下博客归档（archived_at 非空），
+// 旧文章保留可访问，不再抓取更新；认领撤销，断开归属关系。
+func TestDeleteAccountDataArchivesBlogsRevokesClaims(t *testing.T) {
+	ctx := context.Background()
+	db, _ := openTestDB(t)
+	store := NewAccountStore(db)
+	now := clk.t.Unix()
+
+	// 前置数据在单事务内写入，避免连接池 autocommit 下的外键可见性问题。
+	tx, err := db.Write().BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatalf("begin tx: %v", err)
+	}
+	mustExec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := tx.ExecContext(ctx, q, args...); err != nil {
+			t.Fatalf("exec: %v\nSQL: %s", err, q)
+		}
+	}
+
+	// 注销目标用户。
+	mustExec(`INSERT INTO users (id, email, display_name, role, status, created_at)
+		VALUES (?, ?, ?, 'blogger', 'active', ?)`,
+		"u-owner", "owner@example.com", "Owner", now)
+
+	// submitted 博客：用户提交并认领，含 2 篇文章各 1 个标签。
+	mustExec(`INSERT INTO blogs (id, name, site_url, feed_url, status, origin, created_at)
+		VALUES (?, ?, ?, ?, 'normal', 'submitted', ?)`,
+		"b-submitted", "Submitted Blog", "https://submitted.invalid/",
+		"https://submitted.invalid/feed.xml", now)
+	mustExec(`INSERT INTO claims (id, blog_id, user_id, method, challenge, status, created_at)
+		VALUES (?, ?, ?, 'rss_challenge', ?, 'claimed', ?)`,
+		"c-submitted", "b-submitted", "u-owner", "BR-sub", now)
+	mustExec(`INSERT INTO articles (id, blog_id, url, normalized_url, title, published_at, first_seen_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		"a-1", "b-submitted", "https://submitted.invalid/p1",
+		"submitted.invalid/p1", "Post 1", now, now)
+	mustExec(`INSERT INTO articles (id, blog_id, url, normalized_url, title, published_at, first_seen_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		"a-2", "b-submitted", "https://submitted.invalid/p2",
+		"submitted.invalid/p2", "Post 2", now, now)
+	mustExec(`INSERT INTO tags (tag) VALUES (?)`, "go")
+	mustExec(`INSERT INTO tags (tag) VALUES (?)`, "rss")
+	mustExec(`INSERT INTO article_tags (article_id, tag) VALUES (?, ?)`, "a-1", "go")
+	mustExec(`INSERT INTO article_tags (article_id, tag) VALUES (?, ?)`, "a-2", "rss")
+
+	// curated 博客：平台公共内容，用户也认领了。
+	mustExec(`INSERT INTO blogs (id, name, site_url, feed_url, status, origin, created_at)
+		VALUES (?, ?, ?, ?, 'normal', 'curated', ?)`,
+		"b-curated", "Curated Blog", "https://curated.invalid/",
+		"https://curated.invalid/feed.xml", now)
+	mustExec(`INSERT INTO claims (id, blog_id, user_id, method, challenge, status, created_at)
+		VALUES (?, ?, ?, 'rss_challenge', ?, 'claimed', ?)`,
+		"c-curated", "b-curated", "u-owner", "BR-cur", now)
+
+	// 另一个用户关注了 submitted 博客，注销后关注关系保留。
+	mustExec(`INSERT INTO users (id, email, display_name, role, status, created_at)
+		VALUES (?, ?, ?, 'blogger', 'active', ?)`,
+		"u-other", "other@example.com", "Other", now)
+	mustExec(`INSERT INTO user_blog_states (user_id, blog_id, state, created_at, state_changed_at)
+		VALUES (?, ?, 'following', ?, ?)`, "u-other", "b-submitted", now, now)
+
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("commit seed tx: %v", err)
+	}
+
+	countRow := func(q string, args ...any) int {
+		t.Helper()
+		var n int
+		if err := db.Read().QueryRow(q, args...).Scan(&n); err != nil {
+			t.Fatalf("count: %v\nSQL: %s", err, q)
+		}
+		return n
+	}
+
+	// 执行注销。
+	if err := store.DeleteAccountData(ctx, "u-owner", "owner@example.com", now); err != nil {
+		t.Fatalf("DeleteAccountData: %v", err)
+	}
+
+	// 博客、文章、标签全部保留（不删除），且被归档（archived_at 非空）。
+	for _, blogID := range []string{"b-submitted", "b-curated"} {
+		if n := countRow(`SELECT COUNT(*) FROM blogs WHERE id = ?`, blogID); n != 1 {
+			t.Fatalf("blog %s should be kept, got %d rows", blogID, n)
+		}
+		var archivedAt sql.NullInt64
+		if err := db.Read().QueryRow(
+			`SELECT archived_at FROM blogs WHERE id = ?`, blogID).Scan(&archivedAt); err != nil {
+			t.Fatalf("load archived_at for %s: %v", blogID, err)
+		}
+		if !archivedAt.Valid || archivedAt.Int64 != now {
+			t.Fatalf("blog %s should be archived at %d, got %v", blogID, now, archivedAt)
+		}
+	}
+	if n := countRow(`SELECT COUNT(*) FROM articles WHERE blog_id = ?`, "b-submitted"); n != 2 {
+		t.Fatalf("articles should be kept, got %d", n)
+	}
+	if n := countRow(`SELECT COUNT(*) FROM article_tags WHERE article_id IN ('a-1','a-2')`); n != 2 {
+		t.Fatalf("article_tags should be kept, got %d", n)
+	}
+
+	// 两条认领都应被撤销（status = revoked）。
+	for _, claimID := range []string{"c-submitted", "c-curated"} {
+		var status string
+		if err := db.Read().QueryRow(
+			`SELECT status FROM claims WHERE id = ?`, claimID).Scan(&status); err != nil {
+			t.Fatalf("load claim %s: %v", claimID, err)
+		}
+		if status != "revoked" {
+			t.Fatalf("claim %s should be revoked, got %q", claimID, status)
+		}
+	}
+
+	// 其他用户对 submitted 博客的关注关系保留。
+	if n := countRow(`SELECT COUNT(*) FROM user_blog_states WHERE blog_id = ?`, "b-submitted"); n != 1 {
+		t.Fatalf("other user's following should be kept, got %d", n)
+	}
+
+	// users 行匿名化。
+	var role, status string
+	if err := db.Read().QueryRow(
+		`SELECT role, status FROM users WHERE id = ?`, "u-owner").Scan(&role, &status); err != nil {
+		t.Fatalf("load user after close: %v", err)
+	}
+	if role != "blogger" || status != "disabled" {
+		t.Fatalf("user should be disabled blogger, got role=%q status=%q", role, status)
 	}
 }

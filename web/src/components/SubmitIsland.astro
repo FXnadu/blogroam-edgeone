@@ -58,20 +58,20 @@
               <input class="apply-input" name="feed_url" type="url" inputmode="url" placeholder="https://example.com/feed.xml" required />
             </span>
           </label>
-          <label class="apply-field">
-            <span class="apply-label">博客类型 <em>选填</em></span>
+          <label class="apply-field apply-field--wide">
+            <span class="apply-label">网站头像地址 <em>选填</em></span>
             <span class="apply-control">
-              <input class="apply-input" name="blog_type" type="text" maxlength="40" placeholder="例如：技术随笔、生活记录" />
+              <input class="apply-input" name="icon_url" type="url" inputmode="url" maxlength="500" placeholder="https://example.com/favicon.ico（留空则自动获取）" />
             </span>
           </label>
-          <label class="apply-field">
+          <label class="apply-field apply-field--wide">
             <span class="apply-label">博客标签 <em>选填</em></span>
             <span class="apply-control">
-              <input class="apply-input" name="blog_tags" type="text" maxlength="120" placeholder="用逗号分隔，例如：Go, 前端, 随笔" />
+              <input class="apply-input" name="blog_tags" type="text" maxlength="250" placeholder="用逗号分隔，例如：Go, 前端, 随笔" />
             </span>
           </label>
           <p class="field-hint apply-field--wide">
-            这两项描述博客本身，由你填写、审核时可修正；文章里的标签仍会从 Feed 自动汇总，不用填。
+            博客标签最多 6 个、每个不超过 40 字，由你填写、审核时可修正；文章里的标签仍会从 Feed 自动汇总，不用填。
           </p>
           <label class="apply-field apply-field--wide">
             <span class="apply-label">简介 <em>选填</em></span>
@@ -218,10 +218,10 @@
       blog_name: fieldValue('blog_name'),
       site_url: fieldValue('site_url'),
       feed_url: fieldValue('feed_url'),
+      icon_url: fieldValue('icon_url'),
       author_name: fieldValue('author_name'),
       description: fieldValue('description'),
       contact: fieldValue('contact'),
-      blog_type: fieldValue('blog_type'),
       blog_tags: fieldValue('blog_tags'),
     };
   }
@@ -254,13 +254,14 @@
     if ([...body.blog_name].length > 100) return '博客名称不能超过 100 字。';
     if (!validHttpUrl(body.site_url)) return '请填写以 http:// 或 https:// 开头的站点地址。';
     if (!validHttpUrl(body.feed_url)) return '请填写以 http:// 或 https:// 开头的 Feed 地址。';
+    if (body.icon_url && !validHttpUrl(body.icon_url)) return '网站头像地址需以 http:// 或 https:// 开头。';
+    if ([...body.icon_url].length > 500) return '网站头像地址不能超过 500 字。';
     if ([...body.author_name].length > 100) return '作者名不能超过 100 字。';
     if ([...body.description].length > 500) return '简介不能超过 500 字。';
     if ([...body.contact].length > 200) return '联系方式不能超过 200 字。';
-    if ([...body.blog_type].length > 40) return '博客类型不能超过 40 字。';
     const tags = splitBlogTags(body.blog_tags);
-    if (tags.length > 5) return '博客标签最多 5 个。';
-    if (tags.some((tag) => [...tag].length > 20)) return '单个博客标签不能超过 20 字。';
+    if (tags.length > 6) return '博客标签最多 6 个。';
+    if (tags.some((tag) => [...tag].length > 40)) return '单个博客标签不能超过 40 字。';
     return null;
   }
 
@@ -274,13 +275,13 @@
   }
 
   /** 作者名 / 简介 / 联系方式不在列表响应里（后端 submissionJSON 未暴露），
-   *  编辑时留空即不覆盖；博客分类会回填原值，故始终随 PATCH 提交（可清空）。 */
+   *  编辑时留空即不覆盖；博客标签会回填原值，故始终随 PATCH 提交（可清空）。 */
   function patchFields(body: SubmissionForm): Partial<SubmissionForm> {
     const fields: Partial<SubmissionForm> = {
       blog_name: body.blog_name,
       site_url: body.site_url,
       feed_url: body.feed_url,
-      blog_type: body.blog_type,
+      icon_url: body.icon_url,
       blog_tags: body.blog_tags,
     };
     if (body.author_name) fields.author_name = body.author_name;
@@ -299,7 +300,7 @@
       setField('blog_name', item.blog_name);
       setField('site_url', item.site_url);
       setField('feed_url', item.feed_url);
-      setField('blog_type', item.blog_type || '');
+      setField('icon_url', item.icon_url || '');
       setField('blog_tags', (item.blog_tags || []).join(', '));
       setField('author_name', '');
       setField('description', '');
@@ -349,12 +350,9 @@
     }
 
     const tags = item.blog_tags || [];
-    const classification =
-      item.blog_type || tags.length
-        ? `<p class="apply-card-meta">类型：${escapeHtml(item.blog_type || '未填写')}${
-            tags.length ? ` · 标签：${escapeHtml(tags.join('、'))}` : ''
-          }</p>`
-        : '';
+    const tagsHtml = tags.length
+      ? `<p class="apply-card-meta">博客标签：${escapeHtml(tags.join('、'))}</p>`
+      : '';
 
     return `
       <article class="apply-card">
@@ -366,7 +364,7 @@
           <span class="status apply-status" data-tone="${stateTone(item.status)}">${escapeHtml(statusText(item.status))}</span>
         </div>
         <p class="apply-card-meta">Feed：${escapeHtml(item.feed_url)}</p>
-        ${classification}
+        ${tagsHtml}
         <p class="apply-card-meta">提交于 ${escapeHtml(formatRelativeTime(item.created_at))}</p>
         ${note ? `<p class="apply-card-note">${escapeHtml(note)}</p>` : ''}
         ${
@@ -553,7 +551,7 @@
     grid-column: 1 / -1;
   }
 
-  /* 分类字段下方的说明：占满整行，收紧与上一行的间距。 */
+  /* 标签字段下方的说明：占满整行，收紧与上一行的间距。 */
   .apply-grid > .field-hint {
     grid-column: 1 / -1;
     margin: -4px 0 0;

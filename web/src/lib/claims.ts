@@ -74,9 +74,7 @@ export interface BlogProfilePatch {
   name?: string;
   site_url?: string;
   description?: string;
-  /** 博客类型：单行自由文本，服务端上限 40 字。 */
-  blog_type?: string;
-  /** 博客自填标签：**逗号串**，服务端最多 5 个、单个 ≤20 字。传数组会被当成空串。 */
+  /** 博客自填标签：**逗号串**，最多 6 个、单个 ≤40 字。传数组会被当成空串。 */
   blog_tags?: string;
 }
 
@@ -187,7 +185,7 @@ export function abandonClaim(
 
 /* -------------------------- 认领后的资料维护端点 -------------------------- */
 
-/** PATCH /api/v1/blogs/{id} → 改资料 / 博客自填分类（仅认领人或管理员）。 */
+/** PATCH /api/v1/blogs/{id} → 改资料 / 博客自填标签（仅认领人或管理员）。 */
 export function patchBlogProfile(
   blogId: string,
   fields: BlogProfilePatch

@@ -5,17 +5,19 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"blogroam/core/model"
 	"blogroam/core/usecase/account"
 	"blogroam/platform/idgen"
 )
 
-// users 视图统一列（含 F-04 v0.2 的两种身份标记、v0.6 的密码标记与
-// v0.9 的头像外链）；列顺序必须与 scanUser 的 Scan 参数一一对应。
+// users 视图统一列（含 F-04 v0.2 的两种身份标记、v0.6 的密码标记、
+// v0.9 的头像外链与 v0.13 的注销调度时间）；列顺序必须与 scanUser 的
+// Scan 参数一一对应。
 const userColumns = `id, display_name, COALESCE(email, ''), role, status,
        github_id IS NOT NULL, email IS NOT NULL, password_hash IS NOT NULL,
-       COALESCE(avatar_url, '')`
+       COALESCE(avatar_url, ''), COALESCE(deletion_scheduled_at, 0)`
 
 const (
 	userByIDQuery     = `SELECT ` + userColumns + ` FROM users WHERE id = ?`
@@ -313,7 +315,7 @@ func (s *AccountStore) scanUser(ctx context.Context, query, arg string) (*accoun
 	var id, role, status string
 	if err := s.db.Read().QueryRowContext(ctx, query, arg).
 		Scan(&id, &u.DisplayName, &u.Email, &role, &status,
-			&u.HasGitHub, &u.HasEmail, &u.HasPassword, &u.AvatarURL); err != nil {
+			&u.HasGitHub, &u.HasEmail, &u.HasPassword, &u.AvatarURL, &u.DeletionScheduledAt); err != nil {
 		return nil, fmt.Errorf("scan user: %w", err)
 	}
 	u.ID = model.UserID(id)
@@ -602,11 +604,11 @@ func (s *AccountStore) PrincipalByToken(ctx context.Context, tokenHash string, n
 	err := s.db.Read().QueryRowContext(ctx, `
 SELECT u.id, u.display_name, u.email, u.role, u.status,
        u.github_id IS NOT NULL, u.email IS NOT NULL, u.password_hash IS NOT NULL,
-       COALESCE(u.avatar_url, ''), s.scope
+       COALESCE(u.avatar_url, ''), s.scope, COALESCE(u.deletion_scheduled_at, 0)
 FROM sessions s JOIN users u ON u.id = s.user_id
 WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ?`,
 		tokenHash, now).Scan(&id, &p.DisplayName, &email, &role, &status,
-		&p.HasGitHub, &p.HasEmail, &p.HasPassword, &p.AvatarURL, &scope)
+		&p.HasGitHub, &p.HasEmail, &p.HasPassword, &p.AvatarURL, &scope, &p.DeletionScheduledAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -633,6 +635,233 @@ UPDATE sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL`,
 		return false, err
 	}
 	return n == 1, nil
+}
+
+// ---- 账号注销（F-04 v0.12 / UC-04-18）----
+
+// closedEmailPlaceholder 生成占位邮箱：RFC 2606 保留域不可投递，既满足
+// users 的 CHECK (github_id IS NOT NULL OR email IS NOT NULL)，又把真实邮箱
+// 从唯一约束里释放出来（用户日后可用原邮箱重新建号）。user id 已唯一，
+// 小写化后与登录邮箱的「小写归一」口径一致。
+func closedEmailPlaceholder(userID string) string {
+	return "closed-" + strings.ToLower(userID) + "@example.invalid"
+}
+
+// closedDisplayName 是注销后的统一昵称；不再承载任何身份信息。
+const closedDisplayName = "已注销用户"
+
+// deleteAccountData 是 DeleteAccountData 的 SQL 序列（同事务执行）。
+// 顺序刻意把 users 匿名化放在最后：任何一步失败整体回滚，账号不会停在
+// 「身份已清、会话还在」的中间态。
+//
+// 与 deploy/production/close-account.py 是同一份口径的两个入口（用户自助 /
+// 运维代删），改任何一边都要同步另一边与 F-04 v0.12 §6.2。
+func (s *AccountStore) DeleteAccountData(ctx context.Context, userID model.UserID, email string, now int64) error {
+	tx, err := s.db.Write().BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("delete account: begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	uid := userID.String()
+
+	// 前置校验：账号必须存在且 active（重复注销 / 已被运维处理 → ErrBindForbidden，
+	// 由入口层映射 401；此时调用方连有效会话都没有）。
+	var role, status string
+	err = tx.QueryRowContext(ctx,
+		`SELECT role, status FROM users WHERE id = ?`, uid).Scan(&role, &status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return account.ErrBindForbidden
+	}
+	if err != nil {
+		return fmt.Errorf("delete account: load user: %w", err)
+	}
+	if status != string(model.AccountActive) {
+		return account.ErrBindForbidden
+	}
+
+	// 最后一个 active 管理员保护（E-04-26）：防止把后台自我锁死。
+	if role == string(model.RoleAdmin) {
+		var admins int
+		if err := tx.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM users WHERE role = 'admin' AND status = 'active'`).Scan(&admins); err != nil {
+			return fmt.Errorf("delete account: count admins: %w", err)
+		}
+		if admins <= 1 {
+			return account.ErrLastAdmin
+		}
+	}
+
+	// 1) 全部会话（含当前与 console），删除后 Me / issueSession 双双失效。
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM sessions WHERE user_id = ?`, uid); err != nil {
+		return fmt.Errorf("delete account: sessions: %w", err)
+	}
+
+	// 2) 该邮箱未消费的一次性凭证（magic_links 无外键但存邮箱明文）。
+	if email != "" {
+		if _, err := tx.ExecContext(ctx,
+			`DELETE FROM magic_links WHERE lower(email) = lower(?)`, email); err != nil {
+			return fmt.Errorf("delete account: magic links: %w", err)
+		}
+	}
+
+	// 3) 站内通知。
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM notifications WHERE user_id = ?`, uid); err != nil {
+		return fmt.Errorf("delete account: notifications: %w", err)
+	}
+
+	// 4) 发信队列：recipient 是 "user:<id>" 或 "email:<小写邮箱>"（X-02）。
+	recipients := []string{"user:" + uid}
+	if email != "" {
+		recipients = append(recipients, "email:"+strings.ToLower(strings.TrimSpace(email)))
+	}
+	placeholders := strings.Repeat("?, ", len(recipients))
+	placeholders = strings.TrimSuffix(placeholders, ", ")
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM notification_outbox WHERE recipient IN (`+placeholders+`)`,
+		anySlice(recipients)...); err != nil {
+		return fmt.Errorf("delete account: outbox: %w", err)
+	}
+
+	// 5) 名下博客归档（archived_at = now）：旧文章保留可访问，但不再抓取更新，
+	//    也不进入信息流与搜索。同时撤销认领，断开归属关系。
+	//    博客与文章本身保留——本站只提供文章入口，内容不属于用户私产。
+	if _, err := tx.ExecContext(ctx, `
+UPDATE blogs SET archived_at = ?
+WHERE id IN (SELECT blog_id FROM claims WHERE user_id = ? AND status = 'claimed')
+  AND archived_at IS NULL`, now, uid); err != nil {
+		return fmt.Errorf("delete account: archive blogs: %w", err)
+	}
+
+	// 6) 未终态认领置 revoked 并覆盖 challenge 明文（NOT NULL UNIQUE，用
+	//    'closed-'||id 占位）；部分唯一索引随之释放，名下博客回到「未认领」。
+	if _, err := tx.ExecContext(ctx, `
+UPDATE claims SET status = 'revoked', revoked_at = ?, challenge = 'closed-' || id,
+       consecutive_misses = 0
+WHERE user_id = ? AND status IN ('pending', 'claimed', 'manual_review')`,
+		now, uid); err != nil {
+		return fmt.Errorf("delete account: claims: %w", err)
+	}
+
+	// 7) 只清提交表单里的联系方式（隐私口径），审核记录本身保留。
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE submissions SET contact = NULL WHERE user_id = ? AND contact IS NOT NULL`,
+		uid); err != nil {
+		return fmt.Errorf("delete account: submissions: %w", err)
+	}
+
+	// 8) 匿名化 users 行：身份字段全清、role 降级、占位邮箱。
+	res, err := tx.ExecContext(ctx, `
+UPDATE users SET github_id = NULL, email = ?, display_name = ?,
+       password_hash = NULL, avatar_url = NULL, role = 'blogger',
+       status = 'disabled', last_login_at = NULL
+WHERE id = ? AND status = 'active'`,
+		closedEmailPlaceholder(uid), closedDisplayName, uid)
+	if err != nil {
+		return fmt.Errorf("delete account: anonymize user: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return account.ErrBindForbidden
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("delete account: commit: %w", err)
+	}
+	return nil
+}
+
+// ---- F-04 v0.13 注销冷静期 ----
+
+// ScheduleAccountDeletion 把 deletion_scheduled_at 设为指定时间戳。
+// 账号仍保持 active，冷静期内可正常使用；到期由后台循环执行真正注销。
+// 最后一个 active 管理员不允许调度注销（E-04-26），防止后台自我锁死。
+func (s *AccountStore) ScheduleAccountDeletion(ctx context.Context, userID model.UserID, scheduledAt int64) error {
+	tx, err := s.db.Write().BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("schedule account deletion: begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	uid := userID.String()
+	var role, status string
+	if err := tx.QueryRowContext(ctx,
+		`SELECT role, status FROM users WHERE id = ?`, uid).Scan(&role, &status); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return account.ErrBindForbidden
+		}
+		return fmt.Errorf("schedule account deletion: load user: %w", err)
+	}
+	if status != string(model.AccountActive) {
+		return account.ErrBindForbidden
+	}
+	if role == string(model.RoleAdmin) {
+		var admins int
+		if err := tx.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM users WHERE role = 'admin' AND status = 'active'`).Scan(&admins); err != nil {
+			return fmt.Errorf("schedule account deletion: count admins: %w", err)
+		}
+		if admins <= 1 {
+			return account.ErrLastAdmin
+		}
+	}
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE users SET deletion_scheduled_at = ? WHERE id = ?`, scheduledAt, uid); err != nil {
+		return fmt.Errorf("schedule account deletion: update: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("schedule account deletion: commit: %w", err)
+	}
+	return nil
+}
+
+// CancelAccountDeletion 把 deletion_scheduled_at 置 NULL，取消待执行注销。
+func (s *AccountStore) CancelAccountDeletion(ctx context.Context, userID model.UserID) error {
+	res, err := s.db.Write().ExecContext(ctx,
+		`UPDATE users SET deletion_scheduled_at = NULL WHERE id = ? AND status = 'active'`,
+		userID.String())
+	if err != nil {
+		return fmt.Errorf("cancel account deletion: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return account.ErrBindForbidden
+	}
+	return nil
+}
+
+// ListScheduledDeletionsDue 返回所有 deletion_scheduled_at <= now 且
+// status='active' 的账号（含 id 与 email），供后台循环逐个执行真正注销。
+func (s *AccountStore) ListScheduledDeletionsDue(ctx context.Context, now int64) ([]*account.User, error) {
+	rows, err := s.db.Read().QueryContext(ctx,
+		`SELECT id, COALESCE(email, '') FROM users WHERE deletion_scheduled_at IS NOT NULL AND deletion_scheduled_at <= ? AND status = 'active'`,
+		now)
+	if err != nil {
+		return nil, fmt.Errorf("list scheduled deletions: %w", err)
+	}
+	defer rows.Close()
+
+	var users []*account.User
+	for rows.Next() {
+		var id, email string
+		if err := rows.Scan(&id, &email); err != nil {
+			return nil, fmt.Errorf("list scheduled deletions: scan: %w", err)
+		}
+		users = append(users, &account.User{ID: model.UserID(id), Email: email})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list scheduled deletions: rows: %w", err)
+	}
+	return users, nil
+}
+
+// anySlice 把 []string 摊平成 []any（ExecContext 变参用）。
+func anySlice(values []string) []any {
+	out := make([]any, len(values))
+	for i, v := range values {
+		out[i] = v
+	}
+	return out
 }
 
 // ---- 邮件通道收件人解析（F-11 / Q-09）----

@@ -89,7 +89,9 @@ func New(deps Deps) http.Handler {
 	r.Post("/api/v1/auth/password", s.handlePasswordSet)                       // F-04 v0.6 设置/修改密码（需登录）
 	r.Post("/api/v1/auth/logout", s.handleLogout)
 	r.Get("/api/v1/auth/me", s.handleMe)
-	r.Patch("/api/v1/auth/me", s.handleUpdateMe) // F-04 v0.7：修改昵称（首字即头像）
+	r.Patch("/api/v1/auth/me", s.handleUpdateMe)                             // F-04 v0.7：修改昵称（首字即头像）
+	r.Post("/api/v1/account/delete/request", s.handleRequestAccountDeletion) // F-04 v0.13：申请注销（冷静期）
+	r.Post("/api/v1/account/delete/cancel", s.handleCancelAccountDeletion)   // F-04 v0.13：取消注销
 	// F-04 v0.2 登录态绑定：两个入口需登录；回调复用上方 callback / verify。
 	r.Get("/api/v1/auth/github/bind/start", s.handleGitHubBindStart)
 	r.Post("/api/v1/auth/email/bind", s.handleEmailBind)

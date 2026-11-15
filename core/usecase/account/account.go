@@ -38,6 +38,10 @@ type User struct {
 	HasGitHub   bool // 已绑定 GitHub（F-04 v0.2）
 	HasEmail    bool // 已绑定邮箱（F-04 v0.2）
 	HasPassword bool // 已设置密码（F-04 v0.6）；哈希本身不经本视图流转
+
+	// DeletionScheduledAt 是待执行注销的时间（unix 秒 UTC，F-04 v0.13 冷静期）。
+	// 0 表示没有待执行的注销；非零时账号仍 active，只是进入冷静期。
+	DeletionScheduledAt int64
 }
 
 // Session 是一条待写入的会话记录；ID 由 Store 生成（用例不依赖 idgen）。
@@ -127,6 +131,12 @@ var (
 	// 普通账号不能从后台入口登录。两个错误分开，前台文案不提后台（零提及）。
 	ErrReaderScopeForbidden  = errors.New("account: admin cannot sign in from reader entry")      // E-04-22
 	ErrConsoleScopeForbidden = errors.New("account: non-admin cannot sign in from console entry") // E-04-23
+
+	// F-04 v0.12 自助注销（2026-11-16 用户裁决：用户要注销就注销，即时生效）。
+	// ErrDeleteUnconfirmed 是唯一的请求体防线（confirm != true）；ErrLastAdmin
+	// 保护站点后台不被自我锁死：最后一个 active 管理员不能自助注销。
+	ErrDeleteUnconfirmed = errors.New("account: delete unconfirmed") // E-04-25
+	ErrLastAdmin         = errors.New("account: last active admin")  // E-04-26
 )
 
 // ---- 端口 ----
@@ -173,6 +183,30 @@ type Store interface {
 	CreateSession(ctx context.Context, s *Session) error
 	PrincipalByToken(ctx context.Context, tokenHash string, now int64) (*Principal, error)
 	RevokeSession(ctx context.Context, tokenHash string, now int64) (bool, error)
+	// DeleteAccountData 是销户的**关键事务边界**（F-04 v0.12 / UC-04-18）：
+	// 单个事务内删除 sessions / magic_links / notifications / notification_outbox、
+	// 把未终态 claims 置 revoked 并覆盖 challenge 明文、清 submissions.contact，
+	// 最后把 users 行匿名化（status=disabled、role=blogger、清 github_id /
+	// password_hash / avatar_url、邮箱改 closed-<id>@example.invalid 占位）。
+	// 跨表清理是账号生命周期终点的副作用，口径与 deploy/production/
+	// close-account.py 完全一致（运维代删通道），不要单侧改。
+	// email 取当前账号邮箱（可空，用于 magic_links / outbox 的收件人匹配）。
+	// 账号不存在或已注销返回 ErrBindForbidden；注销最后一个 active
+	// 管理员返回 ErrLastAdmin。
+	DeleteAccountData(ctx context.Context, userID model.UserID, email string, now int64) error
+
+	// ---- F-04 v0.13 注销冷静期 ----
+	// ScheduleAccountDeletion 把 users.deletion_scheduled_at 设为指定时间戳。
+	// 账号仍 active，冷静期内可正常使用；到期由 ExecuteScheduledDeletions
+	// 调用 DeleteAccountData 真正匿名化。账号不存在返回 ErrBindForbidden。
+	ScheduleAccountDeletion(ctx context.Context, userID model.UserID, scheduledAt int64) error
+	// CancelAccountDeletion 把 deletion_scheduled_at 置 NULL，取消待执行注销。
+	// 账号不存在返回 ErrBindForbidden。
+	CancelAccountDeletion(ctx context.Context, userID model.UserID) error
+	// ListScheduledDeletionsDue 返回所有 deletion_scheduled_at <= now 且
+	// status='active' 的账号（含 id 与 email），供后台循环逐个执行真正注销。
+	// email 用于 DeleteAccountData 清理 magic_links / notification_outbox。
+	ListScheduledDeletionsDue(ctx context.Context, now int64) ([]*User, error)
 }
 
 // GitHubClient 是 GitHub OAuth 外呼的窄视图（adapter/outbound/oauth 结构性满足）。
@@ -693,6 +727,25 @@ func (uc *UseCase) Logout(ctx context.Context, token string) error {
 		slog.InfoContext(ctx, "auth_session_invalid", "feature", "F-04", "auth", "session_invalid")
 		return ErrUnauthenticated
 	}
+	return nil
+}
+
+// DeleteAccount 自助注销当前账号（F-04 v0.12 / UC-04-18）：confirm 显式为
+// true 才执行，注销即时生效、不可恢复。当前会话随全部会话一起删除，调用方
+// 随后必须清 cookie。最后再删（Logout 之后用户就查不到会话了），中间不发送
+// 任何通知——收件箱与 outbox 行本身就是被清理的数据。
+func (uc *UseCase) DeleteAccount(ctx context.Context, userID, email string, confirm bool) error {
+	if !confirm {
+		return ErrDeleteUnconfirmed
+	}
+	if userID == "" {
+		return ErrBindForbidden
+	}
+	if err := uc.store.DeleteAccountData(ctx, model.UserID(userID), email, uc.clock.Now().Unix()); err != nil {
+		return err
+	}
+	// 只记事件本身，不记邮箱 / 昵称（X-04 S-07；用户已被匿名化）。
+	slog.InfoContext(ctx, "account_deleted", "feature", "F-04", "auth", "account_deleted")
 	return nil
 }
 

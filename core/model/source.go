@@ -19,6 +19,8 @@ type Source struct {
 	CreatedAt           int64
 	ETag                string // 条件请求验证器（迁移 0003，T-2.9 剩余）；空 = 无
 	LastModified        string // 同上；200 回填、304 沿用上一轮值
+	// ArchivedAt 非零时跳过抓取（见 Repository.ListDue），通常因账号注销归档。
+	ArchivedAt int64
 }
 
 // FeedURL 与 status 的变更规则由 F-07 的状态机约束，本类型只承载数据。

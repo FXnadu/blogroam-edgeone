@@ -395,8 +395,16 @@ func TestBindConflictMapsTo409(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = res2.Body.Close()
-	if res2.StatusCode != http.StatusConflict {
-		t.Fatalf("绑定冲突 want 409, got %d", res2.StatusCode)
+	// 已登录用户点击绑定链接撞冲突：不写 JSON 错误页，302 回账号页由前端展示
+	// 「注销旧账号释放 / 联系站长合并」两条路径（F-04 §6 / E-04-16）。
+	if res2.StatusCode != http.StatusFound {
+		t.Fatalf("绑定冲突 want 302 回账号页, got %d", res2.StatusCode)
+	}
+	if got := res2.Header.Get("Location"); got != "/account?bind_error=E-04-16" {
+		t.Fatalf("绑定冲突落点不正确：%q", got)
+	}
+	if len(res2.Cookies()) != 0 {
+		t.Fatal("绑定冲突不得下发新 cookie")
 	}
 }
 

@@ -134,24 +134,20 @@ const { id } = Astro.props;
 
   function renderBlogDetail(blog: Blog, claimed: boolean, tags: string[]) {
     const host = hostOf(blog.site_url);
-    // tags 是文章派生标签（F-03 §4）；blog.blog_type / blog_tags 是博主自填分类
-    // （迁移 0010）。两套数据分别成行、明确标注，不混成一组。
+    // tags 是文章派生标签（F-03 §4）；blog_tags 是博主自填标签。
+    // 两套数据分别成行、明确标注，不混成一组。
     const tagsHtml = tags
       .map((tag) => `<a class="tag tag--link" href="/search?tag=${encodeURIComponent(tag)}">${escapeHtml(tag)}</a>`)
       .join('');
     const selfTags = blog.blog_tags || [];
-    const classificationHtml =
-      blog.blog_type || selfTags.length
-        ? `<div class="blog-profile-classification" aria-label="博客自填分类">
-            <span class="blog-profile-label">博客分类</span>
-            ${
-              blog.blog_type
-                ? `<a class="tag tag--link" href="/blogs?type=${encodeURIComponent(blog.blog_type)}">${escapeHtml(blog.blog_type)}</a>`
-                : ''
-            }
-            ${selfTags.map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join('')}
-          </div>`
-        : '';
+    const classificationHtml = selfTags.length
+      ? `<div class="blog-profile-classification" aria-label="博客自填标签">
+          <span class="blog-profile-label">博客标签</span>
+          ${selfTags
+            .map((tag) => `<a class="tag tag--link" href="/blogs?blog_tag=${encodeURIComponent(tag)}">${escapeHtml(tag)}</a>`)
+            .join('')}
+        </div>`
+      : '';
     const derivedTagsHtml = tagsHtml
       ? `<div class="blog-profile-tags"><span class="blog-profile-label">文章标签</span>${tagsHtml}</div>`
       : '';

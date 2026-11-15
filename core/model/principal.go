@@ -21,8 +21,8 @@ const (
 // 账号表、会话表、认证端点仍然只有一套，共用同一个数据库；scope 只区分入口，
 // 不另建账号体系：
 //
-//   ScopeReader  面向读者的前台 /login 签发；管理员账号不能取到这种会话。
-//   ScopeConsole 管理后台 /admin/login 签发；非管理员账号不能取到这种会话。
+//	ScopeReader  面向读者的前台 /login 签发；管理员账号不能取到这种会话。
+//	ScopeConsole 管理后台 /admin/login 签发；非管理员账号不能取到这种会话。
 //
 // 所有 /api/v1/admin/* 端点同时要求 role=admin 与 ScopeConsole，因此读者入口
 // 签发的会话即使 role 是 admin 也拿不到后台数据。
@@ -63,4 +63,9 @@ type Principal struct {
 	// 身份、不参与唯一性判定，只是已绑定邮箱账号的附加登录凭证；零值 false
 	// 表示未设置，供账号页决定展示「设置 / 修改密码」入口。
 	HasPassword bool
+
+	// DeletionScheduledAt 是待执行注销的时间（unix 秒 UTC，F-04 v0.13 冷静期）。
+	// 0 表示没有待执行的注销；非零时账号仍 active，只是进入冷静期，到期由后台
+	// 循环真正匿名化。该字段不参与鉴权，仅供账号页展示状态与取消入口。
+	DeletionScheduledAt int64
 }

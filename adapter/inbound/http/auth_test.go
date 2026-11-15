@@ -275,6 +275,75 @@ func (f *authFakeStore) UpdateDisplayName(_ context.Context, userID model.UserID
 	return nil
 }
 
+// DeleteAccountData 满足 account.Store 接口（F-04 v0.12）。HTTP 层单测
+// 不覆盖注销链路，这里只实现关键防线：账号不存在 / 非 active →
+// ErrBindForbidden；最后一个 active 管理员 → ErrLastAdmin；否则匿名化成功。
+func (f *authFakeStore) DeleteAccountData(_ context.Context, userID model.UserID, _ string, _ int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	u := f.userByID(userID)
+	if u == nil || u.Status != model.AccountActive {
+		return account.ErrBindForbidden
+	}
+	if u.Role == model.RoleAdmin {
+		admins := 0
+		for _, x := range f.byEmail {
+			if x.Role == model.RoleAdmin && x.Status == model.AccountActive {
+				admins++
+			}
+		}
+		if admins <= 1 {
+			return account.ErrLastAdmin
+		}
+	}
+	u.Status = model.AccountDisabled
+	u.Role = model.RoleBlogger
+	u.HasGitHub = false
+	u.HasEmail = false
+	u.HasPassword = false
+	u.Email = "closed-" + strings.ToLower(userID.String()) + "@example.invalid"
+	u.AvatarURL = ""
+	u.DeletionScheduledAt = 0
+	return nil
+}
+
+// ScheduleAccountDeletion / CancelAccountDeletion / ListScheduledDeletionsDue
+// 满足 account.Store 接口（F-04 v0.13 冷静期）；HTTP 层单测不覆盖该链路，
+// 只实现最小语义：active 账号才能调度 / 取消。
+func (f *authFakeStore) ScheduleAccountDeletion(_ context.Context, userID model.UserID, scheduledAt int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	u := f.userByID(userID)
+	if u == nil || u.Status != model.AccountActive {
+		return account.ErrBindForbidden
+	}
+	u.DeletionScheduledAt = scheduledAt
+	return nil
+}
+
+func (f *authFakeStore) CancelAccountDeletion(_ context.Context, userID model.UserID) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	u := f.userByID(userID)
+	if u == nil || u.Status != model.AccountActive {
+		return account.ErrBindForbidden
+	}
+	u.DeletionScheduledAt = 0
+	return nil
+}
+
+func (f *authFakeStore) ListScheduledDeletionsDue(_ context.Context, now int64) ([]*account.User, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var users []*account.User
+	for _, u := range f.byEmail {
+		if u.DeletionScheduledAt > 0 && u.DeletionScheduledAt <= now && u.Status == model.AccountActive {
+			users = append(users, &account.User{ID: u.ID, Email: u.Email})
+		}
+	}
+	return users, nil
+}
+
 var _ account.Store = (*authFakeStore)(nil)
 
 type authFakeOutbox struct{ msgs []*model.OutboxMessage }

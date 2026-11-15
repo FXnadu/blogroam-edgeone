@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/url"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -352,6 +353,94 @@ func (f *fakeStore) UpdateDisplayName(_ context.Context, userID model.UserID, di
 		}
 	}
 	return ErrBindForbidden
+}
+
+// DeleteAccountData 对齐 sqlite.AccountStore.DeleteAccountData 的关键语义：
+// 账号不存在 / 非 active → ErrBindForbidden；最后一个 active 管理员 → ErrLastAdmin；
+// 否则清会话并把该 users 行匿名化（status=disabled、role=blogger、清身份字段）。
+func (f *fakeStore) DeleteAccountData(_ context.Context, userID model.UserID, _ string, _ int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	var target *User
+	for _, u := range f.users {
+		if u.ID == userID {
+			target = u
+			break
+		}
+	}
+	if target == nil || target.Status != model.AccountActive {
+		return ErrBindForbidden
+	}
+
+	// 最后一个 active 管理员保护（E-04-26）。
+	if target.Role == model.RoleAdmin {
+		admins := 0
+		for _, u := range f.users {
+			if u.Role == model.RoleAdmin && u.Status == model.AccountActive {
+				admins++
+			}
+		}
+		if admins <= 1 {
+			return ErrLastAdmin
+		}
+	}
+
+	// 清全部会话。
+	for token, row := range f.sessions {
+		if row.s.UserID == userID {
+			delete(f.sessions, token)
+		}
+	}
+
+	// 匿名化 users 行（与 sqlite 实现同口径）。
+	target.Status = model.AccountDisabled
+	target.Role = model.RoleBlogger
+	target.HasGitHub = false
+	target.HasEmail = false
+	target.HasPassword = false
+	target.Email = "closed-" + strings.ToLower(userID.String()) + "@example.invalid"
+	target.AvatarURL = ""
+	target.DeletionScheduledAt = 0
+	return nil
+}
+
+// ScheduleAccountDeletion / CancelAccountDeletion / ListScheduledDeletionsDue
+// 对齐 sqlite 实现：只操作 active 账号的 deletion_scheduled_at。
+func (f *fakeStore) ScheduleAccountDeletion(_ context.Context, userID model.UserID, scheduledAt int64) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, u := range f.users {
+		if u.ID == userID && u.Status == model.AccountActive {
+			u.DeletionScheduledAt = scheduledAt
+			return nil
+		}
+	}
+	return ErrBindForbidden
+}
+
+func (f *fakeStore) CancelAccountDeletion(_ context.Context, userID model.UserID) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, u := range f.users {
+		if u.ID == userID && u.Status == model.AccountActive {
+			u.DeletionScheduledAt = 0
+			return nil
+		}
+	}
+	return ErrBindForbidden
+}
+
+func (f *fakeStore) ListScheduledDeletionsDue(_ context.Context, now int64) ([]*User, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var users []*User
+	for _, u := range f.users {
+		if u.DeletionScheduledAt > 0 && u.DeletionScheduledAt <= now && u.Status == model.AccountActive {
+			users = append(users, &User{ID: u.ID, Email: u.Email})
+		}
+	}
+	return users, nil
 }
 
 var _ Store = (*fakeStore)(nil)

@@ -35,6 +35,10 @@ pnpm-debug.log*
 *.pem
 *.key
 
+# ---------- Python ----------
+__pycache__/
+*.py[cod]
+
 # ---------- SQLite / 运行数据 ----------
 *.db
 *.db-shm
