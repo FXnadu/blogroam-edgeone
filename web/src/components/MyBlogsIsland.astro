@@ -3,6 +3,9 @@
 // - 已认领的博客：GET /api/v1/claims/mine（claims JOIN blogs 投影）。
 // - 入驻申请：GET /api/v1/submissions/mine（草稿 / 待审 / 已收录 / 未通过）。
 // approved 的申请在认领列表里已有同一博客时去重，避免同一个博客出现两次。
+// 已认领卡片提供「编辑资料 / 更换 Feed」内联表单，接后端既有的
+// PATCH /api/v1/blogs/{id} 与 PATCH /api/v1/blogs/{id}/feed（仅认领人可用）。
+// 认领入口在博客详情页；这里只负责认领后的维护，不再把用户导去 /submit 认领。
 // 所有动态节点用 escapeHtml 转义，外链只接受 http(s)（safeHttpUrl）。
 ---
 
@@ -25,14 +28,16 @@
 
   <div id="mb-empty" class="state" hidden>
     <span class="state-icon state-icon--dots"></span>
-    <p>还没有认领或提交过博客。认领后可以在这里维护自己的博客。</p>
-    <a class="btn btn--primary" href="/submit">提交 / 认领博客</a>
+    <p>还没有认领或提交过博客。已被本站收录的博客可在其详情页发起认领，新博客可以提交入驻。</p>
+    <a class="btn btn--primary" href="/submit">提交博客入驻</a>
   </div>
 
   <div id="mb-body" hidden>
+    <p id="mb-flash" class="mb-flash" role="status" aria-live="polite" hidden></p>
+
     <div class="mb-head">
       <p id="mb-count" class="mb-count"></p>
-      <a class="btn btn--primary" href="/submit">提交 / 认领博客</a>
+      <a class="btn btn--primary" href="/submit">提交博客入驻</a>
     </div>
 
     <section class="mb-section" aria-labelledby="mb-claimed-title">
@@ -58,6 +63,17 @@
 </div>
 
 <style>
+  .mb-flash {
+    margin: 0 0 14px;
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    color: var(--ink);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
   .mb-head {
     display: flex;
     align-items: center;
@@ -199,15 +215,93 @@
     font-size: 13px;
   }
 
+  /* 认领后的维护表单：折叠在卡片内，沿用 .btn / .btn-link，不引入新色相。 */
+  .mb-editor {
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+  }
+
+  .mb-form-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px;
+  }
+
+  .mb-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    color: var(--ink-soft);
+    font-size: 12.5px;
+  }
+
+  .mb-field--wide {
+    grid-column: 1 / -1;
+  }
+
+  .mb-field input,
+  .mb-field textarea {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 13px;
+    line-height: 1.6;
+    resize: vertical;
+  }
+
+  .mb-field input:focus-visible,
+  .mb-field textarea:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .mb-form-hint,
+  .mb-form-status {
+    margin: 10px 0 0;
+    color: var(--ink-mute);
+    font-size: 12.5px;
+    line-height: 1.7;
+  }
+
+  .mb-form-status:empty {
+    display: none;
+  }
+
+  .mb-form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-top: 12px;
+  }
+
+  .mb-form-actions .btn {
+    height: 32px;
+    padding: 0 12px;
+    font-size: 13px;
+  }
+
   .mb-root [hidden] {
     display: none !important;
   }
 </style>
 
 <script>
+  import { fetchBlog } from '../lib/api.ts';
   import { me } from '../lib/auth.ts';
-  import { ClaimError, listMyClaims } from '../lib/claims.ts';
-  import type { MyClaimBlog } from '../lib/claims.ts';
+  import {
+    ClaimError,
+    changeBlogFeed,
+    listMyClaims,
+    patchBlogProfile,
+  } from '../lib/claims.ts';
+  import type { BlogProfilePatch, MyClaimBlog } from '../lib/claims.ts';
   import {
     checkFailureText,
     listMine,
@@ -218,6 +312,7 @@
   import type { SubmissionItem, SubmissionStatus } from '../lib/submissions.ts';
   import { blogPath, escapeHtml, hostOf, safeHttpUrl } from '../lib/site.ts';
   import { formatRelativeTime } from '../lib/date.ts';
+  import type { Blog } from '../types';
 
   const byId = (id: string) => document.getElementById(id) as HTMLElement | null;
   const show = (id: string, on: boolean) => {
@@ -228,6 +323,7 @@
   const claimedEl = byId('mb-claimed');
   const subsEl = byId('mb-list');
   const countEl = byId('mb-count');
+  const flashEl = byId('mb-flash');
   const retryBtn = byId('mb-retry') as HTMLButtonElement | null;
   const claimedMoreBtn = byId('mb-claimed-more-btn') as HTMLButtonElement | null;
   const subsMoreBtn = byId('mb-more-btn') as HTMLButtonElement | null;
@@ -237,6 +333,19 @@
   let subs: SubmissionItem[] = [];
   let subsCursor: string | null = null;
   let loading = false;
+  let flashTimer: number | undefined;
+
+  /** 保存成功后的就地反馈；重绘列表不会把它清掉，几秒后自动收起。 */
+  function flash(text: string) {
+    if (!flashEl) return;
+    flashEl.textContent = text;
+    flashEl.hidden = false;
+    if (flashTimer) window.clearTimeout(flashTimer);
+    flashTimer = window.setTimeout(() => {
+      flashEl.hidden = true;
+      flashEl.textContent = '';
+    }, 6000);
+  }
 
   function statusTone(status: SubmissionStatus): 'ok' | 'warn' | 'bad' | 'info' {
     if (status === 'approved') return 'ok';
@@ -266,11 +375,14 @@
       : escapeHtml(siteText);
   }
 
-  /** 已认领的博客：主操作走站内博客页，副操作去原站。 */
+  /** 已认领的博客：主操作走站内博客页，副操作是认领后的资料 / Feed 维护。 */
   function claimCardHtml(item: MyClaimBlog): string {
     const siteUrl = safeHttpUrl(item.site_url);
+    const id = escapeHtml(item.blog_id);
     const actions = [
       `<a class="btn" href="${escapeHtml(blogPath(item.blog_id, item.blog_no))}">查看博客</a>`,
+      `<button class="btn" type="button" data-action="edit-profile" data-blog-id="${id}">编辑资料</button>`,
+      `<button class="btn" type="button" data-action="edit-feed" data-blog-id="${id}">更换 Feed</button>`,
     ];
     if (siteUrl) {
       actions.push(
@@ -287,8 +399,175 @@
         <p class="mb-card-meta">Feed：${escapeHtml(item.feed_url)}</p>
         <p class="mb-card-meta">认领于 ${escapeHtml(formatRelativeTime(item.claimed_at))}</p>
         <div class="mb-card-actions">${actions.join('')}</div>
+        <div class="mb-editor" hidden></div>
       </article>
     `;
+  }
+
+  /* ---------------------- 认领后的资料 / Feed 维护 ------------------------
+   * 后端 PATCH 白名单不校验 name / site_url，前端必须先挡一层；
+   * blog_type / blog_tags 的限额与服务端 NormalizeClassification 对齐，
+   * 且 blog_tags 提交的是逗号串（Blog.blog_tags 读出来是数组）。
+   * 文章 tag 由 feed 派生，任何写接口出现 `tags` 一律 400，故表单不含它。
+   * --------------------------------------------------------------------- */
+
+  function splitTags(raw: string): string[] {
+    // 与服务端 NormalizeBlogTags 的分隔符集合一致（含中文标点与空白）。
+    return raw
+      .split(/[,，、;；\s]+/)
+      .map((part) => part.trim())
+      .filter(Boolean);
+  }
+
+  function profileFormHtml(blog: Blog): string {
+    const tags = (blog.blog_tags || []).join(', ');
+    return `
+      <form class="mb-form" data-mode="profile" data-blog-id="${escapeHtml(blog.id)}">
+        <div class="mb-form-grid">
+          <label class="mb-field">
+            <span>博客名称</span>
+            <input name="name" type="text" maxlength="100" required value="${escapeHtml(blog.name)}">
+          </label>
+          <label class="mb-field">
+            <span>站点地址</span>
+            <input name="site_url" type="url" required value="${escapeHtml(blog.site_url)}">
+          </label>
+          <label class="mb-field mb-field--wide">
+            <span>简介（不超过 500 字）</span>
+            <textarea name="description" rows="2" maxlength="500">${escapeHtml(blog.description || '')}</textarea>
+          </label>
+          <label class="mb-field">
+            <span>博客类型（不超过 40 字）</span>
+            <input name="blog_type" type="text" maxlength="40" value="${escapeHtml(blog.blog_type || '')}">
+          </label>
+          <label class="mb-field">
+            <span>博客标签（逗号分隔，最多 5 个、单个不超过 20 字）</span>
+            <input name="blog_tags" type="text" value="${escapeHtml(tags)}" placeholder="如：摄影, 随笔">
+          </label>
+        </div>
+        <p class="mb-form-hint">这里填的是博客自填分类；文章标签由文章自动归集，不能在此修改。</p>
+        <div class="mb-form-actions">
+          <button class="btn btn--primary" type="submit">保存资料</button>
+          <button class="btn-link" type="button" data-action="cancel">取消</button>
+        </div>
+        <p class="mb-form-status" role="status" aria-live="polite"></p>
+      </form>
+    `;
+  }
+
+  function feedFormHtml(blogId: string, feedUrl: string): string {
+    return `
+      <form class="mb-form" data-mode="feed" data-blog-id="${escapeHtml(blogId)}">
+        <div class="mb-form-grid">
+          <label class="mb-field mb-field--wide">
+            <span>新的 Feed 地址</span>
+            <input name="feed_url" type="url" required value="${escapeHtml(feedUrl)}">
+          </label>
+        </div>
+        <p class="mb-form-hint">保存时由服务端立即抓取校验；新地址无法解析则原地址保持不变。</p>
+        <div class="mb-form-actions">
+          <button class="btn btn--primary" type="submit">保存 Feed</button>
+          <button class="btn-link" type="button" data-action="cancel">取消</button>
+        </div>
+        <p class="mb-form-status" role="status" aria-live="polite"></p>
+      </form>
+    `;
+  }
+
+  function closeEditors(except?: HTMLElement) {
+    claimedEl?.querySelectorAll<HTMLElement>('.mb-editor').forEach((el) => {
+      if (el === except) return;
+      el.hidden = true;
+      el.innerHTML = '';
+    });
+  }
+
+  async function openEditor(btn: HTMLElement, mode: 'profile' | 'feed') {
+    const blogId = btn.dataset.blogId || '';
+    const editor = btn.closest('.mb-card')?.querySelector<HTMLElement>('.mb-editor');
+    if (!blogId || !editor) return;
+    closeEditors(editor);
+    editor.hidden = false;
+    editor.innerHTML = '<p class="mb-form-hint">正在读取当前资料…</p>';
+    try {
+      if (mode === 'profile') {
+        // 列表投影不含 description / blog_type / blog_tags，按需取完整详情。
+        const detail = await fetchBlog(blogId);
+        editor.innerHTML = profileFormHtml(detail.blog);
+      } else {
+        const row = claimed.find((c) => c.blog_id === blogId);
+        editor.innerHTML = feedFormHtml(blogId, row?.feed_url || '');
+      }
+      editor.querySelector<HTMLInputElement>('input')?.focus();
+    } catch (err) {
+      const text = err instanceof Error ? err.message : '读取资料失败';
+      editor.innerHTML = `<p class="mb-form-hint">${escapeHtml(text)}，请稍后再试。</p>`;
+    }
+  }
+
+  async function handleFormSubmit(form: HTMLFormElement) {
+    const status = form.querySelector<HTMLElement>('.mb-form-status');
+    const submitBtn = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+    const setError = (text: string) => {
+      if (status) status.textContent = text;
+    };
+    const blogId = form.dataset.blogId || '';
+    if (!blogId) return;
+    const data = new FormData(form);
+    if (submitBtn) submitBtn.disabled = true;
+    setError('');
+    try {
+      if (form.dataset.mode === 'profile') {
+        const name = String(data.get('name') || '').trim();
+        const site = String(data.get('site_url') || '').trim();
+        const blogType = String(data.get('blog_type') || '').trim();
+        const tags = splitTags(String(data.get('blog_tags') || ''));
+        if (!name || [...name].length > 100) {
+          setError('博客名称不能为空，且不超过 100 字。');
+          return;
+        }
+        if (!safeHttpUrl(site)) {
+          setError('站点地址需为 http(s) 开头的完整网址。');
+          return;
+        }
+        if ([...blogType].length > 40 || blogType.includes('\n')) {
+          setError('博客类型不超过 40 字，且只能单行。');
+          return;
+        }
+        if (tags.length > 5 || tags.some((tag) => [...tag].length > 20)) {
+          setError('博客标签最多 5 个、单个不超过 20 字。');
+          return;
+        }
+        const patch: BlogProfilePatch = {
+          name,
+          site_url: site,
+          description: String(data.get('description') || '').trim(),
+          blog_type: blogType,
+          blog_tags: tags.join(','),
+        };
+        await patchBlogProfile(blogId, patch);
+        flash('资料已保存。');
+      } else {
+        const feedUrl = String(data.get('feed_url') || '').trim();
+        if (!safeHttpUrl(feedUrl)) {
+          setError('Feed 地址需为 http(s) 开头的完整网址。');
+          return;
+        }
+        await changeBlogFeed(blogId, feedUrl);
+        flash('Feed 地址已更新并通过校验。');
+      }
+      // 名称 / Feed 变化会影响「已收录申请」去重，保存后重取两块数据。
+      await loadAll();
+    } catch (err) {
+      if (err instanceof ClaimError && err.status === 401) {
+        show('mb-body', false);
+        show('mb-anon', true);
+        return;
+      }
+      setError(err instanceof ClaimError ? err.message : '保存失败，请稍后再试。');
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
   }
 
   function submissionCardHtml(item: SubmissionItem): string {
@@ -419,6 +698,31 @@
       subsMoreBtn.disabled = false;
     }
   }
+
+  // 事件委托：列表重绘后依旧有效，且不必给每张卡片单独绑监听。
+  claimedEl?.addEventListener('click', (event) => {
+    const actionEl = (event.target as HTMLElement).closest<HTMLElement>('[data-action]');
+    if (!actionEl || !claimedEl?.contains(actionEl)) return;
+    const action = actionEl.dataset.action;
+    if (action === 'cancel') {
+      const editor = actionEl.closest<HTMLElement>('.mb-editor');
+      if (editor) {
+        editor.hidden = true;
+        editor.innerHTML = '';
+      }
+      return;
+    }
+    if (action === 'edit-profile' || action === 'edit-feed') {
+      void openEditor(actionEl, action === 'edit-profile' ? 'profile' : 'feed');
+    }
+  });
+
+  claimedEl?.addEventListener('submit', (event) => {
+    const form = event.target as HTMLFormElement;
+    if (!(form instanceof HTMLFormElement) || !form.classList.contains('mb-form')) return;
+    event.preventDefault();
+    void handleFormSubmit(form);
+  });
 
   claimedMoreBtn?.addEventListener('click', () => void loadMoreClaims());
   subsMoreBtn?.addEventListener('click', () => void loadMoreSubs());

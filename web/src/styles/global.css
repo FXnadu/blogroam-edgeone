@@ -514,6 +514,11 @@ html.js .theme-toggle:hover {
   flex: 1 0 auto;
   width: 100%;
   max-width: var(--maxw);
+  /* 主内容区至少占满「视口减去页头」的高度：空状态页（未登录的关注页等）
+     不会在首屏露出页脚。63px = 页头 62px + 1px 分隔线；窄屏见文末 620px 断点。
+     用 dvh 而非固定像素，窗口/地址栏高度变化时自动重算。 */
+  min-height: calc(100vh - 63px);
+  min-height: calc(100dvh - 63px);
   margin: 0 auto;
   padding: 0 var(--gutter) 84px;
 }
@@ -538,22 +543,28 @@ html.js .theme-toggle:hover {
   min-width: 0;
 }
 
+/* 左栏只有一枚词标，撑不满右栏导航的高度。让品牌块在栏内垂直居中、
+   并把标记与词标放大成「刊头」，上下空白变成有意的留白。 */
+.footer-about {
+  display: grid;
+  align-content: center;
+}
+
 .footer-brand {
   display: inline-flex;
-  align-items: flex-start;
-  gap: 12px;
+  align-items: center;
+  gap: 14px;
   color: var(--ink);
   transition: color 0.15s ease;
 }
 
-/* 与页头同一枚标记，尺寸放大到 30px 以匹配词标行高，标记与 BlogRoam 顶部对齐，
-   副标自然落在下方。 */
+/* 与页头同一枚标记，尺寸放大到 46px，与词标同高。 */
 .footer-mark {
   display: grid;
   place-items: center;
   flex: none;
-  width: 30px;
-  height: 30px;
+  width: 46px;
+  height: 46px;
   border-radius: 40% 40% 35% 40%;
   background: var(--ink);
   color: var(--paper);
@@ -561,17 +572,19 @@ html.js .theme-toggle:hover {
 
 .footer-mark svg {
   display: block;
+  width: 23px;
+  height: 23px;
 }
 
 .footer-brand-text {
   display: grid;
-  gap: 5px;
+  gap: 6px;
 }
 
 /* 页脚以英文词标为主：斜体衬线 + 大字，像刊物扉页的刊名。 */
 .footer-brand-name {
   font-family: var(--font-serif);
-  font-size: 30px;
+  font-size: 38px;
   font-style: italic;
   font-weight: 500;
   letter-spacing: -0.02em;
@@ -589,45 +602,10 @@ html.js .theme-toggle:hover {
   color: var(--accent-text);
 }
 
-/* 一条细线分开「刊名」与「说明」，页脚左右两块才有结构感。 */
-.footer-points {
-  display: grid;
-  gap: 8px;
-  max-width: 46ch;
-  margin: 20px 0 0;
-  padding: 16px 0 0;
-  border-top: 1px solid var(--line);
-  list-style: none;
-}
-
-.footer-points li {
-  position: relative;
-  padding-left: 14px;
-  color: var(--ink-soft);
-  font-size: 13px;
-  line-height: 1.7;
-  text-wrap: pretty;
-}
-
-.footer-points li::before {
-  content: '';
-  position: absolute;
-  top: 0.78em;
-  left: 0;
-  width: 7px;
-  height: 1px;
-  background: var(--line-strong);
-}
-
-.footer-points strong {
-  color: var(--ink);
-  font-weight: 600;
-}
-
-/* 九个入口按「浏览 / 参与 / 条款」分三组，每组一个中文小标题。 */
+/* 入口按「参与 / 条款」分两组，每组一个中文小标题。 */
 .footer-nav {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, max-content));
+  grid-template-columns: repeat(2, minmax(0, max-content));
   gap: 24px clamp(20px, 3vw, 40px);
   align-content: start;
   padding-top: 6px;
@@ -1402,6 +1380,20 @@ body#top .tag-chip:nth-child(4n+4) {
   line-height: 1.6;
 }
 
+/* 收录来源徽章（迁移 0012）：内容层标识，完全无彩，只用中性灰阶。
+   与 .badge-claimed 的绿（归属状态）、.status 的语义色刻意区分，
+   免得读者把「这条怎么进来的」误读成「这条当前健康 / 已被谁认领」。 */
+.badge-origin {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  color: var(--ink-mute);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
 /* 9. 博客目录：瀑布流卡片 ------------------------------------------------ */
 
 /* 多栏瀑布流：卡片按内容自然高度排布（列数随容器宽度在 1–3 之间变化），
@@ -1575,6 +1567,28 @@ body#top .monogram:has(img) {
 
 .blog-profile-classification {
   margin-top: 16px;
+}
+
+/* 收录来源说明（迁移 0012）：徽章只做视觉锚点，完整口径在这里讲清。
+   层级靠浅灰分区与分隔线建立，不引入新色相（三层色彩预算）。 */
+.blog-profile-origin {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.blog-profile-origin .blog-profile-label {
+  display: block;
+  margin: 0 0 5px;
+}
+
+.blog-profile-origin-note {
+  margin: 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.8;
 }
 
 /* 10. 博客详情 ----------------------------------------------------------- */
@@ -1807,6 +1821,49 @@ body#top .blog-profile-cta:focus-visible::before {
   color: var(--ink-mute);
 }
 
+/* 密码框内的明文切换：只占一个图标位，图标随 aria-pressed 在「睁眼 / 闭眼」
+   之间切换，按钮本身不参与输入框排版。 */
+.field-eye {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-mute);
+  cursor: pointer;
+}
+
+.field-eye:hover {
+  color: var(--ink);
+}
+
+.field-eye:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.field-eye svg {
+  width: 18px;
+  height: 18px;
+}
+
+.field-eye__off {
+  display: none;
+}
+
+.field-eye[aria-pressed='true'] .field-eye__open {
+  display: none;
+}
+
+.field-eye[aria-pressed='true'] .field-eye__off {
+  display: block;
+}
+
 .search-input {
   flex: 1 1 auto;
   min-width: 0;
@@ -1999,206 +2056,287 @@ body#top .btn {
   }
 }
 
-/* 12.0 登录页：左品牌、右表单 --------------------------------------------
-   两栏只在宽屏成立：左栏说明这个站是什么，右栏才是要填的表单。表单列固定
-   440px，输入框不会在超宽屏被拉长；窄屏隐藏品牌栏，直接单栏进入登录。 */
+/* 12.0 登录页：三张卡片轮流上前 -----------------------------------------------
+   tab 条在卡片之外，只负责选方式。卡片是真的三张：当前方式在最前，
+   另外两张向右下错位、只露出边。切换时脚本只改 data-depth，位移与内容
+   淡入淡出全部交给 CSS 过渡，卡片始终在 DOM 里，输入内容与脚本引用都不丢。 */
 
 .auth-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 460px) 440px;
-  justify-content: center;
-  column-gap: clamp(40px, 6vw, 88px);
-  align-items: start;
-  padding-top: 56px;
+  max-width: 896px;
+  margin: 48px auto 0;
 }
 
-.auth-layout > section,
-.auth-layout > noscript {
-  grid-column: 2;
-}
-
-/* 品牌栏是一块有边界的版面，而不是浮在空白里的几行字：上下两端分别压住
-   品牌信息与要点，中间留白由底色块承接，两栏高度自然对齐。去掉描边后靠
-   --accent-wash 与纸面区分（浅色下 --surface 与 --paper 同白，会完全消失）。 */
-.auth-brand {
-  grid-column: 1;
-  grid-row: 1 / span 3;
-  align-self: stretch;
-  display: flex;
-  flex-direction: column;
-  padding: 40px 36px 36px;
-  border-radius: 18px 14px 16px 12px;
-  background: var(--accent-wash);
-}
-
-.auth-brand-word {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 10px;
-  margin: 20px 0 0;
-  font-size: 26px;
-  font-weight: 700;
-  letter-spacing: -0.022em;
-  line-height: 1.15;
-}
-
-.auth-brand-latin {
-  color: var(--ink-mute);
-  font-size: 11.5px;
-  font-weight: 500;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-
-/* 定位句换成衬线：与页头品牌字（无衬线）拉开层次，是杂志式的大小字对比，
-   不参与任何品牌标识。 */
-.auth-brand-lede {
-  margin: 14px 0 0;
-  color: var(--ink-soft);
-  font-family: var(--font-serif);
-  font-size: 19px;
-  line-height: 1.72;
-  text-wrap: pretty;
-}
-
-.auth-brand-points {
-  display: grid;
-  gap: 9px;
-  margin: auto 0 0;
-  padding: 22px 0 0;
-  border-top: 1px solid var(--line);
-  list-style: none;
-}
-
-.auth-brand-points li {
-  position: relative;
-  padding-left: 17px;
-  color: var(--ink-mute);
-  font-size: 13px;
-  line-height: 1.65;
-}
-
-/* 列表标记沿用母形 A 的收角比例，只做小方块，不引入新图形。 */
-.auth-brand-points li::before {
-  content: '';
-  position: absolute;
-  top: 0.55em;
-  left: 0;
-  width: 7px;
-  height: 7px;
-  border-radius: 3px 3px 2px 3px;
-  background: var(--accent);
-}
-
-@media (max-width: 900px) {
-  .auth-layout {
-    grid-template-columns: minmax(0, 1fr);
-    column-gap: 0;
-    padding-top: 26px;
-  }
-
-  .auth-layout > section,
-  .auth-layout > noscript {
-    grid-column: 1;
-  }
-
-  /* 窄屏页头已经带着品牌，再重复一次只会把表单往下推。 */
-  .auth-brand {
-    display: none;
-  }
-}
-
-/* 12.1 登录页：邮箱登录方式切换 -------------------------------------------
-   只分流「验证码 / 密码」，GitHub 走独立入口常驻下方。外壳与选中高亮都放在
-   伪元素上（skewX 真变形 + 固定圆角），按钮文字始终水平。高亮与每一项等宽，
-   四边内缩统一 3px，避免斜边被误判成左右间隙不均（SHAPE_SCALING.md §2.4）。 */
-
-.auth-tabs {
+/* 舞台固定高度：三张卡片绝对定位叠在一起，切换时页面不跳。 */
+.auth-stack {
   position: relative;
   isolation: isolate;
-  display: flex;
-  margin: 0 0 2px;
+  height: 520px;
+  /* 给后面两张的 16px 错位留出空间，不压到页脚。 */
+  margin-bottom: 20px;
 }
 
-.auth-tabs::after {
-  content: '';
+.auth-card {
   position: absolute;
-  inset: 0;
-  z-index: -1;
+  inset: 0 16px 0 0;
+  padding: 42px;
   border: 1px solid var(--line);
-  border-radius: 13px 11px 12px 10px;
+  /* 曲率按 A0（14 / 11 / 8 / 12）：四角全不同、相邻差 2–4px、均值约 11px。 */
+  border-radius: 14px 11px 8px 12px;
+  background: var(--surface-2);
+  transition:
+    transform 0.42s cubic-bezier(0.2, 0.8, 0.2, 1),
+    background-color 0.42s ease;
+  will-change: transform;
+}
+
+/* 深度：0 在最前；1、2 依次向右下错位，并换成更浅的底色退到后面。 */
+.auth-card[data-depth='0'] {
+  z-index: 3;
+  transform: translate(0, 0);
+}
+
+.auth-card[data-depth='1'] {
+  z-index: 2;
+  transform: translate(8px, 8px);
   background: var(--surface);
-  transform: skewX(-4deg);
-  pointer-events: none;
 }
 
-.auth-tabs::before {
-  content: '';
-  position: absolute;
-  top: 3px;
-  bottom: 3px;
-  left: 3px;
-  z-index: 0;
-  width: calc(50% - 3px);
-  border-radius: 10px 9px 11px 8px;
-  background: var(--ink);
-  transform: translateX(0) skewX(-4deg);
-  transition: transform 0.22s ease;
-  pointer-events: none;
+.auth-card[data-depth='2'] {
+  z-index: 1;
+  transform: translate(16px, 16px);
+  background: var(--surface);
 }
 
-.auth-tabs[data-mode='password']::before {
-  transform: translateX(100%) skewX(-4deg);
+/* 后面两张只当纸卡看：内容淡出，不留半透明文字干扰前景。卡片尺寸不动，
+   内容收进一条 460px 的居中窄列：卡片内宽有 794px，铺满会把输入框拉成
+   一条长带、把说明文字压成一行；纵向再用 flex 居中，让固定高度的卡片
+   上下留白对称，而不是全部堆在顶部。 */
+.auth-card__body {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  max-width: 460px;
+  height: 100%;
+  margin: 0 auto;
+  opacity: 1;
+  transition: opacity 0.28s ease 0.08s;
+}
+
+.auth-card[data-depth='1'] .auth-card__body,
+.auth-card[data-depth='2'] .auth-card__body {
+  opacity: 0;
+  transition: opacity 0.16s ease;
+}
+
+/* GitHub 卡：内容整体居中并略向上收，避免视觉重心偏低。 */
+.auth-card__body--center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  height: 100%;
+  padding-bottom: 40px;
+  text-align: center;
+}
+
+.auth-card__body--center .auth-hint {
+  max-width: 420px;
+  margin: 0;
+}
+
+/* 三个入口在卡片之外，各自独立：选中项换成卡片同底色 + 描边，
+   与前方那张卡呼应，但不再和卡片拼成一个形状。 */
+.auth-tabs {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 16px;
 }
 
 .auth-tab {
   position: relative;
-  z-index: 1;
-  flex: 1 1 0;
-  height: 42px;
-  padding: 0 12px;
+  isolation: isolate;
+  height: 40px;
+  padding: 0 18px;
   border: 0;
-  border-radius: 10px;
   background: transparent;
   color: var(--ink-mute);
   font-family: inherit;
   font-size: 14px;
   cursor: pointer;
-  transition: color 0.15s ease;
+  transition: color 0.18s ease;
+}
+
+.auth-tab::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: 1px solid transparent;
+  background: transparent;
+  transition: background 0.18s ease, border-color 0.18s ease;
+  pointer-events: none;
 }
 
 .auth-tab:hover {
   color: var(--ink);
 }
 
-.auth-tab[aria-selected='true'] {
-  color: var(--paper);
+.auth-tab:hover::before {
+  border-color: var(--line);
+  background: var(--paper-2);
 }
 
-.auth-panel {
-  margin-top: 2px;
+.auth-tab[aria-selected='true'] {
+  color: var(--paper);
+  font-weight: 500;
+}
+
+.auth-tab[aria-selected='true']::before {
+  border-color: var(--ink);
+  background: var(--ink);
+}
+
+.auth-tab:focus {
+  outline: none;
+}
+
+.auth-tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* GitHub 入口：沿用品牌 Logo 的母形 A，图标与文字上下排列。 */
+.github-login {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.5;
+  text-decoration: none;
+}
+
+.github-login__icon {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 40% 40% 35% 40%;
+  background: var(--ink);
+  color: var(--paper);
+  transition: background 0.15s ease;
+}
+
+.github-login__icon svg {
+  width: 30px;
+  height: 30px;
+  fill: currentColor;
+}
+
+.github-login:hover {
+  color: var(--accent);
+}
+
+.github-login:hover .github-login__icon {
+  background: var(--accent);
+}
+
+.github-login:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 5px;
+  border-radius: 10px;
+}
+
+@media (max-width: 900px) {
+  .auth-layout {
+    margin-top: 26px;
+  }
+
+  .auth-stack {
+    height: 440px;
+    margin-bottom: 16px;
+  }
+
+  .auth-card {
+    inset: 0 12px 0 0;
+    padding: 28px 24px;
+  }
+
+  .auth-card[data-depth='1'] {
+    transform: translate(6px, 6px);
+  }
+
+  .auth-card[data-depth='2'] {
+    transform: translate(12px, 12px);
+  }
+}
+
+/* GitHub 卡里的状态行：高度预留一行，出现提示时不把下方说明顶开。 */
+.auth-note {
+  min-height: 1.5em;
+  margin: 0;
+  color: var(--ink-mute);
+  font-size: 13px;
 }
 
 .auth-hint {
-  margin: 10px 0 0;
+  margin: 0 0 20px;
   color: var(--ink-soft);
-  font-size: 13.5px;
-  line-height: 1.6;
+  font-size: 14px;
+  line-height: 1.7;
 }
 
 .auth-hint--mute {
+  margin-top: 14px;
   color: var(--ink-mute);
   font-size: 13px;
+}
+
+/* 字段正下方的补充说明：左边距与框内文字对齐（1px 边框 + 16px 内边距），
+   并与下方控件收紧到最小间距，不沿用 .auth-hint 的 20px 底边距。 */
+.auth-hint--field {
+  margin: 8px 0 0;
+  padding-left: 17px;
+}
+
+@media (max-width: 620px) {
+  .auth-hint--field {
+    padding-left: 14px;
+  }
 }
 
 /* 验证码发送后的状态行：常驻在邮箱行与验证码行之间，只改文案不替换元素，
    高度预留一行，出现时不把下面的表单顶开。 */
 .auth-status {
-  min-height: 1.5em;
-  margin: 8px 0 0;
+  min-height: 1.4em;
+  margin: 6px 0 0;
   color: var(--ink-mute);
   font-size: 13px;
+  line-height: 1.4;
+}
+
+/* 验证码 / 密码两处的错误行：与状态行同一节奏，空时也占一行，
+   出错时不把上面的字段顶开。 */
+.auth-error {
+  min-height: 1.4em;
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+/* 邮箱行保持登录页最初的结构：按钮嵌在输入框外壳里，不参与验证码行的
+   并列按钮规则。字段高度已提到 44px，内嵌按钮跟着同高，四周留白一致。 */
+#login-form .search-bar {
+  margin: 0;
+}
+
+#login-form .search-bar .btn {
+  flex: 0 0 auto;
+  height: 44px;
 }
 
 /* 输入框与按钮同一行，但各占独立轮廓：按钮不再嵌进输入框的胶囊外壳里，
@@ -2206,8 +2344,8 @@ body#top .btn {
 .auth-row {
   display: flex;
   align-items: stretch;
-  gap: 10px;
-  margin-top: 10px;
+  gap: 12px;
+  margin-top: 6px;
 }
 
 .auth-row .search-bar {
@@ -2216,9 +2354,38 @@ body#top .btn {
   margin: 0;
 }
 
-/* 独立按钮沿用导航按钮的语言：四角曲率连续波动（15/11/13/9，相邻差 2–4px）
-   叠加盒子错切，与左侧输入框同为 -3deg 方向，但各占独立轮廓。形状交给
-   ::before，文字始终水平（design/NAV_BUTTON_LANGUAGE.md §1、§5）。 */
+/* 登录字段比全站搜索框略高：卡片里控件是视觉主体，60px 的整行高度与
+   14px 的说明文字拉开层级。 */
+.auth-layout .search-input {
+  height: 44px;
+}
+
+/* 验证码输入：6 位数字居中放大。字距只作用于用户输入的数字，占位文案
+   回到正常字距，避免「6 位验证码」被拉成一串散字。 */
+.auth-code-input {
+  text-align: center;
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: 0.3em;
+}
+
+.auth-code-input::placeholder {
+  letter-spacing: normal;
+  font-size: 13.5px;
+  font-weight: 400;
+}
+
+/* 行内按钮定宽：进入倒计时后文案变长（重新发送（59s））也不会挤压左侧
+   输入框；两行按钮宽度一致，右边缘落在同一条竖线上。 */
+.auth-row .btn {
+  flex: 0 0 148px;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+/* 登录主按钮的边框与底色交给 ::before，文字保持水平；具体曲率与盒子
+   形状在下方按控件分别指定（design/NAV_BUTTON_LANGUAGE.md §1、§5）。 */
+#login-form .btn,
 .auth-row .btn,
 .auth-form-stack .btn {
   position: relative;
@@ -2229,9 +2396,9 @@ body#top .btn {
   background: transparent;
 }
 
-/* 实心块在同尺寸下会比描边块显得更大（视觉膨胀）。外壳保持与字段同高
-   以对齐节奏，实心形状上下各内缩 3px，让深色块的视觉面积回落到与
-   56px 描边输入框相称的水平。 */
+/* 实心块在同尺寸下会比描边块显得更大（视觉膨胀）。独立按钮的外壳保持
+   与字段同高，实心形状上下各内缩 3px；嵌在邮箱字段里的发送按钮不内缩。 */
+#login-form .btn::before,
 .auth-row .btn::before,
 .auth-form-stack .btn::before {
   content: '';
@@ -2239,18 +2406,23 @@ body#top .btn {
   inset: 3px 0;
   z-index: -1;
   border: 1px solid var(--ink);
-  border-radius: 15px 11px 13px 9px;
   background: var(--ink);
-  transform: skewX(-3deg);
   transition: background 0.15s ease, border-color 0.15s ease;
   pointer-events: none;
 }
 
+#login-form .btn::before {
+  inset: 0;
+}
+
+#login-form .btn:hover,
 .auth-row .btn:hover,
 .auth-form-stack .btn:hover {
   border-color: transparent;
+  background: transparent;
 }
 
+#login-form .btn:hover::before,
 .auth-row .btn:hover::before,
 .auth-form-stack .btn:hover::before {
   border-color: var(--accent);
@@ -2263,45 +2435,96 @@ body#top .btn {
 .auth-form-stack {
   display: flex;
   flex-direction: column;
+  gap: 10px;
 }
 
 .auth-form-stack .search-bar {
-  margin: 10px 0 0;
+  margin: 0;
 }
 
 .auth-form-stack .btn {
-  align-self: flex-end;
-  margin-top: 12px;
-  /* 高度与 56px 的邮箱 / 密码字段对齐，避免主按钮比字段矮一截，
+  margin-top: 0;
+  /* 高度与 60px 的邮箱 / 密码字段对齐，避免主按钮比字段矮一截，
      与验证码登录按钮（行内拉伸同高）保持同一比例。 */
   min-height: 56px;
   padding: 0 22px;
   font-size: 14px;
 }
 
-/* 登录表单只保留曲率语言：去掉 tabs、输入框、登录按钮上的 skewX。
-   错切在导航按钮上是让 5 个并排按钮互相区分，但表单是纵向堆叠的
-   大面积控件，斜边不承担区分功能，只会让整列看起来向右倒，与品牌
-   面板、GitHub 按钮的直边冲突。形状差异改由四角曲率承担，tabs 的
-   振幅同步拉到 5px 以上，保证去斜后仍可感知。 */
-body#top .auth-layout .search-bar::before,
-.auth-layout .auth-row .btn::before,
-.auth-layout .auth-form-stack .btn::before,
-.auth-layout .auth-tabs::after {
-  transform: none;
+/* 密码登录的收尾行：只放提交按钮，靠右对齐；找回密码入口已移到下方提示文案里。 */
+.auth-form-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
 }
 
-.auth-layout .auth-tabs::after {
-  border-radius: 14px 10px 13px 9px;
+/* 窄屏：定宽的行内按钮会把邮箱 / 验证码输入框压到 100px 上下，
+   改为字段在上、按钮通栏在下，两个控件都拿到整列宽度。 */
+@media (max-width: 620px) {
+  .auth-row {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .auth-row .btn {
+    flex: none;
+    width: 100%;
+    min-height: 48px;
+  }
 }
 
-.auth-layout .auth-tabs::before {
-  border-radius: 12px 8px 10px 7px;
-  transform: translateX(0);
+/* 登录控件的「曲率 × 形状」：A / B 两组四角波动交替，但整体提高最小
+   圆角、降低错切与透视幅度，只保留柔和的轮廓差异。变形只作用于
+   ::before，输入文字和按钮文字不变形。 */
+.auth-tab[data-auth-tab='code']::before {
+  border-radius: 18px 15px 12px 16px;
+  transform: skewX(1.5deg);
 }
 
-.auth-layout .auth-tabs[data-mode='password']::before {
-  transform: translateX(100%);
+.auth-tab[data-auth-tab='password']::before {
+  border-radius: 16px 13px 17px 14px;
+  transform: skewX(-2deg);
+}
+
+.auth-tab[data-auth-tab='github']::before {
+  border-radius: 12px 16px 18px 15px;
+  transform: perspective(400px) rotateX(-5deg) skewX(0.5deg);
+}
+
+body#top .auth-layout #login-form .search-bar::before {
+  border-radius: 18px 15px 12px 16px;
+  transform: skewX(1.5deg);
+}
+
+body#top .auth-layout #code-form .search-bar::before {
+  border-radius: 16px 13px 17px 14px;
+  transform: skewX(-2deg);
+}
+
+body#top .auth-layout #password-form .search-bar:nth-of-type(1)::before {
+  border-radius: 16px 20px 22px 19px;
+  transform: skewX(1deg);
+}
+
+body#top .auth-layout #password-form .search-bar:nth-of-type(2)::before {
+  border-radius: 17px 14px 16px 13px;
+  transform: perspective(400px) rotateX(-5deg) skewX(0.5deg);
+}
+
+#login-form #send-code::before {
+  border-radius: 15px 12px 16px 18px;
+  transform: skewX(-2deg);
+}
+
+#code-form #code-submit::before {
+  border-radius: 14px 16px 13px 17px;
+  transform: skewX(1.5deg);
+}
+
+#password-form #password-submit::before {
+  border-radius: 12px 16px 18px 15px;
+  transform: perspective(400px) rotateX(6deg) skewX(-0.75deg);
 }
 
 /* 13. 状态：加载 / 空 / 错误 --------------------------------------------- */
@@ -2433,6 +2656,110 @@ body#top .state:not(.state--error) .state-icon {
   border-radius: 6px;
 }
 
+/* 13.1 登录门槛：未登录时整块接管内容区 --------------------------------
+   入驻申请（SubmitIsland）与关注页（FollowingIsland）共用同一个组件，
+   只换标记图形与文案；门槛需要比 .state 更强的存在感，所以自带外框。 */
+
+.gate {
+  /* 两列：左列标记与文案，右列入口按钮。阅读方向自左向右，按钮落在
+     文案右侧的同一水平带里，宽卡片下比左下角孤零零一颗按钮更平衡。 */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  justify-items: start;
+  align-items: start;
+  align-content: start;
+  column-gap: 28px;
+  min-height: 520px;
+  padding: 42px;
+  border: 1px solid var(--line);
+  border-radius: 24px 18px 21px 15px;
+  background: var(--surface-2);
+}
+
+.gate-mark {
+  grid-column: 1;
+  grid-row: 1;
+  display: grid;
+  place-items: center;
+  width: 54px;
+  height: 54px;
+  border-radius: 40% 40% 35% 40%;
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.gate-mark svg {
+  width: 23px;
+  height: 23px;
+}
+
+.gate h2 {
+  grid-column: 1;
+  grid-row: 2;
+  margin: 24px 0 0;
+  color: var(--ink);
+  font-size: 24px;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+}
+
+.gate p {
+  grid-column: 1;
+  grid-row: 3;
+  max-width: 36ch;
+  margin: 12px 0 0;
+  color: var(--ink-soft);
+  font-size: 14px;
+  line-height: 1.75;
+}
+
+/* 入口按钮与表单区同一套「曲率 × 错切」：外壳透明，轮廓由 ::before 画。
+   横向留在右列，纵向落到说明文字下方（第 4 行）。 */
+.gate-action {
+  position: relative;
+  isolation: isolate;
+  grid-column: 2;
+  grid-row: 4;
+  align-self: start;
+  height: 42px;
+  margin-top: 12px;
+  padding: 0 20px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--paper);
+}
+
+.gate-action::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: 1px solid var(--ink);
+  border-radius: 14px 11px 8px 12px;
+  background: var(--ink);
+  transform: skewX(-3deg);
+  transition: border-color 0.15s ease, background 0.15s ease;
+  pointer-events: none;
+}
+
+/* 悬浮只换轮廓颜色：必须显式清掉 .btn--primary:hover 的实色底，
+   否则元素自身会多出一层胶囊底色，和错切轮廓叠成另一种形状。 */
+.gate-action:hover {
+  border-color: transparent;
+  background: transparent;
+  color: var(--paper);
+}
+
+.gate-action:hover::before {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.gate-action:focus-visible {
+  border-radius: 12px;
+  outline-offset: 4px;
+}
+
 @keyframes shimmer {
   0% {
     background-position: 120% 0;
@@ -2516,7 +2843,12 @@ body#top .state:not(.state--error) .state-icon {
   margin-top: 14px;
 }
 
-/* 关注列表：头像 + 昵称的单行横向轨道，溢出时用滚轮左右滑动。 */
+/* 个人中心的关注列表复用成员页卡片网格。 */
+.following-blog-grid {
+  margin-top: 14px;
+}
+
+/* 独立关注页：头像 + 昵称的单行横向轨道，溢出时用滚轮左右滑动。 */
 .following-rail {
   display: flex;
   align-items: flex-start;
@@ -2795,6 +3127,12 @@ body#top .state:not(.state--error) .state-icon {
 }
 
 @media (max-width: 620px) {
+  /* 页头降为 56px（+1px 分隔线），主内容区同步重算一屏高度，见 .page。 */
+  .page {
+    min-height: calc(100vh - 57px);
+    min-height: calc(100dvh - 57px);
+  }
+
   .header-inner {
     height: 56px;
     gap: 12px;
@@ -2858,6 +3196,24 @@ body#top .state:not(.state--error) .state-icon {
 
   .btn {
     padding: 0 14px;
+  }
+
+  /* 门槛卡片收窄：窄屏两列放不下，回到「标记 → 标题 → 说明 → 按钮」纵排。 */
+  .gate {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    min-height: 400px;
+    padding: 28px 24px;
+  }
+
+  .gate h2 {
+    font-size: 22px;
+  }
+
+  .gate-action {
+    margin-top: 24px;
+    padding: 0 18px;
   }
 
   .following-grid {
@@ -2944,6 +3300,169 @@ body#top .state:not(.state--error) .state-icon {
 
 .block-status:empty {
   display: none;
+}
+
+/* F-05 认领入口（11-16 补齐）：与收录来源说明、隐藏控件同属资料区下方的
+   操作层，靠一条分隔线 + 浅灰面板分层。只用中性灰阶与既有 .btn / .btn-link，
+   不引入新色相，也不复用状态徽章色（三层色彩预算）。 */
+.blog-claim {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+/* 上面的布局属性会盖过 UA 的 [hidden]{display:none}，必须显式复位。 */
+.blog-claim[hidden] {
+  display: none;
+}
+
+.blog-claim-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.blog-claim-intro {
+  flex: 1 1 260px;
+}
+
+.blog-claim-copy {
+  margin: 6px 0 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+  line-height: 1.75;
+}
+
+.blog-claim-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.blog-claim-method {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink-mute);
+  font-size: 12.5px;
+}
+
+.blog-claim-method select {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.blog-claim-method select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.blog-claim-status {
+  flex: 1 1 100%;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+
+.blog-claim-status:empty {
+  display: none;
+}
+
+.blog-claim-panel {
+  padding: 16px 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.blog-claim-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.blog-claim-state {
+  padding: 2px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  color: var(--ink-mute);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.blog-claim-challenge {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.blog-claim-challenge code {
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.blog-claim-example {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.blog-claim-safe,
+.blog-claim-review {
+  color: var(--ink-mute);
+  font-size: 12.5px;
+}
+
+.blog-claim-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.blog-claim-owned {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+.blog-claim-success {
+  flex: 1 1 100%;
+  margin: 0;
+  color: var(--ink);
+  font-weight: 600;
 }
 
 .blocks-lede {

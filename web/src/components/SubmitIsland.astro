@@ -8,15 +8,15 @@
 ---
 
 <div id="apply-app">
-  <div id="apply-guest" class="apply-access" style="display: none;">
-    <span class="apply-access-mark" aria-hidden="true">
+  <div id="apply-guest" class="gate" style="display: none;">
+    <span class="gate-mark" aria-hidden="true">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
         <path d="M12 5v14M5 12h14"></path>
       </svg>
     </span>
     <h2>先登录，再提交博客</h2>
     <p>首次登录自动创建账号，提交后可在这里查看审核进度。</p>
-    <a class="btn btn--primary apply-button" href="/login?redirect_to=/submit">去登录</a>
+    <a class="btn btn--primary gate-action" href="/login?redirect_to=/submit">去登录</a>
   </div>
 
   <div id="apply-fatal" class="state state--error" style="display: none;">
@@ -506,53 +506,7 @@
 </script>
 
 <style is:global>
-  /* 登录门槛 -------------------------------------------------------------- */
-  .apply-access {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    justify-content: center;
-    min-height: 420px;
-    padding: 42px;
-    border: 1px solid var(--line);
-    border-radius: 24px 18px 21px 15px;
-    background: var(--surface-2);
-  }
-
-  .apply-access-mark {
-    display: grid;
-    place-items: center;
-    width: 54px;
-    height: 54px;
-    border-radius: 40% 40% 35% 40%;
-    background: var(--ink);
-    color: var(--paper);
-  }
-
-  .apply-access-mark svg {
-    width: 23px;
-    height: 23px;
-  }
-
-  .apply-access h2 {
-    margin: 24px 0 0;
-    color: var(--ink);
-    font-size: 24px;
-    letter-spacing: -0.02em;
-    line-height: 1.3;
-  }
-
-  .apply-access p {
-    max-width: 36ch;
-    margin: 12px 0 0;
-    color: var(--ink-soft);
-    font-size: 14px;
-    line-height: 1.75;
-  }
-
-  .apply-access .apply-button {
-    margin-top: 24px;
-  }
+  /* 登录门槛见 global.css 的 .gate（与关注页共用），这里只留表单与列表样式。 */
 
   /* 表单头部 -------------------------------------------------------------- */
   .apply-panel {
@@ -912,12 +866,6 @@
   }
 
   @media (max-width: 640px) {
-    .apply-access {
-      min-height: 320px;
-      padding: 28px 24px;
-    }
-
-    .apply-access h2,
     .apply-title {
       font-size: 22px;
     }

@@ -248,11 +248,15 @@
     padding: 28px var(--gutter) 20px;
   }
   body .footer-brand-name {
-    font-size: 26px;
+    font-size: 28px;
   }
-  body .footer-points {
-    gap: 6px;
-    font-size: 13px;
+  body .footer-mark {
+    width: 38px;
+    height: 38px;
+  }
+  body .footer-mark svg {
+    width: 19px;
+    height: 19px;
   }
   body .footer-nav {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -470,24 +474,15 @@
      用 main.page 前缀压过 about.astro / account.astro 的 scoped 属性选择器，
      保证这些页面专属块在手机上不会白占左右各 24px。 */
   body .hero-lede,
-  body .footer-points,
   body .blog-profile-desc,
   body .about-body,
   body .legal-body {
     overflow-wrap: anywhere;
   }
-  body main.page :is(.about-end, .legal-end, .signin-note, .ab-root) {
+  body main.page :is(.about-end, .signin-note, .ab-root) {
     padding: 16px;
   }
-  body .legal-toc {
-    padding: 14px 16px 12px;
-  }
-  body .legal-list > li {
-    padding-left: 28px;
-    font-size: 14px;
-  }
-  body .about-actions,
-  body .legal-actions {
+  body .about-actions {
     gap: 8px;
   }
 

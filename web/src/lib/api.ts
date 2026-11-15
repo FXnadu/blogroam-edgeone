@@ -91,17 +91,20 @@ export async function searchArticles(
   return apiFetch<SearchResponse>(`/api/v1/search?${params.toString()}`);
 }
 
-/** tag = 文章派生标签；blogType = 博客自填类型（两套数据源，可叠加，F-2.5 v0.3）。 */
+/** tag = 文章派生标签；blogType = 博客自填类型（两套数据源，可叠加，F-2.5 v0.3）；
+ *  q = 成员搜索关键词（博客名 / 域名 / 简介，独立于 /search 的文章搜索）。 */
 export async function fetchBlogs(
   cursor: string | null = null,
   tag: string = '',
   limit: number = 30,
-  blogType: string = ''
+  blogType: string = '',
+  q: string = ''
 ): Promise<BlogsResponse> {
   const params = new URLSearchParams();
   if (cursor) params.set('cursor', cursor);
   if (tag) params.set('tag', tag);
   if (blogType) params.set('type', blogType);
+  if (q) params.set('q', q);
   params.set('limit', String(limit));
   return apiFetch<BlogsResponse>(`/api/v1/blogs?${params.toString()}`);
 }

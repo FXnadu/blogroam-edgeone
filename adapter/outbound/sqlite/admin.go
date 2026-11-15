@@ -80,10 +80,11 @@ func (r *Repository) AddSource(ctx context.Context, id, name, siteURL, feedURL, 
 	if err != nil {
 		return err
 	}
+	// 后台手动加源 = 系统订阅（迁移 0012），显式写 origin，不依赖列默认值。
 	if _, err := tx.ExecContext(ctx, `
-INSERT INTO blogs (id, no, name, site_url, feed_url, status, description, blog_type, blog_tags, created_at)
-VALUES (?, ?, ?, ?, ?, 'normal', ?, ?, ?, ?)`, id, no, name, siteURL, feedURL,
-		nullIfEmpty(description), blogType, blogTags, now); err != nil {
+INSERT INTO blogs (id, no, name, site_url, feed_url, status, description, blog_type, blog_tags, origin, created_at)
+VALUES (?, ?, ?, ?, ?, 'normal', ?, ?, ?, ?, ?)`, id, no, name, siteURL, feedURL,
+		nullIfEmpty(description), blogType, blogTags, string(model.BlogOriginCurated), now); err != nil {
 		return fmt.Errorf("admin add source %s: %w", id, err)
 	}
 	if err := tx.Commit(); err != nil {

@@ -8,6 +8,7 @@
       "last_success_at": "2026-11-13T18:41:00+08:00",
       "description": "写 Go、写作与生活的独立博客。",
       "claimed": true,
+      "origin": "submitted",
       "tags": ["Go", "RSS", "读书"]
     },
     {
@@ -18,6 +19,7 @@
       "last_success_at": "2026-11-12T22:00:00+08:00",
       "description": null,
       "claimed": false,
+      "origin": "curated",
       "tags": []
     },
     {
@@ -28,6 +30,7 @@
       "last_success_at": "2026-11-02T08:15:00+08:00",
       "description": "间歇性更新的技术随笔。",
       "claimed": false,
+      "origin": "curated",
       "tags": ["运维"]
     }
   ],

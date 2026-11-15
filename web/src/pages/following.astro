@@ -18,8 +18,23 @@ import FollowingIsland from '../components/FollowingIsland.astro';
 </Layout>
 
 <style>
-  /* 关注页没有 hero，顶部留白比常规页面小，避免首屏出现大片空白。 */
+  /* 与入驻页（submit.astro）对齐：同样的顶部留白 48px、同样的内容宽度 896px
+     （两页原宽度一宽一窄，取中间值），登录门槛卡片在两页上的体量才一致。 */
   .following-page {
-    padding-top: 12px;
+    max-width: 896px;
+    margin-inline: auto;
+    padding-top: 48px;
+  }
+
+  @media (max-width: 900px) {
+    .following-page {
+      padding-top: 26px;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .following-page {
+      padding-top: 20px;
+    }
   }
 </style>

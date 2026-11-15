@@ -182,3 +182,80 @@ systemd 首次安装与 timer 触发、生产数据量恢复演练、发布/回�
    `redirect_uri` 是否为新域名；真实走一遍登录回调拿回会话 cookie。
 
 核对残留：`grep -rn 'blogroam.sumora.cn' deploy/production/`（应只剩 §7 的说明与过渡期示例）。
+
+## 8. 账号注销（销户）的运维闭环
+
+服务条款与隐私政策都写了「不想用了可以联系我们注销」，**本站没有自助销户按钮**：
+`F-04` 契约里没有删除账号端点，`/account` 也不放入口。这条承诺靠人工执行，
+落地脚本是 `deploy/production/close-account.py`（Python 3 标准库，无需 sqlite3
+CLI、无需停服；前置条件是服务器上有 `python3`，Debian / Ubuntu 默认自带）。
+注意「注销账号」与「退出登录」不是一回事：后者是 `POST /api/v1/auth/logout`，
+只 revoke 当前会话。
+
+### 处理流程
+
+1. **核对身份**：确认来信邮箱与账号登录邮箱一致。GitHub-only 账号没有邮箱时，
+   请用户先在账号设置里绑定邮箱，或由维护者按 `users.id` 定位后人工核验。
+2. **预演**（默认，只读、不改数据）：输出账号 id、role、status 与每张表将受影响的行数。
+
+   ```bash
+   sudo -u blogroam python3 /opt/blogroam/deploy/production/close-account.py \
+     --email user@example.com
+   ```
+
+3. **执行**：核对无误后加 `--apply`。脚本先在 `data/backups/` 生成一份一致性快照
+   （`sqlite3.Connection.backup()`，含 WAL 内容），再在单个 `BEGIN IMMEDIATE`
+   事务里完成清理，提交后逐项复核并打印 `[OK]`；任一步失败整体回滚。
+
+   ```bash
+   sudo -u blogroam python3 /opt/blogroam/deploy/production/close-account.py \
+     --email user@example.com --apply
+   ```
+
+   GitHub-only 账号用 `--user-id <users.id>`。脚本幂等：对已注销账号再执行只提示
+   「此前已注销」，不重复改动、不重复生成快照。
+4. **回信**：告知已注销、原邮箱 / GitHub 可重新建号、历史备份最多 7 天内过期。
+
+`--db` 默认 `<安装根>/data/blogroam.db`，由脚本所在目录推断（生产为
+`/opt/blogroam/data/blogroam.db`，本地为仓库 `data/blogroam.db`），也可用
+环境变量 `BLOGROAM_DB` 覆盖。
+
+### 脚本做了什么 / 没做什么
+
+| 动作 | 表 | 说明 |
+| --- | --- | --- |
+| 删除 | `sessions` | 该账号全部会话（含 console），立即失效 |
+| 删除 | `magic_links` | 该邮箱未消费的一次性凭证 |
+| 删除 | `notifications` / `notification_outbox` | 站内通知，以及发信队列里 `user:<id>` / `email:<邮箱>` 的记录 |
+| 置状态 | `claims` | 未终态认领置 `revoked`、覆盖 `challenge` 明文，名下博客归属回到「未认领」 |
+| 清空 | `submissions.contact` | 只清表单里的联系方式，审核记录本身保留 |
+| 匿名化 | `users` | `status=disabled`、`role=blogger`，清空 `github_id` / `password_hash` / `avatar_url`，昵称改「已注销用户」，邮箱改 `closed-<id>@example.invalid` |
+
+**不是物理删 `users` 行**：当前 schema 有 5 张表外键引用 `users(id)`，且 `users`
+上有 `CHECK (github_id IS NOT NULL OR email IS NOT NULL)`，两个身份都清空过不了
+约束。保留一行占位既满足约束，又释放了 `email` / `github_id` 的唯一约束——用户
+日后可用原身份重新建号；`Me()` 与 `issueSession()` 按 `status != active` 拒签，
+账号随即不可用。
+
+按隐私政策与 `F-13 B-13-23` 的既有口径**保留**：`submissions` 主体、`claims`
+历史行、`user_blog_states`（关注 / 隐藏关系）、`blogs` 与 `articles`。这些行不含
+账号身份信息。若要连关系行一起清除，需先改 `F-13` 的边界决策，别只改脚本。
+
+### 注意
+
+- **别直接 `DELETE FROM users`**（撞外键），也**别只把 `status` 改成 `disabled`**：
+  邮箱与 GitHub ID 仍占唯一约束，用户用原身份登录会命中旧行、随后又被拒签，
+  等于永久无法重新建号，而身份数据一点没删。
+- 执行期间应用仍在跑，`BEGIN IMMEDIATE` 会短暂占用写锁，避开抓取整点；执行后
+  无需重启服务。
+- 注销 `role=admin` 的账号前，确认还有其它管理员能从 `/admin/login` 进后台。
+- 快照命名 `pre-close-account-<id 前 8 位>-<UTC 时间>.db`，落在 `data/backups/`，
+  与每日快照同属 7 天口径；回信里要如实说明历史快照的残留窗口。
+- `/privacy` 与 `/terms` 的注销段落、登录方式描述必须与本脚本保持一致；改脚本的
+  处理范围时要同步改这两页（2026-11-16 已把「没有密码 / 邮箱魔法链接」的过时
+  描述改成 GitHub 授权 + 邮箱验证码 + 邮箱密码三条路）。
+
+**实测（2026-11-16，本地库一致副本）**：预演 / 执行 / 重复执行三跑通过；6 个
+账号只动目标 1 个，原邮箱占用归 0；`sessions` 3 行、`magic_links` 3 行、
+`notifications` 1 行、`outbox` 5 行、`claims` 1 行、`submissions.contact` 1 行
+按要求处理，10 项复核全 OK；快照可还原出注销前的账号状态；`py_compile` 通过。

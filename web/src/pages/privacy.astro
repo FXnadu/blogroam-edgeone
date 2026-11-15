@@ -3,308 +3,61 @@ import Layout from '../layouts/Layout.astro';
 import { CONTACT_EMAIL } from '../lib/legal';
 import '../styles/legal.css';
 
-const lastUpdated = '2026-11-14';
-
-const clauses = [
-  { id: 'who', num: '01', title: '谁在处理你的数据' },
-  { id: 'login', num: '02', title: '登录与第三方账号' },
-  { id: 'collect', num: '03', title: '我们收集哪些数据' },
-  { id: 'usage', num: '04', title: '数据怎么用' },
-  { id: 'public', num: '05', title: '哪些信息是公开的' },
-  { id: 'storage', num: '06', title: '数据存在哪里' },
-  { id: 'retention', num: '07', title: '数据保留多久' },
-  { id: 'sharing', num: '08', title: '与谁共享' },
-  { id: 'cookie', num: '09', title: 'Cookie 与本地存储' },
-  { id: 'logging', num: '10', title: '访问统计与日志' },
-  { id: 'rights', num: '11', title: '你的权利' },
-  { id: 'security', num: '12', title: '数据安全' },
-  { id: 'changes', num: '13', title: '政策变更' },
-  { id: 'contact', num: '14', title: '联系我们' },
-];
+const lastUpdated = '2026-11-15';
 ---
 
 <Layout
   title="隐私政策 | 博客漫游"
-  description="博客漫游的隐私政策：登录方式、收集哪些数据、数据用途与保留时长、哪些信息会公开、Cookie 与日志、以及如何查询、更正或删除你的信息。"
+  description="博客漫游的隐私政策：收集哪些数据、怎么用、存多久、与谁共享，以及查询、导出、删除和注销的方式。"
 >
   <header class="hero hero--compact">
-    <h1>隐私<em>政策</em></h1>
+    <h1>隐私政策</h1>
     <p class="legal-meta">
       <span>最后更新 {lastUpdated}</span>
       <span aria-hidden="true">·</span>
       <span>适用于 博客漫游（BlogRoam）</span>
-      <span aria-hidden="true">·</span>
-      <span>与站点功能同步维护</span>
     </p>
   </header>
 
-  <div class="legal">
-    <nav class="legal-toc" aria-labelledby="toc-title">
-      <h2 id="toc-title">本页目录</h2>
-      <ol>
-        {clauses.map((clause) => (
-          <li>
-            <a href={`#${clause.id}`}>
-              <span class="legal-toc-num" aria-hidden="true">{clause.num}</span>
-              <span>{clause.title}</span>
-            </a>
-          </li>
-        ))}
-      </ol>
-    </nav>
+  <div class="legal legal-plain">
+    <p class="legal-body">
+      博客漫游是个人维护、不以盈利为目标的小型站点，背后没有公司主体，个人信息的处理由站点维护者负责。本政策只讲数据，你与本站之间的其他规则见<a href="/terms">服务条款</a>。查询、更正、导出、删除、注销和投诉都走文末同一个邮箱，不需要去找别的部门。
+    </p>
 
-    <section aria-labelledby="who">
-      <h2 id="who" class="section-title">
-        <span class="legal-num" aria-hidden="true">01</span>
-        <span>谁在处理你的数据</span>
-      </h2>
-      <p class="legal-body">
-        博客漫游是一个个人维护、不以盈利为目标的小型站点，背后没有公司主体。个人信息的处理由站点维护者负责；本政策里提到的所有事——查询、更正、删除、注销、投诉——都通过第 14 节的地址处理，不需要去找别的部门。
-      </p>
-      <p class="legal-body">
-        本政策是<a href="/terms">服务条款</a>的补充：条款讲你和本站之间的规则，这里只讲数据。
-      </p>
-    </section>
+    <p class="legal-body">
+      本站不设独立注册，首次登录即自动建账号。登录有三条路：<strong>GitHub 授权</strong>（只读取公开的用户 ID、昵称和验证过的邮箱，拿不到仓库、组织或私有数据）、<strong>邮箱验证码</strong>（6 位一次性验证码，15 分钟有效、用过即作废，登录邮件里不放登录链接）和<strong>邮箱加密码</strong>（在账号设置里自行设置，本站只存 bcrypt 哈希、不存明文；没设密码或忘了密码仍可用验证码登录）。一个邮箱对应一个账号，可以把 GitHub 绑到同一账号上，之后几种方式都能进。授权拿到的令牌只在登录那一刻使用，用完即弃，不写数据库、不进日志。
+    </p>
 
-    <section aria-labelledby="login">
-      <h2 id="login" class="section-title">
-        <span class="legal-num" aria-hidden="true">02</span>
-        <span>登录与第三方账号</span>
-      </h2>
-      <p class="legal-body">本站没有密码体系，登录只有两条路：</p>
-      <ol class="legal-list">
-        <li><strong>GitHub 授权</strong>：只申请 <code>read:user</code> 与 <code>user:email</code> 两项只读权限，作用是读到你公开的用户 ID、昵称，以及验证过的邮箱地址。拿不到你其他仓库、组织或私有数据，也无写权限。</li>
-        <li><strong>邮箱魔法链接</strong>：你填邮箱，我们发一封带一次性链接的邮件。链接 15 分钟内有效，用过即作废，重发会顶掉旧的。</li>
-      </ol>
-      <p class="legal-body">
-        一个邮箱对应一个账号。登录之后可以把 GitHub 绑到同一个账号上，之后两种方式都能进。通过 GitHub 登录时，GitHub 自身对数据的处理同时适用 GitHub 的隐私声明；授权过程中拿到的访问令牌只在登录那一刻使用，用完即弃，<strong>不写数据库、不进日志</strong>。
-      </p>
-    </section>
+    <p class="legal-body">
+      <strong>只有登录过的博主会产生账号数据</strong>：读者不产生账号数据，本站也不为读者建立画像、不记录阅读行为。账号数据包括邮箱、GitHub 用户 ID、显示名、头像链接、角色与登录时间；你提交的博客资料与认领验证记录；会话令牌的哈希值（明文只在你浏览器的 Cookie 里）、单向哈希后的 IP 与浏览器标识；以及关注和隐藏关系。此外还有抓取来的公开数据：文章标题、作者、发布时间、原文链接、feed 摘要与 tag、站点图标地址。明确不收集：密码明文、手机号、身份证件、地理位置、通讯录，以及头像图片文件（只存链接）。
+    </p>
 
-    <section aria-labelledby="collect">
-      <h2 id="collect" class="section-title">
-        <span class="legal-num" aria-hidden="true">03</span>
-        <span>我们收集哪些数据</span>
-      </h2>
-      <p class="legal-body">只有登录过的博主会产生账号数据。读者一个字节都不产生（见第 10 节）。</p>
-      <p class="legal-body"><strong>账号信息</strong></p>
-      <ol class="legal-list">
-        <li>GitHub 用户 ID——一串数字，稳定且不随你改用户名变化，用来认出「还是同一个人」。</li>
-        <li>邮箱地址——来自 GitHub 验证过的邮箱，或你自己在登录时填的地址；存库前统一转成小写。</li>
-        <li>显示名——取自 GitHub 昵称，或你自己在账号页设置的名字。</li>
-        <li>头像链接——只在绑定 GitHub 时由 GitHub 公开资料带回，本站不提供手动填写入口。只保存这个 URL，不下载、不转存图片文件；没有头像或图片加载失败时用显示名首字。</li>
-        <li>账号角色与状态、创建时间、最近一次登录时间。</li>
-      </ol>
-      <p class="legal-body"><strong>你提交的内容</strong></p>
-      <ol class="legal-list">
-        <li>提交入驻时填的：博客名、站点地址、feed 地址、作者名、简介、联系方式。</li>
-        <li>认领时产生的：验证方式、验证码原文、验证与复查记录。</li>
-        <li>之后你在账号里改过的博客资料。</li>
-      </ol>
-      <p class="legal-body"><strong>会话与安全记录</strong></p>
-      <ol class="legal-list">
-        <li>会话令牌的<strong>哈希值</strong>——明文只存在于你浏览器的 Cookie 里，数据库里存的是哈希，拿到库也还原不出令牌。</li>
-        <li>会话的创建与过期时间、是否已被注销。</li>
-        <li>IP 与浏览器标识的<strong>单向哈希值</strong>，用来识别异常会话；原文不入库。</li>
-      </ol>
-      <p class="legal-body"><strong>关注与隐藏关系</strong>（只有已登录用户会有）</p>
-      <ol class="legal-list">
-        <li>你关注或隐藏了哪个博客，以及这条关系建立与最后一次变更的时间。关注、中性、隐藏是同一条关系的三个状态，不会重复记录，也不保留状态变更历史。</li>
-        <li>隐藏关系<strong>仅你本人可见</strong>：不产生「被隐藏数」，不公开任何名单，不向被隐藏的博主提示，也不参与排序或推荐。它只把你自己的首页文章折成一行，其他人看到的信息流完全不变；想撤销，在详情页或隐藏清单里点一下即可。</li>
-      </ol>
-      <p class="legal-body"><strong>抓取来的公开数据</strong>（不是你提供的，也不属于任何人）</p>
-      <ol class="legal-list">
-        <li>文章标题、作者、发布时间、原文链接、feed 自带摘要（纯文本截断 200 字）、文章自带 tag。</li>
-        <li>博客站点图标地址——从 feed 或首页解析出的 favicon。</li>
-      </ol>
-      <div class="legal-note">
-        <p>
-          明确不收集：密码明文（只存单向哈希）、GitHub 访问令牌（用完即弃）、头像图片文件（只存你填写的图片链接，图片由该地址的托管方提供）、手机号、身份证件、地理位置、通讯录。
-        </p>
-      </div>
-    </section>
+    <p class="legal-body">
+      这些数据只用于登录与身份识别、建立博客归属、发必要通知（登录链接、审核结果、认领结果、源异常与恢复）、呈现你自己的关注与隐藏、以及防滥用限流。<strong>不投放广告、不做用户画像、不做个性化排序、不出售或交换数据</strong>——本站没有广告位，也没有会员和付费功能。公开可见的只有博客资料与文章元数据，公开 JSON 接口也只返回这些；邮箱、GitHub ID、会话与安全记录、提交表单里填的联系方式都不公开。
+    </p>
 
-    <section aria-labelledby="usage">
-      <h2 id="usage" class="section-title">
-        <span class="legal-num" aria-hidden="true">04</span>
-        <span>数据怎么用</span>
-      </h2>
-      <ol class="legal-list">
-        <li><strong>登录与身份识别</strong>：确认这个会话对应哪个账号。</li>
-        <li><strong>建立归属</strong>：把博客条目、提交记录、认领记录挂到你名下，并据此判断你有没有权限改它。</li>
-        <li><strong>必要通知</strong>：登录链接、审核结果、认领结果、源异常与恢复。</li>
-        <li><strong>关注与隐藏</strong>：关注列表、关注更新流，以及在你自己的首页折叠已隐藏博客的文章。折叠只发生在浏览器呈现层，服务端返回的信息流对所有读者仍是同一份。</li>
-        <li><strong>防滥用</strong>：接口限流、写操作的同源校验、异常会话识别。</li>
-      </ol>
-      <p class="legal-body">
-        不会做的事：不投放广告，不做用户画像，不基于你的数据做推荐排序，不把你的数据出售、出租或交换给任何人。这个站点没有广告位，也没有会员和付费功能。
-      </p>
-    </section>
+    <p class="legal-body">
+      数据全部存在维护者自己运维的一台服务器上的 SQLite 单文件数据库里，<strong>不托管在任何第三方数据库或 SaaS 后台</strong>；每日生成一份一致性快照，保留最近 7 天，不外传、不上传网盘。站点通过 HTTPS 提供服务。会话 30 天后失效，登录邮件里的链接 15 分钟有效；通知队列、访问日志与备份各保留 7 天滚动覆盖；提交与认领记录、博客条目长期保留（下架只标状态、不物理删除）；文章元数据不设过期，只是前台只显示近 30 天。
+    </p>
 
-    <section aria-labelledby="public">
-      <h2 id="public" class="section-title">
-        <span class="legal-num" aria-hidden="true">05</span>
-        <span>哪些信息是公开的</span>
-      </h2>
-      <p class="legal-body">不用登录、任何人都能看到的部分：</p>
-      <ol class="legal-list">
-        <li>博客的名称、站点地址、简介、站点图标。</li>
-        <li>抓取到的文章标题、作者、发布时间、原文链接、摘要、tag。</li>
-        <li>这些数据同时通过站点前端调用的公开 JSON 接口返回；接口里只有上述已公开的元数据，<strong>不含任何账号信息</strong>。</li>
-      </ol>
-      <p class="legal-body">不公开的部分：</p>
-      <ol class="legal-list">
-        <li>邮箱、GitHub 用户 ID、会话与安全记录。</li>
-        <li>提交与认领记录，包括你在提交表单里填的<strong>联系方式</strong>——它只在后台审核时可见，不会出现在页面上，也不会进入公开接口。</li>
-      </ol>
-    </section>
+    <p class="legal-body">
+      不卖、不租、不交换。必要的数据只在几种情况下离开本站：你选 GitHub 登录时按 OAuth 流程与 GitHub 交换；发邮件时经 SMTP 服务商投递；卡片上的站点图标从对方站点直接加载，对方因此可能看到你的 IP；收到符合法律程序的正式要求时，在必要范围内提供。除此之外没有第三方：页面没有广告网络、统计 SDK、社交插件或第三方字体与 CDN 资源。本站只用一个登录 Cookie（<code>blogroam_session</code>，HttpOnly、SameSite=Lax，HTTPS 下附加 Secure），退出登录即清除；<code>localStorage</code> 只在你手动选过外观时写入一个主题键，不出浏览器。<strong>本站不做访问统计</strong>，没有统计脚本，也没有 UV / PV 计数；服务器日志只为排障与安全，其中反向代理日志含明文 IP、保留 7 天，应用日志里的 IP 是哈希值。
+    </p>
 
-    <section aria-labelledby="storage">
-      <h2 id="storage" class="section-title">
-        <span class="legal-num" aria-hidden="true">06</span>
-        <span>数据存在哪里</span>
-      </h2>
-      <ol class="legal-list">
-        <li>全部存在维护者自己运维的一台服务器上，SQLite 单文件数据库，<strong>不托管在任何第三方数据库或 SaaS 后台</strong>。</li>
-        <li>每日生成一份数据库一致性快照，保留最近 7 天。快照和数据库在同一台服务器上，不外传、不上传网盘。</li>
-        <li>站点通过 HTTPS 提供服务，证书由反向代理自动签发与续期。</li>
-      </ol>
-    </section>
+    <p class="legal-body">
+      你可以查看与更正博客资料，来信可要求导出、删除或注销账号（目前没有自助按钮）。注销后我们会停用账号，清除身份信息（邮箱、GitHub 绑定、密码哈希、头像）、全部会话与通知记录，名下博客的归属回到「未认领」，原邮箱和 GitHub 账号日后可以重新建号；提交与认领记录、关注关系仍按前述口径保留，但不再关联到可识别的身份。<strong>已进备份的数据最多 7 天内仍可能存在于历史快照中</strong>，之后随快照过期消失。有异议或投诉也用同一个地址。安全上，会话令牌只存哈希、写操作做同源校验、凭据只从环境变量注入；但也说实话，这是个人项目、单机部署，一个人维护，常规安全基线不等于绝对安全，也不构成任何担保。本政策会随功能调整更新，改动会在本页标注日期。
+    </p>
 
-    <section aria-labelledby="retention">
-      <h2 id="retention" class="section-title">
-        <span class="legal-num" aria-hidden="true">07</span>
-        <span>数据保留多久</span>
-      </h2>
-      <ol class="legal-list">
-        <li><strong>会话</strong>：30 天后失效，需要重新登录。</li>
-        <li><strong>登录邮件里的链接</strong>：15 分钟有效，用过即作废。</li>
-        <li><strong>通知队列</strong>：发送成功后保留 7 天用于排障；发送失败的保留到重试成功或人工处理。队列里存的是消息内容，不含正文与令牌明文。</li>
-        <li><strong>提交与认领记录</strong>：长期保留，用于归属复查与审计。被拒绝的提交、被解除的认领同样保留记录。</li>
-        <li><strong>博客条目</strong>：长期保留。下架的条目会标记状态而不是物理删除，用于避免「换个地址再来一次」。</li>
-        <li><strong>文章元数据</strong>：不设过期。前台只显示近 30 天，更早的记录仍在库里。</li>
-        <li><strong>访问日志与备份</strong>：各保留 7 天，滚动覆盖（见第 08、10 节）。</li>
-      </ol>
-    </section>
+    <p class="legal-body">
+      数据查询、更正、导出、删除、注销，以及对本政策的任何疑问，都通过同一个地址处理：
+    </p>
 
-    <section aria-labelledby="sharing">
-      <h2 id="sharing" class="section-title">
-        <span class="legal-num" aria-hidden="true">08</span>
-        <span>与谁共享</span>
-      </h2>
-      <p class="legal-body">不卖、不租、不交换。只有这几种情况下，必要的数据会离开本站：</p>
-      <ol class="legal-list">
-        <li><strong>GitHub</strong>：你选择用 GitHub 登录时，按 OAuth 流程与 GitHub 交换授权码和令牌。这一步就是登录本身。</li>
-        <li><strong>邮件服务商</strong>：发登录链接和通知邮件时，收件地址与邮件内容会经过本站配置的 SMTP 服务商投递。</li>
-        <li><strong>博客站点自己</strong>：卡片上的站点图标是从对方的站点直接加载的，你的浏览器会向那个站点发起请求，对方因此能看到你的 IP。我们给这个请求加了 <code>no-referrer</code>，对方不会知道你是从本站哪一页点过来的。</li>
-        <li><strong>法律要求</strong>：收到符合法律程序的正式要求时，提供必要范围内的数据。</li>
-      </ol>
-      <p class="legal-body">除此之外没有第三方：页面上没有广告网络、没有统计 SDK、没有社交插件、没有第三方字体或 CDN 资源。</p>
-    </section>
+    <p class="legal-contact">
+      <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+    </p>
 
-    <section aria-labelledby="cookie">
-      <h2 id="cookie" class="section-title">
-        <span class="legal-num" aria-hidden="true">09</span>
-        <span>Cookie 与本地存储</span>
-      </h2>
-      <p class="legal-body">本站只用一个 Cookie，而且是登录才有的：</p>
-      <ol class="legal-list">
-        <li>名字是 <code>blogroam_session</code>，登录成功后由服务器下发，退出登录即清除。</li>
-        <li>里面存的是会话令牌，有效期随会话走，默认 30 天。</li>
-        <li>属性：<code>HttpOnly</code>（页面脚本读不到）、<code>SameSite=Lax</code>（跨站请求不自动携带）、HTTPS 下附带 <code>Secure</code>。</li>
-      </ol>
-      <p class="legal-body">本地存储方面：</p>
-      <ol class="legal-list">
-        <li>仅在你手动选择过外观（浅色 / 深色 / 跟随系统）时，会在 <code>localStorage</code> 写入一个名为 <code>blogroam:theme</code> 的键，只存这一项选择；不选就什么都不写，默认跟随系统设置。它不出浏览器，清掉浏览器数据即可删除。不使用 <code>sessionStorage</code>。</li>
-        <li>没有第三方脚本，也没有广告或统计 Cookie。</li>
-        <li>防 CSRF 不靠 Cookie，而是校验写请求是否来自本站同源。</li>
-        <li>深色模式的判断在浏览器内完成，不上传任何偏好。</li>
-      </ol>
-    </section>
-
-    <section aria-labelledby="logging">
-      <h2 id="logging" class="section-title">
-        <span class="legal-num" aria-hidden="true">10</span>
-        <span>访问统计与日志</span>
-      </h2>
-      <p class="legal-body">
-        <strong>本站不做访问统计</strong>：没有统计脚本，没有第三方分析平台，也没有 UV / PV 计数。所以不存在「匿名化后的访客画像」这回事。
-      </p>
-      <p class="legal-body">服务器上有两种日志，都只为排障与安全，不做访客分析：</p>
-      <ol class="legal-list">
-        <li><strong>反向代理的访问日志</strong>：含 IP 与请求路径，落盘保留 7 天，到期由系统清理。<strong>这是全站唯一出现明文 IP 的地方</strong>，仅用于核对异常流量。</li>
-        <li><strong>应用日志</strong>：记录抓取失败、认证失败、限流触发这类事件。其中 IP 以哈希形式出现，不记 Cookie 值，不记令牌，不记邮件正文。</li>
-      </ol>
-      <p class="legal-body">
-        接口限流的计数只在内存里按「IP 哈希 + 接口」累加，不落库，重启即清零。
-      </p>
-    </section>
-
-    <section aria-labelledby="rights">
-      <h2 id="rights" class="section-title">
-        <span class="legal-num" aria-hidden="true">11</span>
-        <span>你的权利</span>
-      </h2>
-      <ol class="legal-list">
-        <li><strong>查看与更正</strong>：博客名称、站点地址、简介、feed 地址可以在账号页自己改。账号本身的邮箱等信息不能自助修改，来信说明即可。</li>
-        <li><strong>导出</strong>：目前没有自助导出按钮。来信说明要哪些数据，我们整理成 JSON 或 CSV 给你。</li>
-        <li><strong>删除与注销</strong>：目前也没有自助注销入口——这一点不含糊：写信给我们，我们删除账号、登录绑定与通知记录。名下博客的归属回到「未认领」，条目是否继续收录按<a href="/terms">服务条款</a>第 08 节判断。</li>
-        <li><strong>已经进了备份的数据</strong>：备份是 7 天滚动覆盖的，注销后最多 7 天内仍可能存在于历史快照中，之后随快照过期消失。</li>
-        <li><strong>异议与投诉</strong>：对数据的处理有疑问或认为不当，用同一个地址说明情况，我们会回复。</li>
-      </ol>
-    </section>
-
-    <section aria-labelledby="security">
-      <h2 id="security" class="section-title">
-        <span class="legal-num" aria-hidden="true">12</span>
-        <span>数据安全</span>
-      </h2>
-      <ol class="legal-list">
-        <li>会话令牌只存哈希，明文只在你浏览器里；Cookie 具备 HttpOnly、SameSite=Lax，HTTPS 下附加 Secure。</li>
-        <li>写操作做同源校验，关键接口按 IP 与接口限流，减少被刷和数据被批量拉取的风险。</li>
-        <li>GitHub 客户端密钥、SMTP 凭据只从环境变量注入，不进代码仓库、不进日志；OAuth 令牌不落库。</li>
-        <li>管理员能看到审核所需的提交信息，但看不到你的会话令牌——令牌本来就是哈希，谁也还原不出来。</li>
-      </ol>
-      <div class="legal-note">
-        <p>
-          也说实话：这是个人项目、单机部署、一个人维护。上面是常规安全基线，不等于绝对安全，也不构成任何担保。如果发生数据泄露，会尽快处理并在站内说明。
-        </p>
-      </div>
-    </section>
-
-    <section aria-labelledby="changes">
-      <h2 id="changes" class="section-title">
-        <span class="legal-num" aria-hidden="true">13</span>
-        <span>政策变更</span>
-      </h2>
-      <p class="legal-body">
-        本政策会随功能调整更新。改动会在本页顶部标注「最后更新」日期；涉及数据处理方式的重要改动，会单独说明改了什么。变更后继续使用本站，视为接受更新后的版本。
-      </p>
-    </section>
-
-    <section aria-labelledby="contact">
-      <h2 id="contact" class="section-title">
-        <span class="legal-num" aria-hidden="true">14</span>
-        <span>联系我们</span>
-      </h2>
-      <p class="legal-body">
-        数据查询、更正、导出、删除、注销，以及对本政策的任何疑问，都通过同一个地址处理：
-      </p>
-      <p class="legal-contact">
-        <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
-      </p>
-      <p class="legal-body legal-body--muted">
-        用你登录时那个邮箱发信，我们核对起来最快。通常几天内会有人回复。
-      </p>
-    </section>
-
-    <div class="legal-end">
-      <p>数据的事说完了。想读文章回信息流，想知道规则看服务条款。</p>
-      <div class="legal-actions">
-        <a class="btn btn--primary" href="/terms">服务条款</a>
-        <a class="btn" href="/">回到文章信息流</a>
-        <a class="btn" href="/about">关于我们</a>
-      </div>
-    </div>
+    <p class="legal-body legal-body--muted">
+      用你登录时那个邮箱发信，我们核对起来最快。通常几天内会有人回复。
+    </p>
   </div>
 </Layout>

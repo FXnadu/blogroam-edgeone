@@ -36,7 +36,7 @@ export const GET: APIRoute = () => {
     `> ${SITE.description}`,
     '',
     `**站点**: ${siteLine} · **语言**: ${SITE.inLanguage} · **英文标识**: ${SITE.alternateName}`,
-    '**内容**: 人工挑选的独立博客 · 只读取公开 RSS 的标题、摘要与链接 · 不抓取正文、不转载全文',
+    '**内容**: 人工挑选或博主申请审核收录的独立博客 · 只读取公开 RSS 的标题、摘要与链接 · 不抓取正文、不转载全文',
     '**版权**: 文章版权归原作者所有；引用文章请链接到作者原文，而不是本站卡片',
     `**索引**: 简要版 ${absoluteUrl('/llms.txt')} · 完整版 ${absoluteUrl('/llms-full.txt')} · 站点地图 ${absoluteUrl('/sitemap.xml')}`,
     '**更新**: 默认每小时一轮；前台只展示近 30 天的文章',

@@ -224,6 +224,47 @@ func TestListBlogs(t *testing.T) {
 	}
 }
 
+// 成员搜索：博客名 / 站点地址 / 简介任一命中；与 tag/type 可叠加，且
+// LIKE 通配符按字面量处理（与文章搜索同一 escapeLike 口径）。
+func TestListBlogsSearchQuery(t *testing.T) {
+	db, repo := openTestDB(t)
+	seedDirectoryData(t, repo)
+	ctx := context.Background()
+	if _, err := db.Write().Exec(
+		`UPDATE blogs SET description='独立博客，记录日常' WHERE id='b3'`); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name string
+		q    directory.ListQuery
+		want []model.BlogID
+	}{
+		{"按名字", directory.ListQuery{Q: "n-b1"}, []model.BlogID{"b1"}},
+		{"按域名", directory.ListQuery{Q: "b2.invalid"}, []model.BlogID{"b2"}},
+		{"按简介", directory.ListQuery{Q: "记录日常"}, []model.BlogID{"b3"}},
+		{"与 tag 叠加", directory.ListQuery{Q: "n-b", Tag: "Go"}, []model.BlogID{"b1"}},
+		{"通配符按字面量", directory.ListQuery{Q: "%"}, nil},
+		{"无匹配", directory.ListQuery{Q: "不存在的成员"}, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cards, err := repo.ListBlogs(ctx, tc.q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(cards) != len(tc.want) {
+				t.Fatalf("得到 %v，期望 %v", idsOf(cards), tc.want)
+			}
+			for i, id := range tc.want {
+				if cards[i].Blog.ID != id {
+					t.Fatalf("得到 %v，期望 %v", idsOf(cards), tc.want)
+				}
+			}
+		})
+	}
+}
+
 func TestListBlogsTagFilter(t *testing.T) {
 	_, repo := openTestDB(t)
 	seedDirectoryData(t, repo)

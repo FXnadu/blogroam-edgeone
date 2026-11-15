@@ -425,7 +425,7 @@ func TestVerifyBackupOK(t *testing.T) {
 		"== verify-backup",
 		"PRAGMA integrity_check = ok",
 		"PRAGMA foreign_key_check = 0 处异常",
-		"schema_migrations.MAX(version) = 11", // 0011：账号头像（users.avatar_url）
+		"schema_migrations.MAX(version) = 12", // 0012：博客收录来源（blogs.origin）
 		"blogs", "articles", "users", "sessions",
 		"行数=",
 		"数据读回样例",

@@ -6,6 +6,8 @@
 > 下文的「生产版」「生产 Caddy」等均为当时的历史称谓，**不再作为安装依据**；本文保留的是
 > 备份 / 恢复演练 / 发布回滚脚本的说明（production 流程仍复用 `release.sh` / `rollback.sh`）
 > 与本地联调记录。`deploy/Caddyfile` 仅供本地联调（`auto_https off`、`:8080`、相对 root）。
+> 账号注销（销户）的运维脚本在 `production/close-account.py`，说明见
+> [`production/README.md` §8](production/README.md)；本目录不另放一份。
 
 本目录是当时的运维交付物：systemd unit、备份/恢复演练脚本、发布/回滚脚本。
 依赖形态：单二进制 `blogfeed`（`CGO_ENABLED=0 go build -ldflags="-s -w" -o blogfeed ./cmd/blogfeed`）

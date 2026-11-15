@@ -5,7 +5,9 @@
     "site_url": "https://example-blog.dev/",
     "status": "normal",
     "last_success_at": "2026-11-13T18:41:00+08:00",
-    "description": "写 Go、写作与生活的独立博客。"
+    "description": "写 Go、写作与生活的独立博客。",
+    "claimed": true,
+    "origin": "submitted"
   },
   "claimed": true,
   "tags": ["Go", "RSS", "读书"]

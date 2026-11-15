@@ -91,7 +91,9 @@ func authError(err error) (status int, code, message string) {
 	case errors.Is(err, account.ErrIdentityConflict):
 		return http.StatusConflict, "E-04-16", "该邮箱已注册为另一个账号，请先用邮箱登录，再到账号页绑定 GitHub"
 	case errors.Is(err, account.ErrBindConflict):
-		return http.StatusConflict, "E-04-16", "该登录方式已属于另一个账号，无法绑定"
+		// 目标身份已在另一个 users 行上时，两个账号会双向撞 409、用户没有自助出口。
+		// 文案必须给出下一步：改用原账号登录，或由维护者人工合并（见 F-04 §6）。
+		return http.StatusConflict, "E-04-16", "该登录方式或邮箱已属于另一个账号，无法绑定。请改用原账号登录；若两个账号都有数据需要合并，请联系站长人工处理"
 	case errors.Is(err, account.ErrBindAlready):
 		return http.StatusConflict, "E-04-17", "当前账号已绑定该登录方式，无需重复绑定"
 	// F-04 v0.6 密码登录：统一 401 文案防枚举；弱密码 400；改密旧密码错 403。

@@ -27,7 +27,7 @@ import (
 var _ directory.Store = (*Repository)(nil)
 
 const blogCols = `b.id, b.no, b.name, b.site_url, b.status, b.description, b.icon_url,
-	b.blog_type, b.blog_tags, b.last_success_at, b.created_at`
+	b.blog_type, b.blog_tags, b.last_success_at, b.created_at, b.origin`
 
 // ListBlogs 返回目录一页（last_success_at 倒序，无值排最后）。
 func (r *Repository) ListBlogs(ctx context.Context, q directory.ListQuery) ([]*directory.BlogCard, error) {
@@ -57,6 +57,13 @@ FROM blogs b`
 		// 博客自填类型精确过滤（迁移 0010）：与派生 tag 是不同数据源，可叠加。
 		conds = append(conds, `b.blog_type = ?`)
 		args = append(args, q.BlogType)
+	}
+	if q.Q != "" {
+		// 成员搜索：博客名 / 站点地址 / 简介三个字段任一命中（与文章搜索
+		// 分开，不加时间窗口；wildcard 按字面量转义）。
+		like := "%" + escapeLike(q.Q) + "%"
+		conds = append(conds, `(b.name LIKE ? ESCAPE '\' OR b.site_url LIKE ? ESCAPE '\' OR ifnull(b.description, '') LIKE ? ESCAPE '\')`)
+		args = append(args, like, like, like)
 	}
 	if at, id, ok := port.DecodeCursor(q.Cursor); ok {
 		conds = append(conds, `(ifnull(b.last_success_at, 0) < ? OR (ifnull(b.last_success_at, 0) = ? AND b.id < ?))`)
@@ -258,7 +265,7 @@ func scanBlogCard(s scanner) (*directory.BlogCard, error) {
 		claimed sql.NullInt64
 	)
 	if err := s.Scan(&b.ID, &no, &b.Name, &b.SiteURL, &b.Status, &des, &icon,
-		&b.BlogType, &b.BlogTags, &lastOk, &created, &claimed); err != nil {
+		&b.BlogType, &b.BlogTags, &lastOk, &created, &b.Origin, &claimed); err != nil {
 		return nil, err
 	}
 	b.No = no.Int64

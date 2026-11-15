@@ -172,6 +172,10 @@ LIMIT ?`, limit)
 }
 
 // Save 保存源（全字段 upsert；created_at / icon_url 不回写）。
+// **origin（收录来源，迁移 0012）刻意不在 sourceCols 里**：INSERT 不写该列 →
+// 走默认 'curated'（CLI add-source 属系统订阅）；ON CONFLICT 也不更新该列 →
+// 抓取 / 健康状态机回存不会把 submitted 的博客改回 curated。
+// 不要为了「补齐列」把 origin 加进 sourceCols 或 DO UPDATE 列表。
 // icon_url 只由 SaveIcon 写入，避免状态机回存 Source 时把已解析图标覆盖为空。
 // 首次插入时在同一事务内分配公开编号 no（迁移 0009）；已存在的行不重新取号，
 // 抓取 / 健康检查回存不会消耗编号。

@@ -283,21 +283,28 @@ type blogJSON struct {
 	LastSuccessAt *string  `json:"last_success_at"`
 	Description   *string  `json:"description"`
 	Claimed       bool     `json:"claimed"`
-	Tags          []string `json:"tags"`       // 文章派生 tag（F-03 §4，查询时聚合，不落库）
-	BlogType      string   `json:"blog_type"`  // 博客自填类型（迁移 0010）
-	BlogTags      []string `json:"blog_tags"`  // 博客自填标签（迁移 0010，与 tags 不同源）
+	Origin        string   `json:"origin"`    // 收录来源（迁移 0012）：curated / submitted；只读，写接口不接受
+	Tags          []string `json:"tags"`      // 文章派生 tag（F-03 §4，查询时聚合，不落库）
+	BlogType      string   `json:"blog_type"` // 博客自填类型（迁移 0010）
+	BlogTags      []string `json:"blog_tags"` // 博客自填标签（迁移 0010，与 tags 不同源）
 }
 
 func blogToJSON(c *directory.BlogCard) blogJSON {
 	b := blogJSON{
-		ID:      c.Blog.ID.String(),
-		Name:    c.Blog.Name,
-		SiteURL: c.Blog.SiteURL,
-		Status:  string(c.Blog.Status),
-		Claimed: c.Claimed,
-		Tags:    tagsJSON(c.Tags),
+		ID:       c.Blog.ID.String(),
+		Name:     c.Blog.Name,
+		SiteURL:  c.Blog.SiteURL,
+		Status:   string(c.Blog.Status),
+		Claimed:  c.Claimed,
+		Origin:   string(c.Blog.Origin),
+		Tags:     tagsJSON(c.Tags),
 		BlogType: c.Blog.BlogType,
 		BlogTags: submission.BlogTagsOf(c.Blog.BlogTags),
+	}
+	// 零值兜底：只有未迁移库或测试里手工构造的 Blog 才会是空串，
+	// 按系统订阅呈现，避免前端拿到非法枚举值。
+	if b.Origin == "" {
+		b.Origin = string(model.BlogOriginCurated)
 	}
 	if c.Blog.No > 0 {
 		no := c.Blog.No
@@ -318,11 +325,18 @@ func blogToJSON(c *directory.BlogCard) blogJSON {
 
 func (s *server) handleBlogs(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
+	kw := strings.TrimSpace(q.Get("q"))
+	// 成员搜索只做超长截断，不设最短长度（单个汉字也可能是有意义的名字）；
+	// 与 /search 的关键词口径各自独立。
+	if rl := len([]rune(kw)); rl > s.deps.Options.MaxQueryLen {
+		kw = string([]rune(kw)[:s.deps.Options.MaxQueryLen])
+	}
 	lq := directory.ListQuery{
 		Cursor:   q.Get("cursor"),
 		Limit:    s.parseLimit(q.Get("limit")),
 		Tag:      strings.TrimSpace(q.Get("tag")),
 		BlogType: strings.TrimSpace(q.Get("type")),
+		Q:        kw,
 	}
 	cards, err := s.deps.Directory.List(r.Context(), lq)
 	if err != nil {

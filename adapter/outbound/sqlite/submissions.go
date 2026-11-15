@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 
+	"blogroam/core/model"
 	"blogroam/core/port"
 	"blogroam/core/usecase/submission"
 	"blogroam/platform/idgen"
@@ -181,11 +182,13 @@ WHERE id = ? AND status = 'pending_review'`, reviewer, now, x.ID)
 	}
 	// 审核通过时把博主自填分类一并带进 blogs（迁移 0010）；管理员在审核时
 	// 若覆盖过分类，Approve 前已由 DecideWithClassification 写回 submission。
+	// origin 显式写 submitted（迁移 0012）：这是「用户申请加入」的唯一落库点，
+	// 与后台 / CLI 手动加源的 curated 区分；同一事务保证状态与来源不会分叉。
 	if _, err := tx.ExecContext(ctx, `
-INSERT INTO blogs (id, no, name, site_url, feed_url, status, description, blog_type, blog_tags, created_at)
-VALUES (?, ?, ?, ?, ?, 'normal', ?, ?, ?, ?)`,
+INSERT INTO blogs (id, no, name, site_url, feed_url, status, description, blog_type, blog_tags, origin, created_at)
+VALUES (?, ?, ?, ?, ?, 'normal', ?, ?, ?, ?, ?)`,
 		blogID, no, x.BlogName, x.SiteURL, x.FeedURL, nullIfEmpty(x.Description),
-		x.BlogType, x.BlogTags, now); err != nil {
+		x.BlogType, x.BlogTags, string(model.BlogOriginSubmitted), now); err != nil {
 		return false, fmt.Errorf("approve insert blog: %w", err)
 	}
 

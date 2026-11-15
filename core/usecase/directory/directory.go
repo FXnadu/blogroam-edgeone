@@ -25,6 +25,9 @@ type ListQuery struct {
 	Limit    int
 	Tag      string
 	BlogType string
+	// Q 是成员搜索关键词（博客名 / 站点域名 / 简介子串匹配），与 /search
+	// 的文章搜索相互独立：不参与时间窗口裁剪，也不做关键词长度拒绝。
+	Q string
 }
 
 // BlogCard 是目录条目投影（F-03 §4：claimed / tags 为派生值）。

@@ -2,6 +2,22 @@
 ---
 
 <div id="blogs-app">
+  <form id="blogs-search-form" class="search-bar" role="search">
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+      <circle cx="11" cy="11" r="7"></circle>
+      <path d="m20 20-3.5-3.5" stroke-linecap="round"></path>
+    </svg>
+    <input
+      id="blogs-search-input"
+      type="search"
+      placeholder="搜索成员：博客名、域名或简介…"
+      class="search-input"
+      autocomplete="off"
+      aria-label="搜索成员"
+    />
+    <button type="submit" class="btn btn--primary">搜索</button>
+  </form>
+
   <div id="blogs-filter" class="search-filter" style="display: none;">
     <span><span id="blogs-filter-label">正在按文章标签筛选：</span><strong id="blogs-filter-name"></strong></span>
     <a href="/blogs" class="btn-link">清除筛选</a>
@@ -33,9 +49,12 @@
 <script>
   import { fetchBlogs, statusText } from '../lib/api.ts';
   import { formatRelativeTime } from '../lib/date.ts';
+  import { originBadgeHtml } from '../lib/origin.ts';
   import { avatarHtml, blogPath, escapeHtml, hostOf } from '../lib/site.ts';
   import type { BlogListItem, BlogsResponse } from '../types';
 
+  const formEl = document.getElementById('blogs-search-form') as HTMLFormElement;
+  const inputEl = document.getElementById('blogs-search-input') as HTMLInputElement;
   const filterEl = document.getElementById('blogs-filter') as HTMLElement;
   const filterNameEl = document.getElementById('blogs-filter-name') as HTMLElement;
   const filterLabelEl = document.getElementById('blogs-filter-label') as HTMLElement;
@@ -49,10 +68,14 @@
   const loadMoreBtn = document.getElementById('blogs-load-more') as HTMLButtonElement;
   const retryBtn = document.getElementById('blogs-retry') as HTMLButtonElement;
 
+  const emptyMsgEl = emptyEl.querySelector('p');
+
   let nextCursor: string | null = null;
   let isLoading = false;
+  let pendingReset = false;
   let currentTag = '';
   let currentType = '';
+  let currentQ = '';
 
   function show(el: HTMLElement) {
     el.style.display = '';
@@ -96,6 +119,7 @@
           </div>
           <div class="blog-badges">
             <span class="status status--${escapeHtml(blog.status)}">${escapeHtml(statusText(blog.status))}</span>
+            ${originBadgeHtml(blog.origin)}
             ${blog.claimed ? '<span class="badge-claimed">已认领</span>' : ''}
           </div>
           ${
@@ -113,15 +137,30 @@
     `;
   }
 
-  async function loadBlogs() {
-    if (isLoading) return;
+  async function loadBlogs(append = false) {
+    if (isLoading) {
+      // 上一次请求未返回时用户又提交了搜索：记下来，完成后重跑一次。
+      if (!append) pendingReset = true;
+      return;
+    }
     isLoading = true;
     loadMoreBtn.disabled = true;
+    if (!append) {
+      nextCursor = null;
+      listEl.innerHTML = '';
+      hide(moreEl);
+    }
     show(loadingEl);
     hide(errorEl);
 
     try {
-      const data: BlogsResponse = await fetchBlogs(nextCursor || undefined, currentTag, 30, currentType);
+      const data: BlogsResponse = await fetchBlogs(
+        nextCursor || undefined,
+        currentTag,
+        30,
+        currentType,
+        currentQ
+      );
       nextCursor = data.next_cursor;
       if (totalEl && typeof data.total === 'number') {
         totalEl.textContent = String(data.total);
@@ -133,12 +172,18 @@
         updatedEl.textContent = latest ? formatRelativeTime(latest) : '暂无';
       }
 
-      if (data.items.length === 0 && !listEl.innerHTML.trim()) {
+      if (data.items.length === 0 && !append) {
         hide(loadingEl);
+        if (emptyMsgEl) {
+          emptyMsgEl.textContent = currentQ
+            ? `没有找到包含「${currentQ}」的成员，换个关键词试试。`
+            : '这个条件下还没有收录的博客。';
+        }
         show(emptyEl);
         return;
       }
 
+      hide(emptyEl);
       listEl.insertAdjacentHTML('beforeend', data.items.map(renderBlog).join(''));
       hide(loadingEl);
       if (nextCursor) {
@@ -153,15 +198,30 @@
     } finally {
       isLoading = false;
       loadMoreBtn.disabled = false;
+      if (pendingReset) {
+        pendingReset = false;
+        void loadBlogs(false);
+      }
     }
   }
 
-  loadMoreBtn.addEventListener('click', loadBlogs);
-  retryBtn.addEventListener('click', loadBlogs);
+  formEl.addEventListener('submit', (e) => {
+    e.preventDefault();
+    currentQ = inputEl.value.trim();
+    loadBlogs(false);
+  });
+
+  loadMoreBtn.addEventListener('click', () => loadBlogs(true));
+  retryBtn.addEventListener('click', () => loadBlogs(false));
 
   const query = new URLSearchParams(window.location.search);
   const tagParam = query.get('tag');
   const typeParam = query.get('type');
+  const qParam = query.get('q');
+  if (qParam) {
+    currentQ = qParam.trim();
+    inputEl.value = currentQ;
+  }
   if (tagParam || typeParam) {
     currentTag = tagParam || '';
     currentType = typeParam || '';

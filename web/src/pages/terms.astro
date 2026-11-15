@@ -4,397 +4,60 @@ import { CONTACT_EMAIL } from '../lib/legal';
 import '../styles/legal.css';
 
 const lastUpdated = '2026-11-15';
-
-const quickPoints = [
-  { id: 'account', label: '免登录', text: '浏览、搜索、看博客目录都不用账号' },
-  { id: 'service', label: '只存元数据', text: '标题、链接、摘要，不转载正文' },
-  { id: 'copyright', label: '版权归你', text: '随时可以联系我们下架' },
-  { id: 'criteria', label: '收录门槛', text: '独立博客、中文为主、一年内有更新' },
-  { id: 'claim', label: '唯一认领', text: '一个博客只能有一个主人' },
-  { id: 'health', label: '自动下线', text: 'feed 连续 5 次抓取失败就暂停' },
-];
 ---
 
 <Layout
   title="服务条款 | 博客漫游"
-  description="博客漫游的服务条款：本站提供什么、账号怎么用、收录条件、认领与归属验证、博主能维护哪些内容、文章版权归属、源异常下线规则、违规处理与免责边界。"
+  description="博客漫游的服务条款：只聚合文章元数据、版权归博主、收录与认领规则、下架方式与责任边界。"
 >
   <header class="hero hero--compact">
-    <h1>服务<em>条款</em></h1>
+    <h1>服务条款</h1>
     <p class="legal-meta">
       <span>最后更新 {lastUpdated}</span>
       <span aria-hidden="true">·</span>
       <span>适用于 博客漫游（BlogRoam）</span>
-      <span aria-hidden="true">·</span>
-      <span>与站点功能同步维护</span>
     </p>
   </header>
 
-  <div class="legal">
-    <section class="legal-quick" aria-labelledby="quick-title">
-      <h2 id="quick-title">速览</h2>
-      <ul>
-        {quickPoints.map((point) => (
-          <li>
-            <a href={`#${point.id}`}>
-              <span class="legal-quick-label">{point.label}</span>
-              <span>{point.text}</span>
-            </a>
-          </li>
-        ))}
-      </ul>
-    </section>
+  <div class="legal legal-plain">
+    <p class="legal-body">
+      博客漫游是个人维护、人工策展的中文独立博客信息流。我们按小时抓取博客 feed 里的元数据——标题、作者、发布时间、原文链接，以及 feed 自带的摘要和 tag——按发布时间排成一条所有人共享的时间线。<strong>不转载正文、不做站内阅读页</strong>，也没有评论、推荐或个性化排序。前台只展示近 30 天，点卡片直达原文。
+    </p>
 
-    <section class="legal-group" aria-labelledby="group-start">
-      <h2 id="group-start" class="legal-group-title">使用本站</h2>
+    <p class="legal-body">
+      浏览、搜索、看博客目录都不需要账号。提交博客、认领博客、关注或隐藏博客需要登录：可以用 GitHub 授权、邮箱验证码，也可以在账号设置里设置密码后用邮箱加密码登录；本站不设独立注册，首次登录即建账号。会话默认 30 天后失效，账号下的操作视为你本人所为；不想用了可以联系我们注销账号，我们会停用账号、清除身份与通知记录，名下博客的归属回到「未认领」，原邮箱与 GitHub 账号也可以重新建号。
+    </p>
 
-      <details class="legal-clause" id="service">
-        <summary>
-          <span class="legal-num" aria-hidden="true">01</span>
-          <span class="legal-clause-text">
-            <span class="legal-clause-title">本站提供的服务</span>
-            <span class="legal-clause-gist">只聚合标题与摘要，正文留在你的博客</span>
-          </span>
-          <span class="legal-clause-mark" aria-hidden="true"></span>
-        </summary>
-        <div class="legal-clause-body">
-          <p class="legal-body">
-            博客漫游是一个由个人维护、人工策展的中文独立博客信息流。维护一份手工挑选的博客清单和对应的 feed 地址，按小时抓取文章的<strong>元数据</strong>——标题、作者、发布时间、原文链接，以及 feed 自带的摘要和 tag——再按发布时间排成一条所有人共享的流。读者看到的是同一份内容，没有为谁定制的排序。
-          </p>
-          <p class="legal-body">这个范围之外的事情，本站刻意不做：</p>
-          <ol class="legal-list">
-            <li><strong>不做内容站</strong>：不转载全文、不缓存正文、不建站内文章阅读页。</li>
-            <li><strong>不做阅读器</strong>：不提供站内订阅管理、未读数、OPML 导入导出。</li>
-            <li><strong>不做社交与推荐</strong>：没有评论、点赞、关注、私信，也没有个性化排序。</li>
-          </ol>
-          <p class="legal-body">
-            信息流前台只展示近 30 天，更早的记录留在库里但不出现在首页；站内搜索只匹配标题、默认限定最近一年，不检索正文。所以这里能做的只有一件事——把你带到原文。
-          </p>
-        </div>
-      </details>
+    <p class="legal-body">
+      收录的是<strong>独立博客</strong>：有自己的站点和可用的 feed、公开可访问、内容以中文原创为主、最近 12 个月内更新过。采集站、聚合站、纯 SEO 站和以营销或批量生成内容为主的站点不收。提交后先自动检查站点与 feed 能否解析，再人工审核，通过即开始抓取；没通过会说明原因，改完可以重新提交。是否收录由我们人工决定。
+    </p>
 
-      <details class="legal-clause" id="account">
-        <summary>
-          <span class="legal-num" aria-hidden="true">02</span>
-          <span class="legal-clause-text">
-            <span class="legal-clause-title">账号与登录</span>
-            <span class="legal-clause-gist">只有认领和提交需要登录</span>
-          </span>
-          <span class="legal-clause-mark" aria-hidden="true"></span>
-        </summary>
-        <div class="legal-clause-body">
-          <p class="legal-body">
-            浏览、搜索、按标签筛选、看博客目录都不需要账号。需要登录的只有两种情况：认领一个已被收录的博客，或提交自己的博客入驻。
-          </p>
-          <ol class="legal-list">
-            <li>两种登录方式：<strong>GitHub 授权</strong>，或<strong>邮箱魔法链接</strong>——我们发一封带一次性链接的邮件，点开即建立会话。本站没有密码，也就没有「找回密码」。</li>
-            <li>一个邮箱对应一个账号，可以在账号里关联 GitHub 作为额外登录方式，任一方式都能进。</li>
-            <li>登录会话默认 30 天后失效，过期后需要重新登录。</li>
-            <li>账号下的操作视为你本人所为。GitHub 账号和邮箱是进入这里的唯一钥匙，请自行保管；因第三方账号失窃导致的操作，本站不承担责任，但发现异常时会协助你冻结相关权限。</li>
-            <li>不想再用了，可以联系我们注销。注销会清除账号信息与登录方式；名下博客的归属会回到「未认领」，条目是否继续收录按第 08 节判断。</li>
-          </ol>
-        </div>
-      </details>
-    </section>
+    <p class="legal-body">
+      博客目录与详情页会标明收录来源：由本站管理员人工挑选添加的标为<strong>「系统订阅」</strong>，由博主本人申请、经上述审核通过的标为<strong>「已认证」</strong>。「已认证」只表示本次审核通过，<strong>不代表已完成归属验证，也不代表本站为该博客的内容背书</strong>；两种来源适用同样的规则。审核通过即视为已认领，提交者可直接管理。一个博客同时只能有一个认领人，冒认他人博客会终止其收录与管理权限。
+    </p>
 
-    <section class="legal-group" aria-labelledby="group-submit">
-      <h2 id="group-submit" class="legal-group-title">收录与认领</h2>
+    <p class="legal-body">
+      认领后可以自己改博客名、站点地址、简介和 feed 地址，feed 保存时会验证一次。<strong>文章 tag 不能改</strong>：它只来自你文章自带的分类或标签，抓取时原样入库。想让某个 tag 出现或消失，改自己的文章就行。
+    </p>
 
-      <details class="legal-clause" id="criteria">
-        <summary>
-          <span class="legal-num" aria-hidden="true">03</span>
-          <span class="legal-clause-text">
-            <span class="legal-clause-title">收录条件</span>
-            <span class="legal-clause-gist">独立、中文、12 个月内有更新</span>
-          </span>
-          <span class="legal-clause-mark" aria-hidden="true"></span>
-        </summary>
-        <div class="legal-clause-body">
-          <p class="legal-body">提交之前请先对照这几条。它们不是形式审查，是人工审核时真正在看的：</p>
-          <ol class="legal-list">
-            <li>是<strong>独立博客</strong>，内容以你自己的原创写作为主。</li>
-            <li>有自己的站点和可用的 feed 地址（RSS / Atom / JSON Feed 都可以），能解析出至少一篇文章。</li>
-            <li>公开可访问：不用登录、不用付费、没有被反爬拦截。</li>
-            <li>最近 12 个月内至少更新过一次。长期停更但内容仍然值得读的，可以在提交时单独说明，我们会单独看。</li>
-            <li>内容以<strong>中文写作为主</strong>。完全使用其他语言的博客暂不收录——不是价值判断，是这个站点的读者就在这里。</li>
-            <li>不收录：采集站、聚合站、资源下载站、纯 SEO 站，以及以营销软文或批量生成内容为主的站点。</li>
-          </ol>
-        </div>
-      </details>
+    <p class="legal-body">
+      <strong>文章版权完全归你。</strong>本站只展示上述元数据，不对文章主张权利、不二次分发、不用于训练模型，也没有广告和会员。不希望被聚合，写信申请下架即可，我们会标记下架并停止抓取；停用或更换 feed 地址同样有效——连续 5 次抓取失败会把源标为异常、暂停抓取并从信息流移除。
+    </p>
 
-      <details class="legal-clause" id="review">
-        <summary>
-          <span class="legal-num" aria-hidden="true">04</span>
-          <span class="legal-clause-text">
-            <span class="legal-clause-title">提交、检查与审核</span>
-            <span class="legal-clause-gist">自动检查 → 人工审核 → 通知结果</span>
-          </span>
-          <span class="legal-clause-mark" aria-hidden="true"></span>
-        </summary>
-        <div class="legal-clause-body">
-          <p class="legal-body">
-            提交时只需要填博客名、站点地址、feed 地址、作者名、简介和联系方式。<strong>tag 不用填</strong>——它只从你的文章里来（见第 06 节）。之后是三步：
-          </p>
-          <ol class="legal-list">
-            <li><strong>自动检查</strong>：站点能否访问、feed 能否解析、能否解析出至少一篇文章。没过会当场告诉你卡在哪一项，不会让你进人工队列白等。</li>
-            <li><strong>人工审核</strong>：按第 03 节逐条看，必要时会打开你的站点读几篇。</li>
-            <li><strong>结果通知</strong>：通过后进入抓取池，下一轮抓取开始收录；不通过会给出原因，改完可以重新提交，次数不限。</li>
-          </ol>
-          <p class="legal-body">
-            审核通过即视为该博客<strong>已认领</strong>，提交者直接获得管理权限，不需要再走一遍认领流程。
-          </p>
-          <div class="legal-note">
-            <p>
-              两点需要你知道：收录是人工决定，本站保留不收录某个博客的权利；审核通过也不改变文章版权归属，更不代表本站为其内容背书。
-            </p>
-          </div>
-        </div>
-      </details>
+    <p class="legal-body">
+      不允许冒认博客、脚本批量提交、刷接口或绕过限流，也不允许把本站当作内容镜像再分发。本站按<strong>「现状」提供</strong>：个人项目、单机部署，不承诺不间断或无差错；标题与摘要忠实于 feed 原文，不代表本站立场。卡片指向站外，点出去之后的内容与安全性由对方站点负责。请不要把本站当作唯一的发布渠道。
+    </p>
 
-      <details class="legal-clause" id="claim">
-        <summary>
-          <span class="legal-num" aria-hidden="true">05</span>
-          <span class="legal-clause-text">
-            <span class="legal-clause-title">认领与归属验证</span>
-            <span class="legal-clause-gist">一个博客只能有一个主人</span>
-          </span>
-          <span class="legal-clause-mark" aria-hidden="true"></span>
-        </summary>
-        <div class="legal-clause-body">
-          <p class="legal-body">
-            对于已经被收录、但你还没联系上的博客，博主可以发起认领，证明「这个站是我的」。目前有两种验证方式，任选其一：
-          </p>
-          <ol class="legal-list">
-            <li>在你的博客上发布一篇带指定验证码的文章，系统抓到即通过；</li>
-            <li>在博客首页的 HTML 里加一个指定的 meta 标签，系统抓取首页后校验。</li>
-          </ol>
-          <p class="legal-body">规则有三条：</p>
-          <ol class="legal-list">
-            <li>同一个博客同时<strong>只能有一个认领人</strong>。</li>
-            <li>认领不是一次性的：验证信息需要一直留着，系统会定期复查。连续多次复查不到，会解除认领并通知你，之后可以重新认领。</li>
-            <li><strong>冒认别人的博客</strong>是最严重的违规。一经确认，相关账号在本站的收录与管理权限会被终止（见第 10 节）。</li>
-          </ol>
-        </div>
-      </details>
+    <p class="legal-body">
+      读者不产生账号数据，博主账号信息的具体处理见<a href="/privacy">隐私政策</a>。条款会随功能调整更新，改动会在本页标注日期。条款疑问、下架申请、认领申诉和账号注销，都通过同一个地址处理：
+    </p>
 
-      <details class="legal-clause" id="manage">
-        <summary>
-          <span class="legal-num" aria-hidden="true">06</span>
-          <span class="legal-clause-text">
-            <span class="legal-clause-title">你能维护的部分</span>
-            <span class="legal-clause-gist">名称、地址、简介、feed 可改</span>
-          </span>
-          <span class="legal-clause-mark" aria-hidden="true"></span>
-        </summary>
-        <div class="legal-clause-body">
-          <p class="legal-body">认领或入驻之后，以下内容可以自己改：</p>
-          <ol class="legal-list">
-            <li><strong>博客名、站点地址、简介</strong>，保存即生效。</li>
-            <li><strong>feed 地址</strong>：保存时系统会立刻解析一次做验证，通过才生效。填错会当场报错，不会静默失败、也不会让你误以为改成功了。</li>
-          </ol>
-          <p class="legal-body">
-            <strong>不能改的是文章 tag</strong>。卡片上的 tag 只来自你文章自带的分类或标签：抓取时原样入库、精确匹配，不自动打标、不做同义归一、后台也不合并。想让某个 tag 出现或消失，改你自己的文章就行——默认每小时抓一轮，下一轮就会跟上。
-          </p>
-        </div>
-      </details>
-    </section>
+    <p class="legal-contact">
+      <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
+    </p>
 
-    <section class="legal-group" aria-labelledby="group-content">
-      <h2 id="group-content" class="legal-group-title">内容与版权</h2>
-
-      <details class="legal-clause" id="copyright">
-        <summary>
-          <span class="legal-num" aria-hidden="true">07</span>
-          <span class="legal-clause-text">
-            <span class="legal-clause-title">内容与版权</span>
-            <span class="legal-clause-gist">文章版权归你，可随时申请下架</span>
-          </span>
-          <span class="legal-clause-mark" aria-hidden="true"></span>
-        </summary>
-        <div class="legal-clause-body">
-          <ol class="legal-list">
-            <li><strong>文章版权完全归你。</strong>本站不对任何收录文章主张权利，也不以任何方式二次分发。</li>
-            <li>本站展示的只有元数据：标题、博客名与作者、发布时间、原文链接、feed 自带的摘要（纯文本截断 200 字）、文章自带的 tag。全文型 feed 会丢掉正文，元数据照常入库，摘要留空。</li>
-            <li>每张卡片都标注来源，点击在新标签页直达原文，不经过本站中转页，也不给链接追加任何追踪参数。</li>
-            <li>不用你的文章训练模型，不用于广告或付费服务——这个站点没有广告，也没有会员。</li>
-          </ol>
-          <p class="legal-body">不希望被聚合，有三条实际可行的路径：</p>
-          <ol class="legal-list">
-            <li><strong>联系我们申请下架</strong>：我们会把条目标记为下架并停止抓取。</li>
-            <li><strong>停用或更换 feed 地址</strong>：连续多次抓取失败后，系统会按第 08 节把它标为异常、暂停抓取并从信息流移除。</li>
-            <li><strong>只想去掉其中几篇</strong>：在 feed 里删掉对应条目即可，下一轮不会再收录。但已入库的元数据不会自动清除，前台仍可能显示到 30 天窗口结束——需要立刻消失的，请直接联系我们。</li>
-          </ol>
-        </div>
-      </details>
-
-      <details class="legal-clause" id="health">
-        <summary>
-          <span class="legal-num" aria-hidden="true">08</span>
-          <span class="legal-clause-text">
-            <span class="legal-clause-title">源健康与自动下线</span>
-            <span class="legal-clause-gist">连续 5 次抓取失败会暂停收录</span>
-          </span>
-          <span class="legal-clause-mark" aria-hidden="true"></span>
-        </summary>
-        <div class="legal-clause-body">
-          <ol class="legal-list">
-            <li>抓取默认<strong>每小时一轮</strong>，用 ETag / If-Modified-Since 比对，没有更新的源不重复解析。</li>
-            <li>连续 <strong>5 次</strong>返回错误（4xx、解析失败等）会把源标记为「异常」：暂停抓取，其文章从信息流移除。</li>
-            <li>标记异常后系统会自动找一次 feed：先读你首页的 <code>&lt;link rel="alternate" type="application/rss+xml"&gt;</code>，找不到再探测 <code>/feed</code>、<code>/rss</code>、<code>/atom.xml</code> 这类常见路径。找到就恢复抓取，并通知你。</li>
-            <li>整站换域名这类迁移，自动发现处理不了——它不会跨域名猜地址。这种情况请登录后自己改 feed 地址，或联系我们。</li>
-            <li>恢复之后文章会回到信息流，下架期间入库的历史记录不受影响。</li>
-          </ol>
-        </div>
-      </details>
-    </section>
-
-    <section class="legal-group" aria-labelledby="group-rules">
-      <h2 id="group-rules" class="legal-group-title">规则与责任</h2>
-
-      <details class="legal-clause" id="forbidden">
-        <summary>
-          <span class="legal-num" aria-hidden="true">09</span>
-          <span class="legal-clause-text">
-            <span class="legal-clause-title">不被允许的行为</span>
-            <span class="legal-clause-gist">冒认、刷接口、镜像再分发</span>
-          </span>
-          <span class="legal-clause-mark" aria-hidden="true"></span>
-        </summary>
-        <div class="legal-clause-body">
-          <ol class="legal-list">
-            <li>冒充他人博客，或伪造归属验证。</li>
-            <li>用脚本批量提交、反复提交同一个已被拒绝的站点、刷验证或接口。</li>
-            <li>绕过或冲击接口限流，对本站做扫描、压测、注入。</li>
-            <li>把本站当作内容镜像再分发——这里只有元数据，也没有授权转载。</li>
-            <li>提交违法、侵权、恶意内容，或把已被下架的条目换个地址重新提交。</li>
-          </ol>
-        </div>
-      </details>
-
-      <details class="legal-clause" id="enforce">
-        <summary>
-          <span class="legal-num" aria-hidden="true">10</span>
-          <span class="legal-clause-text">
-            <span class="legal-clause-title">处理措施与申诉</span>
-            <span class="legal-clause-gist">按影响分级处理，可以申诉</span>
-          </span>
-          <span class="legal-clause-mark" aria-hidden="true"></span>
-        </summary>
-        <div class="legal-clause-body">
-          <p class="legal-body">处理按影响范围分级，尽量与问题匹配：</p>
-          <ol class="legal-list">
-            <li><strong>源一级</strong>：标为异常、暂停抓取、从信息流移除，修复后自动恢复。</li>
-            <li><strong>条目一级</strong>：管理员下架条目，保留记录与状态，不做物理删除。</li>
-            <li><strong>账号一级</strong>：暂停或终止收录与管理权限，包括解除认领。</li>
-          </ol>
-          <p class="legal-body">
-            除明显的恶意行为外，处理时会说明理由。认为处理有误，可以通过第 14 节联系我们，附上博客地址和情况说明，我们会重新看一遍并回复。
-          </p>
-        </div>
-      </details>
-
-      <details class="legal-clause" id="liability">
-        <summary>
-          <span class="legal-num" aria-hidden="true">11</span>
-          <span class="legal-clause-text">
-            <span class="legal-clause-title">责任边界</span>
-            <span class="legal-clause-gist">个人项目，不承诺持续可用</span>
-          </span>
-          <span class="legal-clause-mark" aria-hidden="true"></span>
-        </summary>
-        <div class="legal-clause-body">
-          <ol class="legal-list">
-            <li>本站按「现状」提供，<strong>不承诺不间断、无延迟、无差错</strong>。个人项目、单机部署，会有维护窗口，也会有意外故障。</li>
-            <li>收录的博客与文章由各博主负责。聚合出的标题与摘要忠实于 feed 原文，不代表本站立场，也不构成推荐或背书。</li>
-            <li>卡片指向站外。点出去之后的内容、可用性与安全性由目标站点负责，请自行判断。</li>
-            <li>抓取延迟、源异常或条目下架，可能让你的文章晚出现或提前消失。本站不为此承担赔偿责任，也请不要把它当作唯一的发布渠道——你的博客才是。</li>
-            <li>GitHub 授权、邮件投递等上游服务故障导致无法登录或收不到通知，同样不在承诺范围内。</li>
-            <li>故意破坏或滥用本站造成的损失，由行为人承担。</li>
-          </ol>
-        </div>
-      </details>
-    </section>
-
-    <section class="legal-group" aria-labelledby="group-more">
-      <h2 id="group-more" class="legal-group-title">信息与联系</h2>
-
-      <details class="legal-clause" id="privacy">
-        <summary>
-          <span class="legal-num" aria-hidden="true">12</span>
-          <span class="legal-clause-text">
-            <span class="legal-clause-title">个人信息</span>
-            <span class="legal-clause-gist">只为登录和通知使用</span>
-          </span>
-          <span class="legal-clause-mark" aria-hidden="true"></span>
-        </summary>
-        <div class="legal-clause-body">
-          <ol class="legal-list">
-            <li>读者不需要账号，本站<strong>不为读者建立画像</strong>，也不为排序记录你的阅读行为。</li>
-            <li>博主账号的邮箱与第三方登录标识，只用于登录、身份识别和必要通知（登录链接、审核结果、源异常与恢复），不对外展示，不用于广告。</li>
-            <li>认领与审核记录会保留，用于复查与审计。</li>
-            <li>个人信息的具体处理方式、保留时长与你的权利，见<a href="/privacy">隐私政策</a>。</li>
-          </ol>
-        </div>
-      </details>
-
-      <details class="legal-clause" id="changes">
-        <summary>
-          <span class="legal-num" aria-hidden="true">13</span>
-          <span class="legal-clause-text">
-            <span class="legal-clause-title">条款变更</span>
-            <span class="legal-clause-gist">改动会标注日期并说明</span>
-          </span>
-          <span class="legal-clause-mark" aria-hidden="true"></span>
-        </summary>
-        <div class="legal-clause-body">
-          <p class="legal-body">
-            条款会随功能调整更新。改动会在本页顶部标注「最后更新」日期；涉及权利义务的重要改动，会单独说明改了什么。变更后继续使用本站——包括继续保留已收录的博客——视为接受新版本。不接受新版条款的，可以联系我们下架条目、注销账号。
-          </p>
-        </div>
-      </details>
-
-      <details class="legal-clause" id="contact">
-        <summary>
-          <span class="legal-num" aria-hidden="true">14</span>
-          <span class="legal-clause-text">
-            <span class="legal-clause-title">联系我们</span>
-            <span class="legal-clause-gist">下架、申诉、注销走同一个邮箱</span>
-          </span>
-          <span class="legal-clause-mark" aria-hidden="true"></span>
-        </summary>
-        <div class="legal-clause-body">
-          <p class="legal-body">
-            条款疑问、下架申请、认领申诉、账号注销，都通过同一个地址处理，不必分别去找入口：
-          </p>
-          <p class="legal-contact">
-            <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>
-          </p>
-          <p class="legal-body legal-body--muted">
-            写清楚博客地址和你要办的事，比长信有用。通常几天内会有人回复；如果没等到，可以再发一次。
-          </p>
-        </div>
-      </details>
-    </section>
-
-    <div class="legal-end">
-      <p>想继续读文章，回信息流；想把自己的博客放进来，从提交开始。</p>
-      <div class="legal-actions">
-        <a class="btn btn--primary" href="/">回到文章信息流</a>
-        <a class="btn" href="/submit">提交你的博客</a>
-        <a class="btn" href="/privacy">隐私政策</a>
-      </div>
-    </div>
+    <p class="legal-body legal-body--muted">
+      写清博客地址和你要办的事，比长信有用。
+    </p>
   </div>
 </Layout>
-
-<script>
-  const openHashTarget = () => {
-    const id = decodeURIComponent(location.hash.slice(1));
-    if (!id) return;
-    const target = document.getElementById(id);
-    if (target instanceof HTMLDetailsElement) target.open = true;
-  };
-
-  openHashTarget();
-  window.addEventListener('hashchange', openHashTarget);
-</script>

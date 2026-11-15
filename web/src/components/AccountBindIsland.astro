@@ -4,6 +4,7 @@
 // 静态外壳默认显示「正在确认登录状态… + 去登录」——禁用 JS 时不报错、
 // 不留空白占位。样式用 ab- 前缀的 is:global 规则，避免改动被并行会话
 // 占用的 global.css；节点切换全用 hidden 属性，不做 innerHTML 注入。
+import { CONTACT_EMAIL } from '../lib/legal';
 ---
 
 <div id="ab-root" class="ab-root">
@@ -193,7 +194,7 @@
       两种登录方式都已绑定到这个账号，之后用任一种登录都会进同一个账号。
     </p>
     <p id="ab-error" class="ab-error" role="alert" hidden></p>
-    <p class="ab-footnote">暂不支持解绑，也不会自动合并此前分别建过的两个账号。</p>
+    <p class="ab-footnote">暂不支持解绑，也不会自动合并此前分别建过的两个账号；若两个账号都有数据需要合并，请发信至 <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a> 由站长人工核实后处理。</p>
   </div>
 </div>
 
@@ -468,7 +469,7 @@
     if (err instanceof AuthError) {
       if (err.code === 'E-04-10') message = '登录状态已失效，请重新登录后再试。';
       else if (err.code === 'E-04-05') message = '请输入有效的邮箱地址。';
-      else if (err.code === 'E-04-16') message = err.message || '该登录方式已属于另一个账号，无法绑定。';
+      else if (err.code === 'E-04-16') message = err.message || '该登录方式或邮箱已属于另一个账号，请改用原账号登录；需要合并请联系站长。';
       else if (err.code === 'E-04-17') message = err.message || '当前账号已绑定该登录方式，无需重复绑定。';
       else message = err.message || message;
     }

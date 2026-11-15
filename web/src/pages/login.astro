@@ -11,153 +11,202 @@ import Layout from '../layouts/Layout.astro';
   <h1 class="sr-only">登录</h1>
 
   <div class="auth-layout">
-    <aside class="auth-brand" aria-label="关于博客漫游">
-      {/* 与页头共用同一套外框路径与单线 BR，只放大尺寸；深色下靠令牌自动反色。 */}
-      <span class="auth-brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 30 30" width="72" height="72" fill="none" focusable="false">
-          <path d="M12 0H18C24.627 0 30 5.373 30 12V19.5C30 25.299 25.299 30 19.5 30H12C5.373 30 0 24.627 0 18V12C0 5.373 5.373 0 12 0Z" fill="var(--ink)"></path>
-          <g
-            transform="translate(5.5 5.5) scale(0.7916667)"
-            stroke="var(--paper)"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round">
-            <path d="M4.6 5v14"></path>
-            <path d="M4.6 5h3.2a2.7 2.8 0 0 1 0 5.6H4.6"></path>
-            <path d="M4.6 11h3.3a2.7 4 0 0 1 0 8H4.6"></path>
-            <path d="M13 5v14"></path>
-            <path d="M13 5h2.9a2.7 2.8 0 0 1 0 5.6H13"></path>
-            <path d="M17.4 11.3 19.4 19"></path>
-          </g>
-        </svg>
-      </span>
-      <p class="auth-brand-word">博客漫游<span class="auth-brand-latin">BlogRoam</span></p>
-      <p class="auth-brand-lede">把散落在各处的独立博客聚到一条时间线上，按天往回漫游。</p>
-      <ul class="auth-brand-points">
-        <li>不登录也能读文章、逛博客目录</li>
-        <li>邮箱验证码或 GitHub 登录，首次即建号</li>
-        <li>登录后可关注、提交博客，并在账号设置里绑定多种登录方式</li>
-      </ul>
-    </aside>
+    <!-- tab 条在卡片之外，只负责选择登录方式；卡片本身是真正的三张。 -->
+    <div class="auth-tabs" data-auth-tabs role="tablist" aria-label="登录方式">
+      <button
+        class="auth-tab"
+        id="tab-code"
+        type="button"
+        role="tab"
+        aria-selected="true"
+        aria-controls="panel-code"
+        data-auth-tab="code">验证码登录</button>
+      <button
+        class="auth-tab"
+        id="tab-password"
+        type="button"
+        role="tab"
+        aria-selected="false"
+        aria-controls="panel-password"
+        tabindex="-1"
+        data-auth-tab="password">密码登录</button>
+      <button
+        class="auth-tab"
+        id="tab-github"
+        type="button"
+        role="tab"
+        aria-selected="false"
+        aria-controls="panel-github"
+        tabindex="-1"
+        data-auth-tab="github">其他登录方式</button>
+    </div>
 
-    <section>
-      <!-- 只分流「验证码 / 密码」两种邮箱登录方式。本站首次登录即建号，
-           没有注册流程，因此不设「登录 / 注册」tab。 -->
-      <div class="auth-tabs" data-auth-tabs data-mode="code" role="tablist" aria-label="邮箱登录方式">
-        <button
-          class="auth-tab"
-          id="tab-code"
-          type="button"
-          role="tab"
-          aria-selected="true"
-          aria-controls="panel-code"
-          data-auth-tab="code">验证码登录</button>
-        <button
-          class="auth-tab"
-          id="tab-password"
-          type="button"
-          role="tab"
-          aria-selected="false"
-          aria-controls="panel-password"
-          tabindex="-1"
-          data-auth-tab="password">密码登录</button>
-      </div>
+    <!-- 三张纸卡叠在一起：当前方式在最前（data-depth=0），另外两张向右下
+         错位、只露出边。切换时脚本只改 data-depth，位移与内容淡入淡出交给
+         CSS 过渡，卡片始终留在 DOM 里，表单状态与脚本引用都不会丢。 -->
+    <div class="auth-stack" data-auth-stack>
+      <section
+        class="auth-card"
+        id="panel-code"
+        role="tabpanel"
+        aria-labelledby="tab-code"
+        data-auth-panel="code"
+        data-depth="0">
+        <div class="auth-card__body">
+          <form id="login-form">
+            <div class="search-bar">
+              <input
+                class="search-input"
+                name="email"
+                type="email"
+                inputmode="email"
+                autocomplete="email"
+                placeholder="you@example.com"
+                aria-label="邮箱地址"
+                required
+              />
+              <button class="btn btn--primary" type="submit" id="send-code">发送验证码</button>
+            </div>
+          </form>
 
-      <div class="auth-panel" id="panel-code" role="tabpanel" aria-labelledby="tab-code" data-auth-panel="code">
-        <p class="auth-hint">
-          无需注册，首次登录自动创建账号；只浏览、搜索不用登录。填入邮箱，我们会发一封含 6 位验证码的邮件，输入验证码即可登录。
-        </p>
+          <p class="auth-hint auth-hint--mute auth-hint--field">首次登录自动创建账号</p>
 
-        <form id="login-form">
-          <div class="search-bar">
-            <input
-              class="search-input"
-              name="email"
-              type="email"
-              inputmode="email"
-              autocomplete="email"
-              placeholder="you@example.com"
-              aria-label="邮箱地址"
-              required
-            />
-            <button class="btn btn--primary" type="submit" id="send-code">发送验证码</button>
-          </div>
-        </form>
+          <!-- 防枚举：无论账号是否存在、请求成功与否都显示同一句提示，不改变可见结果（F-04 §6 / E-04-06）。 -->
+          <p id="send-status" class="auth-status" role="status" aria-live="polite"></p>
 
-        <!-- 防枚举：无论账号是否存在、请求成功与否都显示同一句提示，不改变可见结果（F-04 §6 / E-04-06）。 -->
-        <p id="send-status" class="auth-status" role="status" aria-live="polite"></p>
+          <form id="code-form" class="auth-row">
+            <div class="search-bar">
+              <input
+                class="search-input auth-code-input"
+                name="code"
+                type="text"
+                inputmode="numeric"
+                autocomplete="one-time-code"
+                pattern="[0-9]{6}"
+                maxlength="6"
+                placeholder="6 位验证码"
+                aria-label="邮箱验证码"
+                aria-describedby="code-error"
+                required
+              />
+            </div>
+            <button class="btn btn--primary" type="submit" id="code-submit">验证并登录</button>
+          </form>
+          <p id="code-error" class="auth-error" role="alert" aria-live="polite"></p>
+        </div>
+      </section>
 
-        <form id="code-form" class="auth-row">
-          <div class="search-bar">
-            <input
-              class="search-input"
-              name="code"
-              type="text"
-              inputmode="numeric"
-              autocomplete="one-time-code"
-              pattern="[0-9]{6}"
-              maxlength="6"
-              placeholder="6 位验证码"
-              aria-label="邮箱验证码"
-              aria-describedby="code-error"
-              style="letter-spacing: 0.35em; text-align: center;"
-              required
-            />
-          </div>
-          <button class="btn btn--primary" type="submit" id="code-submit">验证并登录</button>
-        </form>
-        <p id="code-error" role="alert" aria-live="polite" style="min-height: 1.5em; margin: 10px 0 0; font-size: 13px;"></p>
-      </div>
+      <section
+        class="auth-card"
+        id="panel-password"
+        role="tabpanel"
+        aria-labelledby="tab-password"
+        data-auth-panel="password"
+        data-depth="1"
+        inert>
+        <div class="auth-card__body">
+          <p class="auth-hint">已在账号设置里设过密码的，直接用邮箱 + 密码登录，不用等验证码。</p>
+          <form id="password-form" class="auth-form-stack">
+            <div class="search-bar">
+              <input
+                class="search-input"
+                name="email"
+                type="email"
+                inputmode="email"
+                autocomplete="email"
+                placeholder="you@example.com"
+                aria-label="邮箱地址"
+                required
+              />
+            </div>
+            <div class="search-bar">
+              <input
+                class="search-input"
+                name="password"
+                type="password"
+                autocomplete="current-password"
+                minlength="8"
+                placeholder="密码"
+                aria-label="密码"
+                aria-describedby="password-error"
+                required
+              />
+              <button
+                class="field-eye"
+                type="button"
+                data-password-toggle
+                aria-label="显示密码"
+                aria-pressed="false">
+                <svg
+                  class="field-eye__open"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                  focusable="false">
+                  <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+                <svg
+                  class="field-eye__off"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.8"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                  focusable="false">
+                  <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94" />
+                  <path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19" />
+                  <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24" />
+                  <line x1="1" y1="1" x2="23" y2="23" />
+                </svg>
+              </button>
+            </div>
+            <div class="auth-form-actions">
+              <button class="btn btn--primary" type="submit" id="password-submit">密码登录</button>
+            </div>
+          </form>
+          <p id="password-error" class="auth-error" role="alert" aria-live="polite"></p>
+          <p class="auth-hint auth-hint--mute">
+            没设置过密码、或忘了密码？先用
+            <button class="btn-link" type="button" data-auth-switch="code">验证码登录</button>，再到
+            <a href="/account?tab=account" class="btn-link">账号设置</a> 重设。
+          </p>
+        </div>
+      </section>
 
-      <div class="auth-panel" id="panel-password" role="tabpanel" aria-labelledby="tab-password" data-auth-panel="password" hidden>
-        <p class="auth-hint">已在账号设置里设过密码的，直接用邮箱 + 密码登录，不用等验证码。</p>
-        <form id="password-form" class="auth-form-stack">
-          <div class="search-bar">
-            <input
-              class="search-input"
-              name="email"
-              type="email"
-              inputmode="email"
-              autocomplete="email"
-              placeholder="you@example.com"
-              aria-label="邮箱地址"
-              required
-            />
-          </div>
-          <div class="search-bar">
-            <input
-              class="search-input"
-              name="password"
-              type="password"
-              autocomplete="current-password"
-              minlength="8"
-              placeholder="密码"
-              aria-label="密码"
-              aria-describedby="password-error"
-              required
-            />
-          </div>
-          <button class="btn btn--primary" type="submit" id="password-submit">密码登录</button>
-        </form>
-        <p id="password-error" role="alert" aria-live="polite" style="min-height: 1.5em; margin: 10px 0 0; font-size: 13px;"></p>
-        <p class="auth-hint auth-hint--mute">
-          还没设过密码？先用验证码登录，再到
-          <a href="/account?tab=account" class="btn-link">账号设置</a> 设置；忘记密码也同样处理。
-        </p>
-      </div>
-    </section>
-
-    <section>
-      <h2 class="section-title">其他方式登录</h2>
-      <p id="github-note" role="status" aria-live="polite" style="min-height: 1.6em; margin: 10px 0 0; font-size: 13px; color: var(--ink-mute);"></p>
-      <!-- 静态 href 保证禁用 JS 时仍可点击（redirect_to 回落 /，符合 E-04-12）；
-           scope=reader 显式声明读者入口，脚本会补上净化后的落点与同样的 scope。 -->
-      <a id="github-login" href="/api/v1/auth/github/start?scope=reader" class="btn" style="margin-top: 6px;">用 GitHub 登录</a>
-      <p class="auth-hint auth-hint--mute" style="margin-top: 12px;">
-        想让 GitHub 和邮箱都进同一个账号？登录后到
-        <a href="/account?tab=account" class="btn-link">账号设置</a> 绑定；没绑定时它们是两个独立账号。
-      </p>
-    </section>
+      <section
+        class="auth-card"
+        id="panel-github"
+        role="tabpanel"
+        aria-labelledby="tab-github"
+        data-auth-panel="github"
+        data-depth="2"
+        inert>
+        <div class="auth-card__body auth-card__body--center">
+          <!-- 静态 href 保证禁用 JS 时仍可点击（redirect_to 回落 /，符合 E-04-12）；
+               scope=reader 显式声明读者入口，脚本会补上净化后的落点与同样的 scope。 -->
+          <a id="github-login" href="/api/v1/auth/github/start?scope=reader" class="github-login">
+            <span class="github-login__icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24" focusable="false">
+                <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
+              </svg>
+            </span>
+            <span>用 GitHub 登录</span>
+          </a>
+          <p id="github-note" class="auth-note" role="status" aria-live="polite"></p>
+          <p class="auth-hint auth-hint--mute">
+            想让 GitHub 和邮箱都进同一个账号？登录后到
+            <a href="/account?tab=account" class="btn-link">账号设置</a> 绑定；没绑定时它们是两个独立账号。
+          </p>
+        </div>
+      </section>
+    </div>
 
     <noscript>
       <div class="state state--error" style="margin-top: 24px;">
@@ -184,28 +233,42 @@ import Layout from '../layouts/Layout.astro';
   const params = new URLSearchParams(window.location.search);
   const redirectTo = normalizeRedirectTo(params.get('redirect_to'));
 
-  // 邮箱登录方式切换：只分流「验证码 / 密码」，不做注册 tab（首次登录即建号）。
-  // 两个面板同时存在于 DOM 中，切换只改 hidden，表单状态与脚本引用都不受影响。
+  // 登录方式切换：三张卡片同时存在于 DOM 中，当前方式在最前（depth 0），
+  // 另外两张按顺序退到后面。切换只改 data-depth 与 inert，位移和内容
+  // 淡入淡出交给 CSS 过渡，表单状态与脚本引用都不受影响。
   const tablist = document.querySelector<HTMLElement>('[data-auth-tabs]');
   const authTabs = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-auth-tab]'));
   const authPanels = Array.from(document.querySelectorAll<HTMLElement>('[data-auth-panel]'));
 
   function selectAuthMode(mode: string, moveFocus = false) {
-    if (tablist) tablist.dataset.mode = mode;
+    const activeIndex = authPanels.findIndex((panel) => panel.dataset.authPanel === mode);
+    if (activeIndex < 0) return;
     for (const tab of authTabs) {
       const active = tab.dataset.authTab === mode;
       tab.setAttribute('aria-selected', active ? 'true' : 'false');
       tab.tabIndex = active ? 0 : -1;
       if (active && moveFocus) tab.focus();
     }
-    for (const panel of authPanels) {
-      panel.hidden = panel.dataset.authPanel !== mode;
-    }
+    authPanels.forEach((panel, index) => {
+      const depth = (index - activeIndex + authPanels.length) % authPanels.length;
+      panel.dataset.depth = String(depth);
+      panel.toggleAttribute('inert', depth !== 0);
+    });
   }
 
   for (const tab of authTabs) {
     tab.addEventListener('click', () => {
       if (tab.dataset.authTab) selectAuthMode(tab.dataset.authTab);
+    });
+  }
+
+  // 页内入口（如密码卡的「忘记密码？」）复用同一套切换逻辑：站内不单设
+  // 找回密码流程，验证码登录本身就是邮箱所有权证明。切换后焦点落到目标
+  // tab 上，避免焦点停留在即将被 inert 的卡片里。
+  for (const trigger of document.querySelectorAll<HTMLElement>('[data-auth-switch]')) {
+    trigger.addEventListener('click', () => {
+      const mode = trigger.dataset.authSwitch;
+      if (mode) selectAuthMode(mode, true);
     });
   }
 
@@ -236,6 +299,16 @@ import Layout from '../layouts/Layout.astro';
   const passwordInput = passwordForm?.querySelector<HTMLInputElement>('input[name="password"]') ?? null;
   const passwordSubmit = document.getElementById('password-submit') as HTMLButtonElement | null;
   const passwordError = document.getElementById('password-error') as HTMLElement | null;
+
+  // 明文切换：只改 input 的 type，不重建元素，输入内容、光标与校验状态都保留。
+  const passwordToggle = document.querySelector<HTMLButtonElement>('[data-password-toggle]');
+  passwordToggle?.addEventListener('click', () => {
+    if (!passwordInput) return;
+    const show = passwordInput.type === 'password';
+    passwordInput.type = show ? 'text' : 'password';
+    passwordToggle.setAttribute('aria-pressed', show ? 'true' : 'false');
+    passwordToggle.setAttribute('aria-label', show ? '隐藏密码' : '显示密码');
+  });
 
   passwordForm?.addEventListener('submit', async (event) => {
     event.preventDefault();
