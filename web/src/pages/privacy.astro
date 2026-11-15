@@ -109,6 +109,11 @@ const clauses = [
         <li>会话的创建与过期时间、是否已被注销。</li>
         <li>IP 与浏览器标识的<strong>单向哈希值</strong>，用来识别异常会话；原文不入库。</li>
       </ol>
+      <p class="legal-body"><strong>关注与隐藏关系</strong>（只有已登录用户会有）</p>
+      <ol class="legal-list">
+        <li>你关注或隐藏了哪个博客，以及这条关系建立与最后一次变更的时间。关注、中性、隐藏是同一条关系的三个状态，不会重复记录，也不保留状态变更历史。</li>
+        <li>隐藏关系<strong>仅你本人可见</strong>：不产生「被隐藏数」，不公开任何名单，不向被隐藏的博主提示，也不参与排序或推荐。它只把你自己的首页文章折成一行，其他人看到的信息流完全不变；想撤销，在详情页或隐藏清单里点一下即可。</li>
+      </ol>
       <p class="legal-body"><strong>抓取来的公开数据</strong>（不是你提供的，也不属于任何人）</p>
       <ol class="legal-list">
         <li>文章标题、作者、发布时间、原文链接、feed 自带摘要（纯文本截断 200 字）、文章自带 tag。</li>
@@ -130,6 +135,7 @@ const clauses = [
         <li><strong>登录与身份识别</strong>：确认这个会话对应哪个账号。</li>
         <li><strong>建立归属</strong>：把博客条目、提交记录、认领记录挂到你名下，并据此判断你有没有权限改它。</li>
         <li><strong>必要通知</strong>：登录链接、审核结果、认领结果、源异常与恢复。</li>
+        <li><strong>关注与隐藏</strong>：关注列表、关注更新流，以及在你自己的首页折叠已隐藏博客的文章。折叠只发生在浏览器呈现层，服务端返回的信息流对所有读者仍是同一份。</li>
         <li><strong>防滥用</strong>：接口限流、写操作的同源校验、异常会话识别。</li>
       </ol>
       <p class="legal-body">
@@ -209,12 +215,12 @@ const clauses = [
         <li>里面存的是会话令牌，有效期随会话走，默认 30 天。</li>
         <li>属性：<code>HttpOnly</code>（页面脚本读不到）、<code>SameSite=Lax</code>（跨站请求不自动携带）、HTTPS 下附带 <code>Secure</code>。</li>
       </ol>
-      <p class="legal-body">没有别的：</p>
+      <p class="legal-body">本地存储方面：</p>
       <ol class="legal-list">
-        <li>不写 <code>localStorage</code> 或 <code>sessionStorage</code>。</li>
+        <li>仅在你手动选择过外观（浅色 / 深色 / 跟随系统）时，会在 <code>localStorage</code> 写入一个名为 <code>blogroam:theme</code> 的键，只存这一项选择；不选就什么都不写，默认跟随系统设置。它不出浏览器，清掉浏览器数据即可删除。不使用 <code>sessionStorage</code>。</li>
         <li>没有第三方脚本，也没有广告或统计 Cookie。</li>
         <li>防 CSRF 不靠 Cookie，而是校验写请求是否来自本站同源。</li>
-        <li>深色模式跟随你的系统设置，判断在浏览器内完成，不上传、不存储偏好。</li>
+        <li>深色模式的判断在浏览器内完成，不上传任何偏好。</li>
       </ol>
     </section>
 
