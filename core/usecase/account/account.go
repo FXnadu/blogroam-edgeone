@@ -748,6 +748,7 @@ func sanitizeRedirect(raw string) (clean string, rejected bool) {
 	allowed := path == "/" ||
 		path == accountPath || // F-04 v0.2 账号页（精确路径；/account/* 不接受）
 		path == "/following" || // F-13 关注页（精确路径）
+		path == "/blocks" || // F-14 隐藏清单页（精确路径）
 		path == "/blogs" || strings.HasPrefix(path, "/blogs/") ||
 		path == "/dashboard" || strings.HasPrefix(path, "/dashboard/") ||
 		path == "/admin" || strings.HasPrefix(path, "/admin/") ||

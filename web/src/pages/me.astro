@@ -32,6 +32,12 @@ const groups = [
         icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20.2s-7.4-4.5-7.4-9.3a4.1 4.1 0 0 1 7.4-2.4 4.1 4.1 0 0 1 7.4 2.4c0 4.8-7.4 9.3-7.4 9.3Z"/></svg>`,
       },
       {
+        href: '/blocks',
+        label: '已隐藏的博客',
+        requiresLogin: true,
+        icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.4"/><path d="M6.2 6.2l11.6 11.6"/></svg>`,
+      },
+      {
         href: '/submit',
         label: '提交博客 / 入驻',
         requiresLogin: true,
@@ -82,7 +88,7 @@ const groups = [
 
 <Layout
   title="我的 | 博客漫游"
-  description="我的 · 博客漫游：登录与账号、我的关注，以及关于本站的说明与条款。"
+  description="我的 · 博客漫游：登录与账号、我的关注与隐藏清单，以及关于本站的说明与条款。"
 >
   <div class="mine-page">
     <section class="mine-hero" aria-labelledby="mine-title">
@@ -110,7 +116,7 @@ const groups = [
             <li
               hidden={row.adminOnly || row.requiresLogin || undefined}
               data-mine-admin={row.adminOnly ? '' : undefined}
-              data-mine-submit={row.requiresLogin ? '' : undefined}
+              data-mine-login={row.requiresLogin ? '' : undefined}
             >
               <a class="mine-row" href={row.href}>
                 <span class="mine-row-icon" aria-hidden="true" set:html={row.icon}></span>
@@ -123,7 +129,7 @@ const groups = [
       </section>
     ))}
 
-    <p class="mine-foot">慢慢读，别急着刷</p>
+    <p class="mine-foot">在字里行间漫游</p>
   </div>
 </Layout>
 
@@ -138,7 +144,7 @@ const groups = [
   const anon = document.querySelector<HTMLElement>('[data-mine-anon]');
   const signed = document.querySelector<HTMLElement>('[data-mine-signed]');
   const adminRows = document.querySelectorAll<HTMLElement>('[data-mine-admin]');
-  const submitRows = document.querySelectorAll<HTMLElement>('[data-mine-submit]');
+  const loginRows = document.querySelectorAll<HTMLElement>('[data-mine-login]');
   const logoutBtn = document.querySelector<HTMLButtonElement>('[data-mine-logout]');
 
   /** 401 / 网络异常都保持静态匿名外观：不报错、不留空白、不露出需登录的入口。 */
@@ -151,7 +157,7 @@ const groups = [
       if (avatar) avatar.textContent = monogramOf(user.display_name);
       anon?.setAttribute('hidden', '');
       signed?.removeAttribute('hidden');
-      submitRows.forEach((row) => row.removeAttribute('hidden'));
+      loginRows.forEach((row) => row.removeAttribute('hidden'));
       if (user.role === 'admin') {
         adminRows.forEach((row) => row.removeAttribute('hidden'));
       }

@@ -103,11 +103,9 @@ func (s *server) ownedBlog(w http.ResponseWriter, r *http.Request, p *model.Prin
 		s.queryFailed(w, r, "E-90-02", err)
 		return false
 	}
-	if !claimed && p.Role != model.RoleAdmin {
-		writeError(w, r, http.StatusForbidden, "E-07-01", "无权操作该博客", nil)
-		return false
-	}
-	if claimed && owner != p.ID.String() && p.Role != model.RoleAdmin {
+	// 授权口径集中在 claim.CanOperateBlog（port/claim.go「判定不散落在
+	// handler」），handler 只保留查库与错误映射。
+	if !claim.CanOperateBlog(claimed, owner, p) {
 		writeError(w, r, http.StatusForbidden, "E-07-01", "无权操作该博客", nil)
 		return false
 	}
@@ -340,7 +338,7 @@ func (s *server) handleAdminAddSource(w http.ResponseWriter, r *http.Request) {
 	// 加源与入驻共用同一套自动检查（F-08 §4 / E-08-02）。
 	if s.deps.FeedCheck != nil {
 		res, err := s.deps.FeedCheck.Check(r.Context(), body.SiteURL, body.FeedURL)
-		if err != nil || !feedCheckPassed(res) {
+		if err != nil || !res.Passed() {
 			writeError(w, r, http.StatusBadRequest, "E-08-02", "Feed 无法解析："+feedCheckReason(res, err), nil)
 			return
 		}
@@ -529,11 +527,7 @@ func (s *server) handleChangeFeed(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, map[string]any{"status": string(status), "verified": true})
 }
 
-// ---- 自动检查结果的辅助（与 submission.CheckResult.Passed 同口径）----
-
-func feedCheckPassed(res port.FeedCheckResult) bool {
-	return res.SiteReachable && res.FeedParseable && res.ArticleCount > 0
-}
+// ---- 自动检查结果的辅助（通过口径单源于 port.FeedCheckResult.Passed）----
 
 func feedCheckReason(res port.FeedCheckResult, err error) string {
 	if err != nil {

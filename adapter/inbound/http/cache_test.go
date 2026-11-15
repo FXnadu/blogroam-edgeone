@@ -107,6 +107,7 @@ func TestCacheMiddlewareSkipsNonWhitelist(t *testing.T) {
 	for _, path := range []string{
 		"/api/v1/auth/me", "/api/v1/notifications", "/api/v1/admin/stats",
 		"/api/v1/following", "/api/v1/following/articles", "/api/v1/following/b1",
+		"/api/v1/blocks", "/api/v1/blocks/b1", // F-14 隐藏清单也是用户态
 	} {
 		resp, err := http.Get(ts.URL + path)
 		if err != nil {

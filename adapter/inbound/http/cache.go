@@ -20,8 +20,9 @@ var cacheablePrefixes = []string{"/api/v1/feed", "/api/v1/search", "/api/v1/blog
 
 // uncacheablePrefixes 是用户态端点的显式黑名单：即使将来有人把可缓存
 // 前缀放宽到 /api/v1，也必须先在这里保持不放行。F-13 的关注列表 / 更新流 /
-// 关注状态都带当前用户身份，缓存会造成串号（E-12-06）。
-var uncacheablePrefixes = []string{"/api/v1/following"}
+// 关注状态、F-14 的隐藏清单都带当前用户身份，缓存会造成串号（E-12-06；
+// UC-14-09 专门验证 u1 不会看到 u2 的清单）。/api/v1/feed 仍留在白名单。
+var uncacheablePrefixes = []string{"/api/v1/following", "/api/v1/blocks"}
 
 func cacheable(path string) bool {
 	for _, p := range uncacheablePrefixes {

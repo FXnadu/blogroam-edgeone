@@ -173,7 +173,8 @@ func TestFollowLifecycleAndIsolation(t *testing.T) {
 
 	// 取消关注：幂等；下架博客也允许清理（先关注一个下架博客需直接写关系行）。
 	if _, err := env.db.Write().Exec(
-		`INSERT INTO follows (user_id, blog_id, created_at) VALUES ('u1','b3',?)`, t4Clock.Unix()); err != nil {
+		`INSERT INTO user_blog_states (user_id, blog_id, state, created_at, state_changed_at)
+VALUES ('u1','b3','following',?,?)`, t4Clock.Unix(), t4Clock.Unix()); err != nil {
 		t.Fatalf("seed offline follow: %v", err)
 	}
 	rec = doReq(env.handler, http.MethodDelete, "/api/v1/following/b3", "", u1)
@@ -226,7 +227,8 @@ func TestFollowingArticlesShapeAndOrder(t *testing.T) {
 		}
 	}
 	if _, err := env.db.Write().Exec(
-		`INSERT INTO follows (user_id, blog_id, created_at) VALUES ('u1','b3',?)`, base); err != nil {
+		`INSERT INTO user_blog_states (user_id, blog_id, state, created_at, state_changed_at)
+VALUES ('u1','b3','following',?,?)`, base, base); err != nil {
 		t.Fatalf("seed offline follow: %v", err)
 	}
 

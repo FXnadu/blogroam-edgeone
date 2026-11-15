@@ -57,7 +57,8 @@ func RunAdmin(args []string) error {
 		ua = rss.DefaultUserAgent
 	}
 	fetcher, err := rss.NewFetcher(rss.FetcherOptions{
-		Client:          rss.Options{UserAgent: ua, Timeout: cfg.CrawlTimeout, Logger: logger},
+		Client:          rss.Options{UserAgent: ua, Timeout: cfg.CrawlTimeout, AllowedPorts: cfg.AllowedPorts, Logger: logger},
+		FutureTolerance: cfg.TimeFutureTolerance, // X-05 TIME_FUTURE_TOLERANCE
 		SummaryMaxChars: cfg.SummaryMaxChars,
 		Clock:           clk,
 		Logger:          logger,
@@ -74,7 +75,7 @@ func RunAdmin(args []string) error {
 		Logger:              logger,
 		DB:                  db,   // sqlite.DB 满足 cli.Migrator
 		Sources:             repo, // 满足 cli.SourceStore
-		Guard:               rssGuard{},
+		Guard:               rssGuard{allowedPorts: cfg.AllowedPorts},
 		NewID:               idgen.New,
 		Now:                 clk.Now,
 		Health:              healthUC, // 满足 cli.HealthOps
@@ -85,10 +86,15 @@ func RunAdmin(args []string) error {
 
 // rssGuard 把 rss 包的 SSRF 白名单与 URL 规范化适配为 cli.URLGuard
 // （X-04 S-01：校验在写入前发生；feed 外呼地址必须过白名单）。
-type rssGuard struct{}
+// 端口白名单与抓取侧同源（X-05 ALLOWED_PORTS），避免 CLI 与 crawl 口径漂移。
+type rssGuard struct{ allowedPorts []int }
 
-func (rssGuard) NormalizeFeedURL(raw string) (string, error) {
-	if _, err := rss.NewGuard().CheckRawURL(raw); err != nil {
+func (g rssGuard) NormalizeFeedURL(raw string) (string, error) {
+	var opts []rss.GuardOption
+	if len(g.allowedPorts) > 0 {
+		opts = append(opts, rss.WithAllowedPorts(g.allowedPorts))
+	}
+	if _, err := rss.NewGuard(opts...).CheckRawURL(raw); err != nil {
 		return "", err
 	}
 	return rss.NormalizeURL(raw)

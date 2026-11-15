@@ -16,8 +16,10 @@ import (
 	"blogroam/core/usecase/directory"
 	"blogroam/core/usecase/feed"
 	"blogroam/core/usecase/follow"
+	"blogroam/core/usecase/relation"
 	"blogroam/core/usecase/search"
 	"blogroam/core/usecase/submission"
+	"blogroam/platform/log"
 )
 
 // handlers.go 实现 T-3.1 / T-3.3 / T-3.4 的读端点（B）。
@@ -30,8 +32,9 @@ import (
 //   - cursor 不透明（port.EncodeCursor）；失效回落第一页（E-01-02）；
 //   - limit 非数字 / 超上限收敛（E-01-03），不报 5xx。
 
-// cst 是展示时区（北京时间）。
-var cst = time.FixedZone("CST", 8*3600)
+// cst 是展示时区（北京时间），口径单点定义在 platform/log.Beijing
+// （X-02 §1.2），与日志 ts 同源，不在本包再写一份 FixedZone。
+var cst = log.Beijing()
 
 // Deps 注入读路径用例（A 在 New() 预留的扩展点）。
 type Deps struct {
@@ -62,6 +65,10 @@ type Deps struct {
 	// Follow 是关注用例（F-13）；nil = 未装配，/api/v1/following* 仍走
 	// 501 + taskHints 占位，骨架 New(Deps{}) 与此前测试口径不变。
 	Follow *follow.UseCase
+	// Blocks 是三态关系中的隐藏用例（F-14）；nil = 未装配，
+	// /api/v1/blocks* 仍走 501 + task=T-8.1 占位，骨架口径不变。
+	// 与 Follow 共用同一仓储与同一张 user_blog_states（C-16）。
+	Blocks *relation.UseCase
 }
 
 // Options 是入口层的分页与长度约束（X-01 §3；组合根从 config 装配）。

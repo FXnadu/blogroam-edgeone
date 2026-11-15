@@ -24,6 +24,7 @@ import (
 	"blogroam/core/usecase/follow"
 	"blogroam/core/usecase/health"
 	"blogroam/core/usecase/notify"
+	"blogroam/core/usecase/relation"
 	"blogroam/core/usecase/submission"
 	"blogroam/platform/idgen"
 )
@@ -156,6 +157,8 @@ VALUES ('n1', 'u2', 'claim_result', 'c-owned', '{}', ?)`, now); err != nil {
 	// 同时允许一个用户关注两个博客以验证合并更新流。
 	dirUC := directory.New(repo)
 	followUC := follow.New(repo, follow.Config{MaxFollowing: 2})
+	// F-14：隐藏上限设为 2，便于覆盖「第三个隐藏被上限拒绝」的 HTTP 映射。
+	blocksUC := relation.New(repo, relation.Config{MaxBlocked: 2})
 
 	deps := Deps{
 		Options:     DefaultOptions(),
@@ -168,6 +171,7 @@ VALUES ('n1', 'u2', 'claim_result', 'c-owned', '{}', ?)`, now); err != nil {
 		FeedCheck:   checker,
 		Clock:       t4Clock,
 		Follow:      followUC,
+		Blocks:      blocksUC,
 	}
 	return &testEnv{handler: New(deps), db: db, checker: checker, verifier: verifier, disc: disc}
 }

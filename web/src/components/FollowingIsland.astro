@@ -143,14 +143,12 @@
   // ---- 更新流：与首页信息流共用卡片样式与按天分组交互 ---------------------
 
   function renderArticle(article: Article) {
-    const tagsHtml = article.tags.length
-      ? article.tags
-          .map(
-            (tag) =>
-              `<a class="tag tag--link" href="/search?tag=${encodeURIComponent(tag)}">${escapeHtml(tag)}</a>`
-          )
-          .join('')
-      : `<span class="tag tag--muted">未分类</span>`;
+    const tagsHtml = article.tags
+      .map(
+        (tag) =>
+          `<a class="tag tag--link" href="/search?tag=${encodeURIComponent(tag)}">${escapeHtml(tag)}</a>`
+      )
+      .join('');
     const authorHtml =
       article.author && article.author !== article.blog_name
         ? `<span class="entry-sep"></span><span class="entry-author">${escapeHtml(article.author)}</span>`
@@ -163,11 +161,11 @@
             ${avatarHtml(article.blog_name, article.blog_icon_url, 'entry-avatar')}
             <span class="entry-source">${escapeHtml(article.blog_name)}</span>
             ${authorHtml}
-            <span class="entry-time" title="${escapeHtml(article.published_at)}">${formatRelativeTime(article.published_at)}</span>
+            <time class="entry-time" datetime="${escapeHtml(article.published_at)}" title="${escapeHtml(article.published_at)}">${formatRelativeTime(article.published_at)}</time>
           </div>
-          <h3 class="entry-title"><a class="entry-title-link" href="${escapeHtml(article.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(article.title)}</a></h3>
+          <h4 class="entry-title"><a class="entry-title-link" href="${escapeHtml(article.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(article.title)}</a></h4>
           ${article.summary ? `<p class="entry-summary">${escapeHtml(article.summary)}</p>` : ''}
-          <div class="entry-foot">${tagsHtml}</div>
+          ${tagsHtml ? `<div class="entry-foot">${tagsHtml}</div>` : ''}
         </div>
       </article>
     `;
@@ -180,8 +178,8 @@
     return `
       <section class="day" data-day="${escapeHtml(dayGroup)}">
         <div class="day-head">
-          <span class="day-label">${escapeHtml(label)}</span>
-          <span class="day-date">${escapeHtml(meta)}</span>
+          <h3 class="day-label">${escapeHtml(label)}</h3>
+          <time class="day-date" datetime="${escapeHtml(dayGroup)}">${escapeHtml(meta)}</time>
         </div>
         <div class="day-list">${articles.map(renderArticle).join('')}</div>
       </section>

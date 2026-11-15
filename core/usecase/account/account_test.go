@@ -528,6 +528,9 @@ func TestSanitizeRedirectWhitelist(t *testing.T) {
 		{"/submit", "/submit", false},
 		{"/submit?next=1", "/submit", false},
 		{"/following", "/following", false}, // F-13 关注页
+		{"/blocks", "/blocks", false},      // F-14 隐藏清单页
+		{"/blocksfoo", "/", true},
+		{"/blocks/evil", "/", true}, // 精确路径，不接受子路径
 		{"/followingfoo", "/", true},
 		{"/submitfoo", "/", true},
 		{"https://evil.example", "/", true},

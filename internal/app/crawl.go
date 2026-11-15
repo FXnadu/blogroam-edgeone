@@ -69,7 +69,10 @@ func RunCrawl() error {
 		ua = rss.DefaultUserAgent
 	}
 	fetcher, err := rss.NewFetcher(rss.FetcherOptions{
-		Client:          rss.Options{UserAgent: ua, Timeout: cfg.CrawlTimeout, Logger: logger},
+		Client: rss.Options{UserAgent: ua, Timeout: cfg.CrawlTimeout, AllowedPorts: cfg.AllowedPorts, Logger: logger},
+		// TIME_FUTURE_TOLERANCE / ALLOWED_PORTS（X-05 §1.2）：此前 rss 包
+		// 有默认值但未接 config，属「半接线」；现由 platform/config 统一读取。
+		FutureTolerance: cfg.TimeFutureTolerance,
 		SummaryMaxChars: cfg.SummaryMaxChars, // 需求 F-1.2 = 200（X-05 SUMMARY_MAX_CHARS）
 		Clock:           clk,
 		Logger:          logger,

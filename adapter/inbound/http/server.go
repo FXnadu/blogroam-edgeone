@@ -29,6 +29,7 @@ var taskHints = []struct {
 	{"/api/v1/submissions", "T-4.1"},
 	{"/api/v1/notifications", "T-2.4"},
 	{"/api/v1/following", "T-7.1"},
+	{"/api/v1/blocks", "T-8.1"},
 	{"/api/v1/admin", "T-5.1"},
 }
 
@@ -117,6 +118,12 @@ func New(deps Deps) http.Handler {
 		r.Post("/api/v1/following/{blog_id}", s.handleFollow)
 		r.Delete("/api/v1/following/{blog_id}", s.handleUnfollow)
 	}
+	// F-14 隐藏：全部需登录、用户态响应不进缓存（与 /following 并列）。
+	if deps.Blocks != nil {
+		r.Get("/api/v1/blocks", s.handleListBlocks)
+		r.Post("/api/v1/blocks/{blog_id}", s.handleBlock)
+		r.Delete("/api/v1/blocks/{blog_id}", s.handleUnblock)
+	}
 	if deps.Health != nil {
 		r.Patch("/api/v1/blogs/{id}/feed", s.handleChangeFeed)
 	}
@@ -152,7 +159,7 @@ func handlePlaceholder(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeError(w, r, http.StatusNotImplemented, "E-90-01",
-		"端点尚未实现：契约见 X-01 v1.0，本响应为骨架占位",
+		"端点尚未实现：契约见 X-01 v1.5，本响应为骨架占位",
 		map[string]any{"task": task, "contract": "docs/横切/X-01-API契约.md"})
 }
 

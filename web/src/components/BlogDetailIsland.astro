@@ -40,6 +40,12 @@ const { id } = Astro.props;
     unfollowBlog,
     FollowError,
   } from '../lib/follow.ts';
+  import {
+    fetchBlockList,
+    blockBlog,
+    unblockBlog,
+    BlockError,
+  } from '../lib/blocks.ts';
   import { formatRelativeTime } from '../lib/date.ts';
   import { avatarHtml, hostOf } from '../lib/site.ts';
   import type { Article, Blog, BlogDetailResponse, FollowStatus } from '../types';
@@ -62,6 +68,9 @@ const { id } = Astro.props;
   let isLoading = false;
   let blogStatus: Blog['status'] = 'normal';
   let followState: FollowStatus | null = null;
+  // F-14：写操作成功后两个控件都要互相刷新——关注与隐藏是同一关系的两态，
+  // 后端 UPSERT 会覆盖另一侧，UI 不能留下过期的「已关注 / 已隐藏」。
+  let currentBlog: Blog | null = null;
 
   function show(el: HTMLElement) {
     el.style.display = '';
@@ -109,6 +118,7 @@ const { id } = Astro.props;
           <span>${blog.last_success_at ? `最近抓取 ${formatRelativeTime(blog.last_success_at)}` : '尚未成功抓取'}</span>
         </div>
         ${tagsHtml ? `<div class="blog-profile-tags">${tagsHtml}</div>` : ''}
+        <div id="blog-block" class="blog-block" hidden></div>
       </article>
     `;
   }
@@ -160,6 +170,8 @@ const { id } = Astro.props;
       try {
         const updated = next ? await followBlog(id) : await unfollowBlog(id);
         renderFollowButton(slot, updated);
+        // F-14：关注 / 取关写的是同一张状态表，可能顺带解除隐藏。
+        if (currentBlog) void renderBlockControl(currentBlog);
         // 按钮节点被重建：把焦点还给新按钮，键盘用户不会掉回 body。
         slot.querySelector<HTMLButtonElement>('#blog-follow-btn')?.focus();
       } catch (err) {
@@ -203,15 +215,79 @@ const { id } = Astro.props;
     }
   }
 
+  /**
+   * 隐藏控件（F-14）：状态从 GET /blocks 清单派生，不维护第二份名单。
+   * 未登录给带 redirect_to 的登录入口；offline 不允许新增隐藏，但已隐藏的
+   * 仍保留「取消隐藏」出口（B-14-09 / B-14-E5），不把用户锁死。
+   */
+  async function renderBlockControl(blog: Blog) {
+    const slot = document.getElementById('blog-block') as HTMLElement | null;
+    if (!slot) return;
+    slot.hidden = false;
+    slot.innerHTML = '<span class="follow-hint">隐藏状态加载中…</span>';
+
+    let blocked = false;
+    try {
+      const items = await fetchBlockList();
+      if (items === null) {
+        const redirect = encodeURIComponent(window.location.pathname + window.location.search);
+        slot.innerHTML = `<a class="btn-link" href="/login?redirect_to=${redirect}">登录后隐藏这个博客</a>`;
+        return;
+      }
+      blocked = items.some((item) => item.blog_id === id);
+    } catch (err) {
+      console.error('[blog-detail] block status failed', err);
+      slot.innerHTML = '<span class="follow-hint">隐藏状态加载失败，可刷新重试。</span>';
+      return;
+    }
+
+    const offline = blog.status === 'offline';
+    slot.innerHTML = `
+      <button id="blog-block-btn" type="button" class="btn block-btn${blocked ? ' is-blocked' : ''}" aria-pressed="${blocked ? 'true' : 'false'}"${offline && !blocked ? ' disabled' : ''}>${blocked ? '已隐藏 · 取消隐藏' : '隐藏这个博客'}</button>
+      <span class="block-hint">${blocked ? '首页会折叠这个博客的文章' : offline ? '该博客已下架，暂不可隐藏' : '只在你的首页折叠，其他人看到的列表不变'}</span>
+      <span class="block-status" role="status" aria-live="polite"></span>
+    `;
+
+    const btn = slot.querySelector<HTMLButtonElement>('#blog-block-btn');
+    const status = slot.querySelector<HTMLElement>('.block-status');
+    btn?.addEventListener('click', async () => {
+      if (btn.disabled) return;
+      const next = !blocked;
+      btn.disabled = true;
+      btn.textContent = next ? '隐藏中…' : '取消中…';
+      try {
+        if (next) await blockBlog(id);
+        else await unblockBlog(id);
+        // 重新取清单确认最终状态；再让关注控件同步（隐藏会覆盖关注）。
+        await renderBlockControl(blog);
+        if (currentBlog) await renderFollowControl(currentBlog);
+        const fresh = document.querySelector<HTMLElement>('.block-status');
+        if (fresh) {
+          fresh.textContent = next ? '已隐藏该博客，首页会折叠它的文章' : '已取消隐藏';
+        }
+        document.getElementById('blog-block-btn')?.focus();
+      } catch (err) {
+        console.error('[blog-detail] block toggle failed', err);
+        btn.disabled = false;
+        btn.textContent = blocked ? '已隐藏 · 取消隐藏' : '隐藏这个博客';
+        if (status) {
+          status.textContent = err instanceof BlockError ? err.message : '操作失败，请稍后再试。';
+        }
+      }
+    });
+  }
+
   async function loadDetail() {
     show(loadingEl);
     hide(errorEl);
     try {
       const data: BlogDetailResponse = await fetchBlog(id);
       blogStatus = data.blog.status;
+      currentBlog = data.blog;
       contentEl.innerHTML = renderBlogDetail(data.blog, data.claimed, data.tags);
       hide(loadingEl);
       void renderFollowControl(data.blog);
+      void renderBlockControl(data.blog);
 
       if (blogStatus === 'offline') {
         hide(articlesSection);

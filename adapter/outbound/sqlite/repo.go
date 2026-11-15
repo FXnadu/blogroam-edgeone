@@ -22,7 +22,7 @@ type Repository struct {
 	// 读路径窗口参数（T-3.1 / T-3.3 / T-3.4，B 落地；默认值见下方常量，
 	// 组合根从 platform/config 注入覆盖）。
 	feedWindowDays    int // F-1.1：信息流近 30 天（FEED_WINDOW_DAYS）
-	searchSinceDays   int // F-2.4：搜索近 1 年（SEARCH_SINCE）
+	searchSinceDays   int // F-2.4：搜索近 1 年（X-05 SEARCH_SINCE_DAYS）
 	blogTagWindowDays int // F-03 §4：目录派生 tag 聚合窗口（BLOG_TAG_WINDOW_DAYS）
 	blogTagLimit      int // F-03 §4：派生 tag 展示个数（BLOG_TAG_LIMIT）
 	blogTagAggSample  int // F-03 §4：单次聚合参与计算的最大文章数（BLOG_TAG_AGG_SAMPLE）

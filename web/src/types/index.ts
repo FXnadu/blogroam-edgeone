@@ -88,3 +88,24 @@ export interface FollowingArticlesResponse {
   next_cursor: string | null;
   day_groups: string[];
 }
+
+/* ------------------------------- 隐藏（F-14） ------------------------------ */
+
+/** 隐藏清单一项；不含文章 / 摘要，也不含任何反向的「谁隐藏了我」信息。 */
+export interface BlockItem {
+  blog_id: string;
+  blog_name: string;
+  state_changed_at: string;
+}
+
+/** GET /api/v1/blocks：X-01 §1.1 列表包络，本端点不分页。 */
+export interface BlocksResponse {
+  items: BlockItem[];
+  next_cursor: null;
+  total: number;
+}
+
+/** POST / DELETE /api/v1/blocks/{blog_id} 的响应体。 */
+export interface BlockStateResponse {
+  state: 'blocked' | 'neutral' | 'following';
+}

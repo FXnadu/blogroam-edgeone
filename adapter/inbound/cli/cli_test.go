@@ -425,7 +425,7 @@ func TestVerifyBackupOK(t *testing.T) {
 		"== verify-backup",
 		"PRAGMA integrity_check = ok",
 		"PRAGMA foreign_key_check = 0 处异常",
-		"schema_migrations.MAX(version) = 5",
+		"schema_migrations.MAX(version) = 6",
 		"blogs", "articles", "users", "sessions",
 		"行数=",
 		"数据读回样例",

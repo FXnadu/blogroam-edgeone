@@ -40,6 +40,7 @@ import (
 	"blogroam/core/usecase/follow"
 	"blogroam/core/usecase/health"
 	"blogroam/core/usecase/notify"
+	"blogroam/core/usecase/relation"
 	"blogroam/core/usecase/search"
 	"blogroam/core/usecase/submission"
 	"blogroam/platform/config"
@@ -126,7 +127,7 @@ func RunServe() error {
 		ua = rss.DefaultUserAgent
 	}
 	sharedClient, err := rss.NewClient(rss.Options{
-		UserAgent: ua, Timeout: cfg.CrawlTimeout, Logger: logger,
+		UserAgent: ua, Timeout: cfg.CrawlTimeout, AllowedPorts: cfg.AllowedPorts, Logger: logger,
 	})
 	if err != nil {
 		return fmt.Errorf("new rss client: %w", err)
@@ -138,8 +139,10 @@ func RunServe() error {
 	claimUC := claim.New(claimStore, probe, notifyUC, idgen.New, clk)
 	submissionUC := submission.New(submissionStore, probe, notifyUC, idgen.New, clk)
 	healthUC := health.New(repo, notifyUC, bus, probe, cfg.SourceFailureThreshold, clk)
-	// F-13：关注（关注目标是 blogs 行；repo 结构性满足 follow.Store）。
+	// F-13 / F-14：关注与隐藏共用同一张 user_blog_states（C-16），因此两个
+	// 用例注入同一个 repo；写操作在仓储层收敛到同一对 SetState / ClearState。
 	followUC := follow.New(repo, follow.Config{MaxFollowing: cfg.FollowMaxCount})
+	blocksUC := relation.New(repo, relation.Config{MaxBlocked: cfg.BlockMaxCount})
 	// T-4.4：认领定期复查。调度只在常驻的 serve 进程注册（与发信 worker 同
 	// 模式），crawl 是一次性抓取进程、不持有认领用例，结构与 F-09 不冲突。
 	claimReviewer := claim.NewReviewer(claimStore, probe, notifyUC, clk).
@@ -221,6 +224,7 @@ func RunServe() error {
 		FeedCheck:   probe,
 		Clock:       clk,
 		Follow:      followUC,
+		Blocks:      blocksUC,
 		// T-3.3 剩余 / X-04：三档限流 + 写操作同源校验。反代后浏览器
 		// Origin 是公共域名，故把 PUBLIC_BASE_URL 登记为额外可信来源。
 		Security: httpapi.SecurityConfig{
@@ -232,10 +236,16 @@ func RunServe() error {
 		},
 	})
 
+	// 超时基线：只设 ReadHeaderTimeout 时，慢请求体 / 慢响应 / 长空闲连接
+	// 都可以无限占用 goroutine 与 fd。Caddy 反代下本体只处理短 API 请求，
+	// 故取 15s / 30s / 60s；若有长轮询端点，需要单独路由而非整体调大。
 	srv := &http.Server{
 		Addr:              ":" + cfg.HTTPPort,
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       15 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
 	}
 
 	errCh := make(chan error, 1)

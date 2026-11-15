@@ -51,6 +51,7 @@ export class AuthError extends Error {
  * F-04 §6 / E-04-12：只允许站内相对路径白名单
  *   / 、/blogs（含子路径，对应博客详情页）、/dashboard（含 /dashboard/*）、
  *   /admin（含子路径）、/submit（入驻提交页，F-06 未登录回流落点）、
+ *   /following（F-13 关注页）、/blocks（F-14 隐藏清单页）、
  *   /account（F-04 v0.2 账号页，精确路径）。
  * 绝对 URL、// 协议相对地址、反斜杠、控制字符一律回落到 /，不报错。
  * 注意：/account/bind/* 是后端内部绑定凭证前缀，不属于公开白名单。
@@ -71,6 +72,7 @@ export function normalizeRedirectTo(value: string | null | undefined): string {
     pathname === '/admin' || pathname.startsWith('/admin/') ||
     pathname === '/submit' || pathname.startsWith('/submit/') ||
     pathname === '/following' || // F-13 关注页
+    pathname === '/blocks' || // F-14 隐藏清单页（精确路径）
     pathname === '/account'; // 精确路径；/account/bind/* 是后端内部凭证，拒绝
   return allowed ? raw : '/';
 }

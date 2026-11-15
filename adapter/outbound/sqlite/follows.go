@@ -1,10 +1,13 @@
 package sqlite
 
-// follows.go 实现 core/usecase/follow 的 Store 契约（F-13 / 迁移 0005）。
+// follows.go 实现 core/usecase/follow 的 Store 契约（F-13 / F-14 迁移 0006）。
 //
 // 口径：
-//   - 关注目标是 blogs 行；关系行主键 (user_id, blog_id) 兜底幂等（C-15）；
-//   - 关注列表按关注时间倒序，复合 cursor (created_at, blog_id)；
+//   - 关注目标是 blogs 行；0006 起关注与隐藏共用 user_blog_states 三态表（C-16），
+//     本文件所有查询一律带 state='following'（漏一处即泄露被隐藏数，F-14 §4）；
+//   - 写操作统一走 relations.go 的 SetState / ClearState，任意两态 UPSERT 直达；
+//   - 关注列表按 state_changed_at 倒序（对外字段仍叫 followed_at），
+//     复合 cursor (state_changed_at, blog_id)；
 //   - 更新流按发布时间倒序，复合 cursor (published_at, article_id)，
 //     复用 port.EncodeCursor / DecodeCursor，与 F-01/F-03 翻页口径一致；
 //   - 更新流排除 status='offline' 的源（F-03 E-03-02 同口径），
@@ -20,6 +23,7 @@ import (
 	"blogroam/core/model"
 	"blogroam/core/port"
 	"blogroam/core/usecase/follow"
+	"blogroam/core/usecase/relation"
 )
 
 var _ follow.Store = (*Repository)(nil)
@@ -49,11 +53,12 @@ func (r *Repository) BlogStatus(ctx context.Context, id model.BlogID) (model.Blo
 	return status, true, nil
 }
 
-// IsFollowing 报告当前用户是否已关注该博客。
+// IsFollowing 报告当前用户是否已关注该博客（只认 state='following'）。
 func (r *Repository) IsFollowing(ctx context.Context, userID model.UserID, blogID model.BlogID) (bool, error) {
 	var one int
 	err := r.db.Read().QueryRowContext(ctx,
-		`SELECT 1 FROM follows WHERE user_id = ? AND blog_id = ?`, userID, blogID).Scan(&one)
+		`SELECT 1 FROM user_blog_states WHERE user_id = ? AND blog_id = ? AND state = 'following'`,
+		userID, blogID).Scan(&one)
 	if err == sql.ErrNoRows {
 		return false, nil
 	}
@@ -64,68 +69,47 @@ func (r *Repository) IsFollowing(ctx context.Context, userID model.UserID, blogI
 }
 
 // CountFollowing 返回当前用户的关注总数（列表 total 与上限校验用）。
+// blocked 行不计入（BLOCK_MAX_COUNT 与 FOLLOW_MAX_COUNT 各自独立）。
 func (r *Repository) CountFollowing(ctx context.Context, userID model.UserID) (int, error) {
-	var n int
-	if err := r.db.Read().QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM follows WHERE user_id = ?`, userID).Scan(&n); err != nil {
-		return 0, fmt.Errorf("count following %s: %w", userID, err)
-	}
-	return n, nil
+	return r.CountState(ctx, userID, relation.StateFollowing)
 }
 
-// Follow 幂等写入关注关系（C-15：重复关注由主键 + ON CONFLICT 忽略）。
-// 返回 true 表示本次新插入；false 表示已存在。
+// Follow 幂等写入关注关系；已隐藏时 UPSERT 覆盖为 following，隐藏自动解除
+// （F-14 §5：任意两态直接跳转，不要求先撤销）。
 func (r *Repository) Follow(ctx context.Context, userID model.UserID, blogID model.BlogID) (bool, error) {
-	res, err := r.db.Write().ExecContext(ctx, `
-INSERT INTO follows (user_id, blog_id, created_at)
-VALUES (?, ?, ?)
-ON CONFLICT DO NOTHING`, userID, blogID, r.clock.Now().Unix())
-	if err != nil {
-		return false, fmt.Errorf("follow %s/%s: %w", userID, blogID, err)
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return false, fmt.Errorf("follow rows affected: %w", err)
-	}
-	return n > 0, nil
+	return r.SetState(ctx, userID, blogID, relation.StateFollowing)
 }
 
-// Unfollow 幂等删除关注关系；返回是否真的删除了一行。
+// Unfollow 幂等删除关注关系；只删 state='following' 的行，
+// 绝不误删同一关系上的 blocked（F-14 §5）。
 func (r *Repository) Unfollow(ctx context.Context, userID model.UserID, blogID model.BlogID) (bool, error) {
-	res, err := r.db.Write().ExecContext(ctx,
-		`DELETE FROM follows WHERE user_id = ? AND blog_id = ?`, userID, blogID)
-	if err != nil {
-		return false, fmt.Errorf("unfollow %s/%s: %w", userID, blogID, err)
-	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return false, fmt.Errorf("unfollow rows affected: %w", err)
-	}
-	return n > 0, nil
+	return r.ClearState(ctx, userID, blogID, relation.StateFollowing)
 }
 
 // FollowerCount 返回博客的关注者数（详情页 / 写操作响应展示用）。
+// ⚠ blocked 行绝不计入：否则等于对外泄露「多少人隐藏了我」（F-14 §4 / F-13 §7）。
 func (r *Repository) FollowerCount(ctx context.Context, blogID model.BlogID) (int, error) {
 	var n int
 	if err := r.db.Read().QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM follows WHERE blog_id = ?`, blogID).Scan(&n); err != nil {
+		`SELECT COUNT(*) FROM user_blog_states WHERE blog_id = ? AND state = 'following'`,
+		blogID).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count followers %s: %w", blogID, err)
 	}
 	return n, nil
 }
 
-// ListFollowing 返回关注列表一页（关注时间倒序）。
+// ListFollowing 返回关注列表一页（state_changed_at 倒序；对外字段仍叫 followed_at）。
 // latest_article 用相关子查询取每博客最新一篇；关注数有上限（FOLLOW_MAX_COUNT），
 // 单页最多 100 行，子查询走 idx_articles_blog_time，不会退化为全表扫描。
 func (r *Repository) ListFollowing(ctx context.Context, userID model.UserID, q follow.PageQuery) ([]*follow.FollowedBlog, error) {
 	limit := clampPageLimit(q.Limit)
 
 	sqlBuf := `
-SELECT f.created_at,
+SELECT f.state_changed_at,
        b.id, b.name, b.site_url, b.status, b.description, b.icon_url,
        b.last_success_at, b.created_at,
        a.id, a.title, a.url, a.published_at
-FROM follows f
+FROM user_blog_states f
 JOIN blogs b ON b.id = f.blog_id
 LEFT JOIN articles a ON a.id = (
     SELECT a2.id FROM articles a2
@@ -133,14 +117,14 @@ LEFT JOIN articles a ON a.id = (
     ORDER BY a2.published_at DESC, a2.id DESC
     LIMIT 1
 )
-WHERE f.user_id = ?`
+WHERE f.user_id = ? AND f.state = 'following'`
 	args := make([]any, 0, 5)
 	args = append(args, userID)
 	if at, id, ok := port.DecodeCursor(q.Cursor); ok {
-		sqlBuf += ` AND (f.created_at < ? OR (f.created_at = ? AND f.blog_id < ?))`
+		sqlBuf += ` AND (f.state_changed_at < ? OR (f.state_changed_at = ? AND f.blog_id < ?))`
 		args = append(args, at, at, id)
 	}
-	sqlBuf += ` ORDER BY f.created_at DESC, f.blog_id DESC LIMIT ?`
+	sqlBuf += ` ORDER BY f.state_changed_at DESC, f.blog_id DESC LIMIT ?`
 	args = append(args, limit)
 
 	rows, err := r.db.Read().QueryContext(ctx, sqlBuf, args...)
@@ -195,7 +179,7 @@ func (r *Repository) FollowingArticles(ctx context.Context, userID model.UserID,
 
 	sqlBuf := `SELECT ` + articleCols + `
 FROM articles a
-JOIN follows f ON f.blog_id = a.blog_id AND f.user_id = ?
+JOIN user_blog_states f ON f.blog_id = a.blog_id AND f.user_id = ? AND f.state = 'following'
 JOIN blogs b ON b.id = a.blog_id
 WHERE b.status != 'offline'`
 	args := make([]any, 0, 5)

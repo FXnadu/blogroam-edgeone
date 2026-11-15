@@ -1,7 +1,9 @@
 package sqlite
 
-// follows_test.go 覆盖 F-13 / 迁移 0005 的仓储语义：幂等关注、关注列表
-// （含每博客最新一篇）、更新流排序与 offline 排除、复合 cursor、外键。
+// follows_test.go 覆盖 F-13 / 迁移 0006 三态表上的关注侧语义：幂等关注、
+// 关注列表（含每博客最新一篇）、更新流排序与 offline 排除、复合 cursor、外键。
+// 0006 起关注与隐藏共用 user_blog_states，所有种子行都要显式写
+// state='following'，否则关注侧查询会按 F-14 §4 的口径把它们排除。
 // 使用真实 SQLite + 仓库 migrations（openTestDB 见 sqlite_test.go），不发网络。
 
 import (
@@ -26,13 +28,13 @@ func TestFollowStoreLifecycleAndIdempotent(t *testing.T) {
 	if err != nil || !inserted {
 		t.Fatalf("first follow = (%v,%v), want (true,nil)", inserted, err)
 	}
-	// C-15：重复关注幂等，不新增行。
+	// C-16：重复关注幂等，不新增行，也不刷新 state_changed_at。
 	inserted, err = repo.Follow(ctx, "u1", "b1")
 	if err != nil || inserted {
 		t.Fatalf("duplicate follow = (%v,%v), want (false,nil)", inserted, err)
 	}
-	if n := countRows(t, db, `SELECT count(*) FROM follows`); n != 1 {
-		t.Fatalf("follows = %d, want 1", n)
+	if n := countRows(t, db, `SELECT count(*) FROM user_blog_states`); n != 1 {
+		t.Fatalf("user_blog_states = %d, want 1", n)
 	}
 	if ok, _ := repo.IsFollowing(ctx, "u1", "b1"); !ok {
 		t.Fatal("IsFollowing = false, want true")
@@ -69,11 +71,13 @@ func TestFollowStoreLifecycleAndIdempotent(t *testing.T) {
 
 	// C-14：外键兜底，拒绝不存在的用户 / 博客。
 	if _, err := db.Write().Exec(
-		`INSERT INTO follows (user_id, blog_id, created_at) VALUES ('no-user','b1',1)`); err == nil {
+		`INSERT INTO user_blog_states (user_id, blog_id, state, created_at, state_changed_at)
+VALUES ('no-user','b1','following',1,1)`); err == nil {
 		t.Fatal("FK should reject missing user")
 	}
 	if _, err := db.Write().Exec(
-		`INSERT INTO follows (user_id, blog_id, created_at) VALUES ('u1','no-blog',1)`); err == nil {
+		`INSERT INTO user_blog_states (user_id, blog_id, state, created_at, state_changed_at)
+VALUES ('u1','no-blog','following',1,1)`); err == nil {
 		t.Fatal("FK should reject missing blog")
 	}
 }
@@ -104,8 +108,9 @@ func TestFollowStoreListLatestArticleAndCursor(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("seed articles: %v", err)
 	}
-	// 直接写入关注行以控制 created_at 顺序（仓储 Follow 统一用同一时钟）。
+	// 直接写入三态行以控制 state_changed_at 顺序（仓储 Follow 统一用同一时钟）。
 	// b1 最早关注、b3 最新关注；另有一个 u2 的关注不应出现在 u1 列表。
+	// state 必须显式写 'following'，否则 ListFollowing 按 F-14 §4 口径排除。
 	for _, row := range []struct {
 		user, blog string
 		at         int64
@@ -113,8 +118,9 @@ func TestFollowStoreListLatestArticleAndCursor(t *testing.T) {
 		{"u1", "b1", 100}, {"u1", "b2", 200}, {"u1", "b3", 300}, {"u2", "b1", 400},
 	} {
 		if _, err := db.Write().Exec(
-			`INSERT INTO follows (user_id, blog_id, created_at) VALUES (?,?,?)`,
-			row.user, row.blog, row.at); err != nil {
+			`INSERT INTO user_blog_states (user_id, blog_id, state, created_at, state_changed_at)
+VALUES (?,?,'following',?,?)`,
+			row.user, row.blog, row.at, row.at); err != nil {
 			t.Fatalf("seed follow %+v: %v", row, err)
 		}
 	}

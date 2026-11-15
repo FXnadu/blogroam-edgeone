@@ -117,9 +117,9 @@ func TestMigrateDownAndUpAgain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("migrate down: %v", err)
 	}
-	// 0005（关注表）加入后，全量回滚应包含 [5 4 3 2 1]。
-	if len(ran) != 5 || ran[0] != 5 || ran[1] != 4 || ran[2] != 3 || ran[3] != 2 || ran[4] != 1 {
-		t.Fatalf("down rolled back %v, want [5 4 3 2 1]", ran)
+	// 0006（三态关系表）加入后，全量回滚应包含 [6 5 4 3 2 1]。
+	if len(ran) != 6 || ran[0] != 6 || ran[1] != 5 || ran[2] != 4 || ran[3] != 3 || ran[4] != 2 || ran[5] != 1 {
+		t.Fatalf("down rolled back %v, want [6 5 4 3 2 1]", ran)
 	}
 	var n int
 	_ = db.Read().QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='articles'").Scan(&n)
