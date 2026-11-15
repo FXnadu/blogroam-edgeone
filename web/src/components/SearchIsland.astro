@@ -50,9 +50,9 @@
 </div>
 
 <script>
-  import { searchArticles } from '../lib/api.ts';
+  import { ApiError, searchArticles } from '../lib/api.ts';
   import { formatRelativeTime } from '../lib/date.ts';
-  import { avatarHtml } from '../lib/site.ts';
+  import { avatarHtml, blogPath, escapeHtml, safeHttpUrl } from '../lib/site.ts';
   import type { Article, SearchResponse } from '../types';
 
   const form = document.getElementById('search-form') as HTMLFormElement;
@@ -64,6 +64,7 @@
   const loadingEl = document.getElementById('search-loading') as HTMLElement;
   const emptyEl = document.getElementById('search-empty') as HTMLElement;
   const errorEl = document.getElementById('search-error') as HTMLElement;
+  const errorMsgEl = errorEl.querySelector('p');
   const resultsEl = document.getElementById('search-results') as HTMLElement;
   const moreEl = document.getElementById('search-more') as HTMLElement;
   const loadMoreBtn = document.getElementById('search-load-more') as HTMLButtonElement;
@@ -85,12 +86,6 @@
     el.style.display = 'none';
   }
 
-  function escapeHtml(text: string) {
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
-  }
-
   function renderArticle(article: Article) {
     const tagsHtml = article.tags.length
       ? article.tags
@@ -105,13 +100,13 @@
     return `
       <article class="entry">
         <div class="entry-link">
-          <div class="entry-meta">
+          <a class="entry-meta" href="${escapeHtml(blogPath(article.blog_id, article.blog_no))}" aria-label="查看 ${escapeHtml(article.blog_name)} 的主页">
             ${avatarHtml(article.blog_name, article.blog_icon_url, 'entry-avatar')}
             <span class="entry-source">${escapeHtml(article.blog_name)}</span>
             ${authorHtml}
             <span class="entry-time" title="${escapeHtml(article.published_at)}">${formatRelativeTime(article.published_at)}</span>
-          </div>
-          <h3 class="entry-title"><a class="entry-title-link" href="${escapeHtml(article.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(article.title)}</a></h3>
+          </a>
+          <h3 class="entry-title"><a class="entry-title-link" href="${escapeHtml(safeHttpUrl(article.url) || '#')}" target="_blank" rel="noopener noreferrer">${escapeHtml(article.title)}</a></h3>
           ${article.summary ? `<p class="entry-summary">${escapeHtml(article.summary)}</p>` : ''}
           <div class="entry-foot">${tagsHtml}</div>
         </div>
@@ -228,6 +223,11 @@
     } catch (err) {
       console.error(err);
       hide(loadingEl);
+      // 限流（429）等接口错误直接展示后端文案，避免笼统的「搜索失败」掩盖原因。
+      if (errorMsgEl) {
+        errorMsgEl.textContent =
+          err instanceof ApiError ? err.message : '搜索失败，请稍后再试。';
+      }
       show(errorEl);
     } finally {
       isLoading = false;

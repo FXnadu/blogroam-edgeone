@@ -15,6 +15,17 @@
 const USE_MOCK = import.meta.env.PUBLIC_USE_MOCK === '1';
 const BASE = '/api/v1/auth';
 
+/**
+ * 登录入口（2026-11-15 前后台入口隔离）。账号与会话只有一套，共用同一个
+ * 数据库；scope 只声明「这次从哪个入口签发」，由服务端写进会话：
+ *   reader  = 面向读者的 /login，管理员账号会被服务端拒绝；
+ *   console = 管理后台 /admin/login，非管理员账号会被服务端拒绝。
+ * 所有封装默认 reader，后台登录页必须显式传 console——漏传不会意外提权。
+ */
+export type LoginScope = 'reader' | 'console';
+export const READER_SCOPE: LoginScope = 'reader';
+export const CONSOLE_SCOPE: LoginScope = 'console';
+
 /* ------------------------------- 响应类型 -------------------------------- */
 
 /** GET /api/v1/auth/me → { id, display_name, role, ... }（F-04 §6 / v0.2）。 */
@@ -22,10 +33,16 @@ export interface Me {
   id: string;
   display_name: string;
   role: string;
+  /** 会话签发入口（reader / console）；后台门控据此与 role 一起判定。旧后端可能不返回。 */
+  scope?: string;
   /** F-04 v0.2：身份标记与本人邮箱。旧后端可能不返回，故可选。 */
   email?: string;
   has_github?: boolean;
   has_email?: boolean;
+  /** F-04 v0.6：是否已设置密码。旧后端可能不返回，故可选。 */
+  has_password?: boolean;
+  /** F-04 v0.9：头像外链（用户自填或 GitHub 带入）；空串 / 缺省 = 用昵称首字。 */
+  avatar_url?: string;
 }
 
 export interface MagicLinkResult {
@@ -48,13 +65,16 @@ export class AuthError extends Error {
 /* --------------------------- redirect_to 白名单 -------------------------- */
 
 /**
- * F-04 §6 / E-04-12：只允许站内相对路径白名单
+ * F-04 §6 / E-04-12：读者端只允许站内相对路径白名单
  *   / 、/blogs（含子路径，对应博客详情页）、/dashboard（含 /dashboard/*）、
- *   /admin（含子路径）、/submit（入驻提交页，F-06 未登录回流落点）、
+ *   /submit（入驻提交页，F-06 未登录回流落点）、
  *   /following（F-13 关注页）、/blocks（F-14 隐藏清单页）、
  *   /account（F-04 v0.2 账号页，精确路径）。
  * 绝对 URL、// 协议相对地址、反斜杠、控制字符一律回落到 /，不报错。
- * 注意：/account/bind/* 是后端内部绑定凭证前缀，不属于公开白名单。
+ * 注意 1：/account/bind/* 是后端内部绑定凭证前缀，不属于公开白名单。
+ * 注意 2（2026-11-15）：/admin、/admin/login、/ops 一律不接受——面向读者的
+ *   这一端不允许出现任何通往后台的落点。后台登录页用固定的 /admin，由服务端
+ *   的 console 白名单单独放行；两边白名单必须一起改，不要单边放宽这里。
  */
 export function normalizeRedirectTo(value: string | null | undefined): string {
   const raw = (value ?? '').trim();
@@ -69,7 +89,6 @@ export function normalizeRedirectTo(value: string | null | undefined): string {
     pathname === '/' ||
     pathname === '/blogs' || pathname.startsWith('/blogs/') ||
     pathname === '/dashboard' || pathname.startsWith('/dashboard/') ||
-    pathname === '/admin' || pathname.startsWith('/admin/') ||
     pathname === '/submit' || pathname.startsWith('/submit/') ||
     pathname === '/following' || // F-13 关注页
     pathname === '/blocks' || // F-14 隐藏清单页（精确路径）
@@ -135,12 +154,17 @@ export async function me(): Promise<Me | null> {
  * POST /auth/magic-link。后端无论账号是否存在都返回同一个 {"sent":true}
  * （F-04 §6 防邮箱枚举），因此这里忽略响应体，UI 统一展示同一文案。
  */
-export async function requestMagicLink(email: string, redirectTo: string): Promise<void> {
+export async function requestMagicLink(
+  email: string,
+  redirectTo: string,
+  scope: LoginScope = READER_SCOPE,
+): Promise<void> {
   // 离线联调：不产生任何账号 / 会话 / 可展示数据，仅让前端流程可走通。
   if (USE_MOCK) return;
+  // scope 随一次性验证码凭证落库：后续 verify-code 从凭证读，请求体改不了。
   await authFetch<MagicLinkResult>(`${BASE}/magic-link`, {
     method: 'POST',
-    body: JSON.stringify({ email, redirect_to: redirectTo }),
+    body: JSON.stringify({ email, redirect_to: redirectTo, scope }),
   });
 }
 
@@ -164,6 +188,61 @@ export async function verifyMagicCode(email: string, code: string): Promise<Veri
   });
 }
 
+/* ------------------------------ 密码登录（F-04 v0.6）--------------------- */
+
+/**
+ * POST /auth/password/login —— 邮箱 + 密码登录（F-04 v0.6）。
+ * 只对「已绑定邮箱且已设置密码」的账号有效；失败统一 401 E-04-18
+ * （不区分账号不存在 / 未设密码 / 密码错误，防枚举），message 可直接展示。
+ * 成功后服务端下发新会话 cookie，redirect_to 为白名单净化后的站内落点。
+ */
+export async function loginPassword(
+  email: string,
+  password: string,
+  redirectTo: string,
+  scope: LoginScope = READER_SCOPE,
+): Promise<VerifyCodeResult> {
+  if (USE_MOCK) return { ok: true, redirect_to: '/' };
+  return authFetch<VerifyCodeResult>(`${BASE}/password/login`, {
+    method: 'POST',
+    body: JSON.stringify({ email, password, redirect_to: redirectTo, scope }),
+  });
+}
+
+/**
+ * POST /auth/password —— 为当前登录账号设置 / 修改密码（F-04 v0.6）。
+ * - 首次设置：currentPassword 传空串（登录会话即证明）；
+ * - 修改：必须带当前密码（E-04-20 旧密码错 / E-04-19 强度不足抛 AuthError）。
+ */
+export async function setPassword(newPassword: string, currentPassword = ''): Promise<void> {
+  // 离线联调：不产生任何账号 / 会话数据，仅让前端流程可走通。
+  if (USE_MOCK) return;
+  await authFetch(`${BASE}/password`, {
+    method: 'POST',
+    body: JSON.stringify({ current_password: currentPassword, new_password: newPassword }),
+  });
+}
+
+/* ------------------------------ 账号资料（F-04 v0.7）--------------------- */
+
+export interface UpdateMeResult {
+  ok: boolean;
+  /** 服务端 trim 后的昵称；前端用它同步昵称与首字头像。 */
+  display_name: string;
+}
+
+/**
+ * PATCH /auth/me —— 修改当前账号昵称（昵称首字是头像的兜底显示）。
+ * 空 / 超过 40 字符 / 含控制字符会抛 AuthError（E-04-21）。
+ */
+export async function updateDisplayName(displayName: string): Promise<UpdateMeResult> {
+  if (USE_MOCK) return { ok: true, display_name: displayName.trim() };
+  return authFetch<UpdateMeResult>(`${BASE}/me`, {
+    method: 'PATCH',
+    body: JSON.stringify({ display_name: displayName }),
+  });
+}
+
 /**
  * POST /auth/email/bind —— F-04 v0.2 登录态绑定：为**当前已登录账号**申请
  * 一封带绑定意图的一次性链接。与公开登录申请不同，这里需要有效会话；
@@ -177,6 +256,36 @@ export async function requestEmailBind(email: string): Promise<void> {
   });
 }
 
+/**
+ * POST /auth/email/change/code —— F-04 v0.11 换绑邮箱：向**当前邮箱**发验证码。
+ * 仅无密码账号需要这一步；有密码的账号直接提交当前密码。
+ */
+export async function requestEmailChangeCode(): Promise<void> {
+  if (USE_MOCK) return;
+  await authFetch<MagicLinkResult>(`${BASE}/email/change/code`, {
+    method: 'POST',
+    body: JSON.stringify({}),
+  });
+}
+
+/**
+ * POST /auth/email/change —— F-04 v0.11 换绑邮箱第一步。
+ * 已设密码传 password，未设密码传发到当前邮箱的 code；旧身份校验通过后
+ * 服务端向新邮箱发确认链接（点击链接才真正替换邮箱）。
+ * 失败：E-04-20 当前密码错 / E-04-08、E-04-09 验证码失效 / E-04-16 邮箱被占用。
+ */
+export async function requestEmailChange(input: {
+  email: string;
+  password?: string;
+  code?: string;
+}): Promise<void> {
+  if (USE_MOCK) return;
+  await authFetch<MagicLinkResult>(`${BASE}/email/change`, {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
 /** POST /auth/logout → 清 cookie（F-04 §6 / B-04-07）。 */
 export async function logout(): Promise<void> {
   if (USE_MOCK) return;
@@ -186,8 +295,8 @@ export async function logout(): Promise<void> {
 /* ------------------------------ GitHub 入口 ------------------------------ */
 
 /** GET /api/v1/auth/github/start 的站内相对 URL（正常返回 302 到 GitHub）。 */
-export function githubStartUrl(redirectTo: string): string {
-  const params = new URLSearchParams({ redirect_to: redirectTo });
+export function githubStartUrl(redirectTo: string, scope: LoginScope = READER_SCOPE): string {
+  const params = new URLSearchParams({ redirect_to: redirectTo, scope });
   return `${BASE}/github/start?${params.toString()}`;
 }
 
@@ -207,11 +316,11 @@ export type GithubProbe =
  * opaqueredirect 无 body / Location 可读，故只判定「应跳转」，由页面用浏览器
  * 导航重新发起该 URL 真正落地。
  */
-export async function probeGithubLogin(redirectTo: string): Promise<GithubProbe> {
+export async function probeGithubLogin(redirectTo: string, scope: LoginScope = READER_SCOPE): Promise<GithubProbe> {
   if (USE_MOCK) {
     return { kind: 'unavailable', message: '当前为离线 mock 模式，GitHub 登录需连接后端。' };
   }
-  return probeGithubUrl(githubStartUrl(redirectTo));
+  return probeGithubUrl(githubStartUrl(redirectTo, scope));
 }
 
 /** GET /api/v1/auth/github/bind/start —— 为当前会话绑定 GitHub（F-04 v0.2）。 */

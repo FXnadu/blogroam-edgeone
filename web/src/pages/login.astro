@@ -6,49 +6,88 @@ import Layout from '../layouts/Layout.astro';
   title="登录 | 博客漫游"
   description="博主登录 / 认领入口：无需注册，首次登录自动创建账号；只浏览、搜索文章不需要登录。"
 >
-  <header class="hero hero--compact">
-    <h1>登录</h1>
-    <p class="hero-lede">
-      无需注册，首次登录自动创建账号；只浏览、搜索不用登录。
-    </p>
-    <p class="hero-lede" style="font-size: 13.5px; margin-top: 8px;">
-      想让 GitHub 和邮箱都进同一个账号？登录后到 <a href="/account" class="btn-link">账号设置</a> 把两种方式绑定起来；没绑定时它们是两个独立账号。
-    </p>
-  </header>
+  <!-- 页面主体直接进登录方式，不再单独占一块页首；标题层级交给屏幕阅读器，
+       可见信息并入下面的说明与 tab 区，避免同一句话重复两遍。 -->
+  <h1 class="sr-only">登录</h1>
 
-  <div style="max-width: 620px;">
+  <div class="auth-layout">
+    <aside class="auth-brand" aria-label="关于博客漫游">
+      {/* 与页头共用同一套外框路径与单线 BR，只放大尺寸；深色下靠令牌自动反色。 */}
+      <span class="auth-brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 30 30" width="72" height="72" fill="none" focusable="false">
+          <path d="M12 0H18C24.627 0 30 5.373 30 12V19.5C30 25.299 25.299 30 19.5 30H12C5.373 30 0 24.627 0 18V12C0 5.373 5.373 0 12 0Z" fill="var(--ink)"></path>
+          <g
+            transform="translate(5.5 5.5) scale(0.7916667)"
+            stroke="var(--paper)"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round">
+            <path d="M4.6 5v14"></path>
+            <path d="M4.6 5h3.2a2.7 2.8 0 0 1 0 5.6H4.6"></path>
+            <path d="M4.6 11h3.3a2.7 4 0 0 1 0 8H4.6"></path>
+            <path d="M13 5v14"></path>
+            <path d="M13 5h2.9a2.7 2.8 0 0 1 0 5.6H13"></path>
+            <path d="M17.4 11.3 19.4 19"></path>
+          </g>
+        </svg>
+      </span>
+      <p class="auth-brand-word">博客漫游<span class="auth-brand-latin">BlogRoam</span></p>
+      <p class="auth-brand-lede">把散落在各处的独立博客聚到一条时间线上，按天往回漫游。</p>
+      <ul class="auth-brand-points">
+        <li>不登录也能读文章、逛博客目录</li>
+        <li>邮箱验证码或 GitHub 登录，首次即建号</li>
+        <li>登录后可关注、提交博客，并在账号设置里绑定多种登录方式</li>
+      </ul>
+    </aside>
+
     <section>
-      <h2 class="section-title">用邮箱登录</h2>
-      <p class="hero-lede" style="font-size: 14px; margin-top: 10px;">
-        填入邮箱，我们会发一封含 6 位验证码的邮件；输入验证码即可登录。
-      </p>
+      <!-- 只分流「验证码 / 密码」两种邮箱登录方式。本站首次登录即建号，
+           没有注册流程，因此不设「登录 / 注册」tab。 -->
+      <div class="auth-tabs" data-auth-tabs data-mode="code" role="tablist" aria-label="邮箱登录方式">
+        <button
+          class="auth-tab"
+          id="tab-code"
+          type="button"
+          role="tab"
+          aria-selected="true"
+          aria-controls="panel-code"
+          data-auth-tab="code">验证码登录</button>
+        <button
+          class="auth-tab"
+          id="tab-password"
+          type="button"
+          role="tab"
+          aria-selected="false"
+          aria-controls="panel-password"
+          tabindex="-1"
+          data-auth-tab="password">密码登录</button>
+      </div>
 
-      <form id="login-form">
-        <div class="search-bar" style="margin-top: 14px;">
-          <input
-            class="search-input"
-            name="email"
-            type="email"
-            inputmode="email"
-            autocomplete="email"
-            placeholder="you@example.com"
-            aria-label="邮箱地址"
-            required
-          />
-          <button class="btn btn--primary" type="submit">发送验证码</button>
-        </div>
-      </form>
-
-      <!-- 提交后统一显示：防邮箱枚举，不根据请求结果改变用户可见内容（F-04 §6 / E-04-06）。 -->
-      <div id="login-sent" class="state" style="display: none; padding: 34px 24px;">
-        <span class="state-icon state-icon--check"></span>
-        <p><strong>已发送，请查收邮件</strong></p>
-        <p style="margin-bottom: 14px;">
-          输入邮件中的 6 位验证码完成登录。没收到可
-          <button id="login-resend" class="btn-link" type="button">重新发送</button>，邮箱有误可
-          <button id="login-change-email" class="btn-link" type="button">换个邮箱</button>。
+      <div class="auth-panel" id="panel-code" role="tabpanel" aria-labelledby="tab-code" data-auth-panel="code">
+        <p class="auth-hint">
+          无需注册，首次登录自动创建账号；只浏览、搜索不用登录。填入邮箱，我们会发一封含 6 位验证码的邮件，输入验证码即可登录。
         </p>
-        <form id="code-form">
+
+        <form id="login-form">
+          <div class="search-bar">
+            <input
+              class="search-input"
+              name="email"
+              type="email"
+              inputmode="email"
+              autocomplete="email"
+              placeholder="you@example.com"
+              aria-label="邮箱地址"
+              required
+            />
+            <button class="btn btn--primary" type="submit" id="send-code">发送验证码</button>
+          </div>
+        </form>
+
+        <!-- 防枚举：无论账号是否存在、请求成功与否都显示同一句提示，不改变可见结果（F-04 §6 / E-04-06）。 -->
+        <p id="send-status" class="auth-status" role="status" aria-live="polite"></p>
+
+        <form id="code-form" class="auth-row">
           <div class="search-bar">
             <input
               class="search-input"
@@ -64,33 +103,76 @@ import Layout from '../layouts/Layout.astro';
               style="letter-spacing: 0.35em; text-align: center;"
               required
             />
-            <button class="btn btn--primary" type="submit" id="code-submit">验证并登录</button>
           </div>
+          <button class="btn btn--primary" type="submit" id="code-submit">验证并登录</button>
         </form>
         <p id="code-error" role="alert" aria-live="polite" style="min-height: 1.5em; margin: 10px 0 0; font-size: 13px;"></p>
+      </div>
+
+      <div class="auth-panel" id="panel-password" role="tabpanel" aria-labelledby="tab-password" data-auth-panel="password" hidden>
+        <p class="auth-hint">已在账号设置里设过密码的，直接用邮箱 + 密码登录，不用等验证码。</p>
+        <form id="password-form" class="auth-form-stack">
+          <div class="search-bar">
+            <input
+              class="search-input"
+              name="email"
+              type="email"
+              inputmode="email"
+              autocomplete="email"
+              placeholder="you@example.com"
+              aria-label="邮箱地址"
+              required
+            />
+          </div>
+          <div class="search-bar">
+            <input
+              class="search-input"
+              name="password"
+              type="password"
+              autocomplete="current-password"
+              minlength="8"
+              placeholder="密码"
+              aria-label="密码"
+              aria-describedby="password-error"
+              required
+            />
+          </div>
+          <button class="btn btn--primary" type="submit" id="password-submit">密码登录</button>
+        </form>
+        <p id="password-error" role="alert" aria-live="polite" style="min-height: 1.5em; margin: 10px 0 0; font-size: 13px;"></p>
+        <p class="auth-hint auth-hint--mute">
+          还没设过密码？先用验证码登录，再到
+          <a href="/account?tab=account" class="btn-link">账号设置</a> 设置；忘记密码也同样处理。
+        </p>
       </div>
     </section>
 
     <section>
-      <h2 class="section-title">用 GitHub 登录</h2>
+      <h2 class="section-title">其他方式登录</h2>
       <p id="github-note" role="status" aria-live="polite" style="min-height: 1.6em; margin: 10px 0 0; font-size: 13px; color: var(--ink-mute);"></p>
-      <!-- 静态 href 保证禁用 JS 时仍可点击（redirect_to 回落 /，符合 E-04-12）；脚本会补上净化后的落点。 -->
-      <a id="github-login" href="/api/v1/auth/github/start" class="btn" style="margin-top: 6px;">用 GitHub 登录</a>
+      <!-- 静态 href 保证禁用 JS 时仍可点击（redirect_to 回落 /，符合 E-04-12）；
+           scope=reader 显式声明读者入口，脚本会补上净化后的落点与同样的 scope。 -->
+      <a id="github-login" href="/api/v1/auth/github/start?scope=reader" class="btn" style="margin-top: 6px;">用 GitHub 登录</a>
+      <p class="auth-hint auth-hint--mute" style="margin-top: 12px;">
+        想让 GitHub 和邮箱都进同一个账号？登录后到
+        <a href="/account?tab=account" class="btn-link">账号设置</a> 绑定；没绑定时它们是两个独立账号。
+      </p>
     </section>
-  </div>
 
-  <noscript>
-    <div class="state state--error" style="margin-top: 24px;">
-      <span class="state-icon state-icon--alert"></span>
-      <p>邮箱登录需要启用 JavaScript 才能发送与提交验证码；GitHub 登录可直接点击上方按钮跳转。</p>
-    </div>
-  </noscript>
+    <noscript>
+      <div class="state state--error" style="margin-top: 24px;">
+        <span class="state-icon state-icon--alert"></span>
+        <p>邮箱验证码与密码登录需要启用 JavaScript；GitHub 登录可直接点击上方按钮跳转。</p>
+      </div>
+    </noscript>
+  </div>
 </Layout>
 
 <script>
   import {
     requestMagicLink,
     verifyMagicCode,
+    loginPassword,
     probeGithubLogin,
     githubStartUrl,
     normalizeRedirectTo,
@@ -102,10 +184,43 @@ import Layout from '../layouts/Layout.astro';
   const params = new URLSearchParams(window.location.search);
   const redirectTo = normalizeRedirectTo(params.get('redirect_to'));
 
+  // 邮箱登录方式切换：只分流「验证码 / 密码」，不做注册 tab（首次登录即建号）。
+  // 两个面板同时存在于 DOM 中，切换只改 hidden，表单状态与脚本引用都不受影响。
+  const tablist = document.querySelector<HTMLElement>('[data-auth-tabs]');
+  const authTabs = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-auth-tab]'));
+  const authPanels = Array.from(document.querySelectorAll<HTMLElement>('[data-auth-panel]'));
+
+  function selectAuthMode(mode: string, moveFocus = false) {
+    if (tablist) tablist.dataset.mode = mode;
+    for (const tab of authTabs) {
+      const active = tab.dataset.authTab === mode;
+      tab.setAttribute('aria-selected', active ? 'true' : 'false');
+      tab.tabIndex = active ? 0 : -1;
+      if (active && moveFocus) tab.focus();
+    }
+    for (const panel of authPanels) {
+      panel.hidden = panel.dataset.authPanel !== mode;
+    }
+  }
+
+  for (const tab of authTabs) {
+    tab.addEventListener('click', () => {
+      if (tab.dataset.authTab) selectAuthMode(tab.dataset.authTab);
+    });
+  }
+
+  tablist?.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const index = authTabs.findIndex((tab) => tab.getAttribute('aria-selected') === 'true');
+    const step = event.key === 'ArrowRight' ? 1 : -1;
+    const next = authTabs[(index + step + authTabs.length) % authTabs.length];
+    if (next?.dataset.authTab) selectAuthMode(next.dataset.authTab, true);
+  });
+
   const form = document.getElementById('login-form') as HTMLFormElement | null;
-  const sentEl = document.getElementById('login-sent') as HTMLElement | null;
-  const resendBtn = document.getElementById('login-resend') as HTMLButtonElement | null;
-  const changeEmailBtn = document.getElementById('login-change-email') as HTMLButtonElement | null;
+  const sendBtn = document.getElementById('send-code') as HTMLButtonElement | null;
+  const sendStatus = document.getElementById('send-status') as HTMLElement | null;
   const emailInput = form?.querySelector<HTMLInputElement>('input[name="email"]') ?? null;
   const codeForm = document.getElementById('code-form') as HTMLFormElement | null;
   const codeInput = codeForm?.querySelector<HTMLInputElement>('input[name="code"]') ?? null;
@@ -113,6 +228,45 @@ import Layout from '../layouts/Layout.astro';
   const codeError = document.getElementById('code-error') as HTMLElement | null;
   const githubLink = document.getElementById('github-login') as HTMLAnchorElement | null;
   const githubNote = document.getElementById('github-note') as HTMLElement | null;
+
+  // F-04 v0.6 邮箱 + 密码登录：错误文案来自后端（E-04-18 统一口径，
+  // 不区分账号不存在 / 未设密码 / 密码错）；成功按服务端净化的 redirect_to 跳转。
+  const passwordForm = document.getElementById('password-form') as HTMLFormElement | null;
+  const passwordEmailInput = passwordForm?.querySelector<HTMLInputElement>('input[name="email"]') ?? null;
+  const passwordInput = passwordForm?.querySelector<HTMLInputElement>('input[name="password"]') ?? null;
+  const passwordSubmit = document.getElementById('password-submit') as HTMLButtonElement | null;
+  const passwordError = document.getElementById('password-error') as HTMLElement | null;
+
+  passwordForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!passwordEmailInput || !passwordInput || !passwordSubmit) return;
+    const email = passwordEmailInput.value.trim();
+    const password = passwordInput.value;
+    if (!email) {
+      passwordEmailInput.focus();
+      return;
+    }
+    if (password.length < 8) {
+      if (passwordError) passwordError.textContent = '密码至少 8 个字符。';
+      passwordInput.focus();
+      return;
+    }
+    passwordSubmit.disabled = true;
+    if (passwordError) passwordError.textContent = '';
+    try {
+      const result = await loginPassword(email, password, redirectTo);
+      window.location.assign(result.redirect_to || redirectTo);
+    } catch (err) {
+      passwordSubmit.disabled = false;
+      passwordInput.select();
+      if (passwordError) {
+        passwordError.textContent = err instanceof AuthError && err.message
+          ? err.message
+          : '登录失败，请稍后重试。';
+      }
+      console.error('[login] password login failed', err);
+    }
+  });
 
   // 验证码阶段记住本机刚提交的邮箱（重发后沿用；输入框校验补一道 trim）。
   let currentEmail = '';
@@ -155,29 +309,37 @@ import Layout from '../layouts/Layout.astro';
   }
 
   // 每次都用截止时间重算剩余秒数，避免刷新或定时器漂移累积误差。
+  const SEND_LABEL = '发送验证码';
+  const RESEND_LABEL = '重新发送';
+  const SENT_STATUS = '已发送，请查收邮件；输入邮件中的 6 位验证码完成登录。';
+
+  function setSendBtn(label: string, disabled: boolean) {
+    if (!sendBtn) return;
+    sendBtn.textContent = label;
+    sendBtn.disabled = disabled;
+  }
+
   function startResendCooldown(until: number) {
-    if (!resendBtn) return;
     window.clearInterval(resendTimer);
     const tick = () => {
       const remaining = Math.max(0, Math.ceil((until - Date.now()) / 1000));
       if (remaining <= 0) {
         window.clearInterval(resendTimer);
         resendTimer = undefined;
-        resendBtn.disabled = false;
-        resendBtn.textContent = '重新发送';
         clearResendState();
+        setSendBtn(RESEND_LABEL, false);
         return;
       }
-      resendBtn.disabled = true;
-      resendBtn.textContent = `重新发送（${remaining}s）`;
+      setSendBtn(`重新发送（${remaining}s）`, true);
     };
     tick();
     resendTimer = window.setInterval(tick, 500);
   }
 
-  function showSent() {
-    if (form) form.style.display = 'none';
-    if (sentEl) sentEl.style.display = '';
+  function stopCooldown() {
+    window.clearInterval(resendTimer);
+    resendTimer = undefined;
+    clearResendState();
   }
 
   // 首次提交与重新发送共用：文案、冷却、防枚举口径完全一致。
@@ -185,9 +347,9 @@ import Layout from '../layouts/Layout.astro';
     currentEmail = email;
     const until = Date.now() + RESEND_COOLDOWN_SECONDS * 1000;
     writeResendState({ email, until });
-    // 防枚举：无论账号是否存在、无论请求成功或失败，提交后统一显示同一文案；
+    // 防枚举：无论账号是否存在、无论请求成功或失败，都只更新同一句状态；
     // 失败只记控制台，不改变用户可见内容（E-04-06 / E-04-07 口径）。
-    showSent();
+    if (sendStatus) sendStatus.textContent = SENT_STATUS;
     if (codeError) codeError.textContent = '';
     codeInput?.focus();
     startResendCooldown(until);
@@ -196,16 +358,20 @@ import Layout from '../layouts/Layout.astro';
     });
   }
 
-  // 刷新恢复：冷却未结束时直接回到验证码步骤，继续倒数。
+  // 刷新恢复：邮箱与冷却都从 sessionStorage 还原，验证码表单始终在页面上可见。
   {
     const saved = readResendState();
-    if (saved && saved.until > Date.now()) {
+    if (saved) {
       currentEmail = saved.email;
       if (emailInput) emailInput.value = saved.email;
-      showSent();
-      startResendCooldown(saved.until);
-    } else if (saved) {
-      clearResendState();
+      if (sendStatus) sendStatus.textContent = SENT_STATUS;
+      if (saved.until > Date.now()) {
+        startResendCooldown(saved.until);
+      } else {
+        // 冷却已过期，但邮件确实发过：按钮直接进入「重新发送」。
+        clearResendState();
+        setSendBtn(RESEND_LABEL, false);
+      }
     }
   }
 
@@ -253,23 +419,14 @@ import Layout from '../layouts/Layout.astro';
     }
   });
 
-  // 重新发送不再退回表单：原地重发并重置冷却；换邮箱才回到第一步。
-  resendBtn?.addEventListener('click', () => {
-    if (!currentEmail || resendBtn.disabled) return;
-    requestCode(currentEmail);
-  });
-
-  changeEmailBtn?.addEventListener('click', () => {
-    if (sentEl) sentEl.style.display = 'none';
-    if (form) form.style.display = '';
-    clearResendState();
-    window.clearInterval(resendTimer);
-    resendTimer = undefined;
-    if (resendBtn) {
-      resendBtn.disabled = false;
-      resendBtn.textContent = '重新发送';
-    }
-    emailInput?.focus();
+  // 冷却期内改动邮箱等同于原来的「换个邮箱」：解除按钮锁定，避免写错地址还要干等。
+  emailInput?.addEventListener('input', () => {
+    if (!currentEmail) return;
+    if (emailInput.value.trim() === currentEmail) return;
+    stopCooldown();
+    currentEmail = '';
+    if (sendStatus) sendStatus.textContent = '';
+    setSendBtn(SEND_LABEL, false);
   });
 
   // 把净化后的 redirect_to 补到 GitHub 入口；禁用 JS 时上面的静态 href 已可跳转。

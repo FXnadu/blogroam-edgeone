@@ -276,3 +276,99 @@ func TestPatchForbidden(t *testing.T) {
 		t.Fatalf("patch err = %v, want ErrForbidden", err)
 	}
 }
+
+// ---- 博客自填分类（迁移 0010 / 需求 v0.3）----
+
+func TestNormalizeBlogClassification(t *testing.T) {
+	cases := []struct{ in, want string }{
+		{"Go, 前端、随笔；Go", "Go,前端,随笔"},
+		{"  摄影  ", "摄影"},
+		{"", ""},
+		{"a，b、c;d；e", "a,b,c,d,e"},
+	}
+	for _, c := range cases {
+		_, got, err := NormalizeClassification("", c.in)
+		if err != nil {
+			t.Fatalf("normalize %q: %v", c.in, err)
+		}
+		if got != c.want {
+			t.Fatalf("normalize %q = %q, want %q", c.in, got, c.want)
+		}
+	}
+	// 上限：类型 40 字、标签 5 个、单个 20 字。
+	if _, _, err := NormalizeClassification(repeatRune('字', 41), ""); !errors.Is(err, ErrInvalidInput) {
+		t.Fatal("类型超过 40 字应拒绝")
+	}
+	if _, _, err := NormalizeClassification("", "1,2,3,4,5,6"); !errors.Is(err, ErrInvalidInput) {
+		t.Fatal("标签超过 5 个应拒绝")
+	}
+	if _, _, err := NormalizeClassification("", repeatRune('长', 21)); !errors.Is(err, ErrInvalidInput) {
+		t.Fatal("单个标签超过 20 字应拒绝")
+	}
+	if _, _, err := NormalizeClassification("上下\n行", ""); !errors.Is(err, ErrInvalidInput) {
+		t.Fatal("类型含换行应拒绝")
+	}
+	if got := BlogTagsOf("Go,前端"); len(got) != 2 || got[0] != "Go" || got[1] != "前端" {
+		t.Fatalf("BlogTagsOf = %v", got)
+	}
+	if got := BlogTagsOf(""); len(got) != 0 {
+		t.Fatalf("空标签应返回空数组，实际 %v", got)
+	}
+}
+
+func repeatRune(r rune, n int) string {
+	out := make([]rune, n)
+	for i := range out {
+		out[i] = r
+	}
+	return string(out)
+}
+
+func TestBlogClassificationCreatePatchAndDecideOverride(t *testing.T) {
+	ctx := context.Background()
+	p := principal("user-1", model.RoleBlogger)
+	st := newFakeSubStore()
+	uc, _ := newUC(st, &fakeChecker{res: passedResult()}, &fakeNotifier{})
+
+	in := validInput()
+	in.BlogType = "技术随笔"
+	in.BlogTags = "Go, 前端、Go"
+	x, _, err := uc.Create(ctx, p, in)
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	if x.BlogType != "技术随笔" || x.BlogTags != "Go,前端" {
+		t.Fatalf("分类未规范化落值: %q / %q", x.BlogType, x.BlogTags)
+	}
+
+	// 管理员审核时覆盖分类：写回 submission 后再走 Approve 单事务。
+	newType, newTags := "生活记录", "摄影,旅行"
+	if _, err := uc.DecideWithClassification(ctx, x.ID, "admin-1", true, "",
+		&Classification{BlogType: &newType, BlogTags: &newTags}); err != nil {
+		t.Fatalf("decide with classification: %v", err)
+	}
+	if st.items[x.ID].BlogType != "生活记录" || st.items[x.ID].BlogTags != "摄影,旅行" {
+		t.Fatalf("审核覆盖未生效: %+v", st.items[x.ID])
+	}
+	if st.approved != 1 {
+		t.Fatalf("approve 调用次数 = %d, want 1", st.approved)
+	}
+
+	// PATCH 也能改分类（草稿 / 被拒状态）；文章 tag 字段依旧不存在。
+	draft := &Submission{
+		ID: "draft-1", UserID: "user-1", BlogName: "草稿", SiteURL: "https://example.com",
+		FeedURL: "https://example.com/feed.xml", Status: StatusDraft,
+		BlogType: "旧类型", BlogTags: "旧标签", CreatedAt: 1,
+	}
+	st.items[draft.ID] = draft
+	patched, err := uc.Patch(ctx, p, draft.ID, map[string]string{"blog_tags": "新标签,另一个"})
+	if err != nil {
+		t.Fatalf("patch: %v", err)
+	}
+	if patched.BlogType != "旧类型" || patched.BlogTags != "新标签,另一个" {
+		t.Fatalf("patch 后分类 = %q / %q", patched.BlogType, patched.BlogTags)
+	}
+	if _, err := uc.Patch(ctx, p, draft.ID, map[string]string{"tags": "不该存在"}); err != nil {
+		t.Fatalf("未知键应被忽略: %v", err)
+	}
+}

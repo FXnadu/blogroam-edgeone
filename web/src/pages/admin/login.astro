@@ -9,14 +9,15 @@
  *
  * - 用 ConsoleLayout（access="open" + hideNav）：后台 chrome、无前台布局、
  *   无功能标签导航，与前台 /login 互不引用、互不跳转。
- * - 登录落点固定 /admin（redirect_to 白名单不含 /ops，见 ConsoleLayout
- *   guest 门控注释）；登录成功后由 /admin 的门控再次核验角色。
- * - 已登录管理员访问本页 → 自动 replace 回 /admin；已登录非管理员 →
- *   明确提示该账号没有后台权限，仍可用管理员账号重新登录。
- * - 认证后端与前台共用同一套 /api/v1/auth/*（F-04）：会话、角色、绑定关系
- *   是同一份；分的是入口与界面，不是第二套账号体系。
- * - 普通账号在本页登录不会获得任何后台能力：进入 /admin 后看到的仍是
- *   「这个账号没有后台权限」说明页（服务端 role=admin 校验不变）。
+ * - 登录请求一律带 scope=console，落点固定 /admin（服务端 console 白名单
+ *   只允许 /admin 与 /admin/login）；scope 会写进一次性凭证与最终会话。
+ * - 认证后端与前台共用同一套 /api/v1/auth/*、同一个数据库与账号表（F-04），
+ *   不是第二套账号体系；但入口在服务端隔离：
+ *     · 管理员账号在前台 /login 登录会被拒绝（reader 入口拒签 admin）；
+ *     · 普通账号在本页登录同样被拒绝（console 入口只签 role=admin）；
+ *     · /api/v1/admin/* 同时校验 role=admin 与 scope=console。
+ * - 已登录且是「后台入口签发的管理员会话」访问本页 → 自动 replace 回 /admin；
+ *   其它会话提示权限不足，可换管理员账号重新登录。
  */
 import ConsoleLayout from '../../layouts/ConsoleLayout.astro';
 ---
@@ -33,7 +34,7 @@ import ConsoleLayout from '../../layouts/ConsoleLayout.astro';
       这是管理后台的独立登录入口，与站点读者登录互不相干。仅管理员账号登录后能进入后台；登录成功会自动返回管理后台。
     </p>
     <p class="console-page-lede">
-      普通账号在这里登录后只会看到「没有后台权限」的说明页，不影响账号在前台的正常使用。
+      普通账号无法在这里登录，会直接收到「没有后台权限」的提示；读者账号请在前台登录，两者互不影响。
     </p>
   </header>
 
@@ -44,11 +45,11 @@ import ConsoleLayout from '../../layouts/ConsoleLayout.astro';
     <section>
       <h2 class="section-title">用 GitHub 登录</h2>
       <p id="admin-github-note" class="console-auth-note"></p>
-      {/* 静态 href 保证禁用 JS 时仍可发起 GitHub 授权（落点固定 /admin）；
-          脚本会先探测可用性，避免直接撞上 503。 */}
+      {/* 静态 href 保证禁用 JS 时仍可发起 GitHub 授权（落点固定 /admin、
+          入口固定 console）；脚本会先探测可用性，避免直接撞上 503。 */}
       <a
         id="admin-github-login"
-        href="/api/v1/auth/github/start?redirect_to=%2Fadmin"
+        href="/api/v1/auth/github/start?redirect_to=%2Fadmin&amp;scope=console"
         class="console-btn console-btn--primary"
         style="margin-top: 10px;">用 GitHub 登录</a
       >
@@ -108,10 +109,52 @@ import ConsoleLayout from '../../layouts/ConsoleLayout.astro';
       </div>
     </section>
 
+    <section>
+      <h2 class="section-title">用邮箱密码登录</h2>
+      <p class="console-auth-note">
+        管理员账号设置过密码的，直接用邮箱 + 密码登录，不用等验证码。
+      </p>
+      <form id="admin-password-form">
+        <div class="search-bar" style="margin-top: 14px;">
+          <input
+            class="search-input"
+            name="email"
+            type="email"
+            inputmode="email"
+            autocomplete="email"
+            placeholder="admin@example.com"
+            aria-label="邮箱地址"
+            required
+          />
+          <input
+            class="search-input"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            minlength="8"
+            placeholder="密码"
+            aria-label="密码"
+            aria-describedby="admin-password-error"
+            style="flex: 0 1 180px;"
+            required
+          />
+          <button class="btn btn--primary" type="submit" id="admin-password-submit">密码登录</button>
+        </div>
+      </form>
+      <p
+        id="admin-password-error"
+        role="alert"
+        aria-live="polite"
+        style="min-height: 1.5em; margin: 10px 0 0; font-size: 13px;"></p>
+      <p class="console-auth-note">
+        还没设过密码？先用上面的验证码登录，再到前台的「账号设置」页设置密码；忘记密码也同样处理。
+      </p>
+    </section>
+
     <noscript>
       <div class="state state--error" style="margin-top: 24px;">
         <span class="state-icon state-icon--alert"></span>
-        <p>邮箱登录需要启用 JavaScript 才能发送与提交验证码；GitHub 登录可直接点击上方按钮跳转。</p>
+        <p>邮箱验证码与密码登录需要启用 JavaScript；GitHub 登录可直接点击上方按钮跳转。</p>
       </div>
     </noscript>
   </div>
@@ -122,14 +165,16 @@ import ConsoleLayout from '../../layouts/ConsoleLayout.astro';
     me,
     requestMagicLink,
     verifyMagicCode,
+    loginPassword,
     probeGithubLogin,
     githubStartUrl,
+    CONSOLE_SCOPE,
     AuthError,
   } from '../../lib/auth.ts';
 
   // 登录落点固定 /admin：后台登录只回后台首页，不透传任何 URL 参数，
-  // 也不允许借本页跳去前台路径（白名单里 /ops 不被接受，落回 / 会破坏
-  // 「登录后回到后台」的预期，所以干脆固定）。
+  // 也不允许借本页跳去前台路径。服务端 console 白名单只放行 /admin 与
+  // /admin/login（/ops 不在其中），落回 / 会破坏「登录后回到后台」的预期。
   const CONSOLE_REDIRECT = '/admin';
 
   const sessionNote = document.getElementById('admin-session-note') as HTMLElement | null;
@@ -145,20 +190,61 @@ import ConsoleLayout from '../../layouts/ConsoleLayout.astro';
   const githubLink = document.getElementById('admin-github-login') as HTMLAnchorElement | null;
   const githubNote = document.getElementById('admin-github-note') as HTMLElement | null;
 
+  // F-04 v0.6 邮箱 + 密码登录：落点固定 /admin（与验证码 / GitHub 同口径）。
+  // 错误文案来自后端（E-04-18 统一口径），message 可直接展示。
+  const passwordForm = document.getElementById('admin-password-form') as HTMLFormElement | null;
+  const passwordEmailInput = passwordForm?.querySelector<HTMLInputElement>('input[name="email"]') ?? null;
+  const passwordInput = passwordForm?.querySelector<HTMLInputElement>('input[name="password"]') ?? null;
+  const passwordSubmit = document.getElementById('admin-password-submit') as HTMLButtonElement | null;
+  const passwordError = document.getElementById('admin-password-error') as HTMLElement | null;
+
+  passwordForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!passwordEmailInput || !passwordInput || !passwordSubmit) return;
+    const email = passwordEmailInput.value.trim();
+    const password = passwordInput.value;
+    if (!email) {
+      passwordEmailInput.focus();
+      return;
+    }
+    if (password.length < 8) {
+      if (passwordError) passwordError.textContent = '密码至少 8 个字符。';
+      passwordInput.focus();
+      return;
+    }
+    passwordSubmit.disabled = true;
+    if (passwordError) passwordError.textContent = '';
+    try {
+      const result = await loginPassword(email, password, CONSOLE_REDIRECT, CONSOLE_SCOPE);
+      // 落点固定 /admin，scope=console 已写进会话；普通账号在服务端就会被拒。
+      window.location.assign(result.redirect_to || CONSOLE_REDIRECT);
+    } catch (err) {
+      passwordSubmit.disabled = false;
+      passwordInput.select();
+      if (passwordError) {
+        passwordError.textContent = err instanceof AuthError && err.message
+          ? err.message
+          : '登录失败，请稍后重试。';
+      }
+      console.error('[admin-login] password login failed', err);
+    }
+  });
+
   // 身份状态：仅用来自动放行 / 提示，不影响登录入口本身（探测失败静默）。
   void me()
     .then((user) => {
       if (!user) return;
-      if (user.role === 'admin') {
-        // 已经是管理员会话：不需要再登录，直接回后台。
+      if (user.role === 'admin' && user.scope === 'console') {
+        // 已经是「后台入口签发的管理员会话」：不需要再登录，直接回后台。
         window.location.replace(CONSOLE_REDIRECT);
         return;
       }
       if (sessionNote) {
         // textContent 防 XSS；账号名来自 /auth/me，不做任何 HTML 拼接。
+        // 覆盖两种情况：角色不是管理员，或会话不是从本入口签发的。
         sessionNote.textContent =
-          `当前已以「${user.display_name}」登录，该账号不是管理员；` +
-          '换管理员账号登录即可进入后台。';
+          `当前已以「${user.display_name}」登录，但这个会话没有后台权限；` +
+          '请用管理员账号在本页重新登录。';
       }
     })
     .catch(() => {
@@ -241,7 +327,7 @@ import ConsoleLayout from '../../layouts/ConsoleLayout.astro';
     if (codeError) codeError.textContent = '';
     codeInput?.focus();
     startResendCooldown(until);
-    void requestMagicLink(email, CONSOLE_REDIRECT).catch((err: unknown) => {
+    void requestMagicLink(email, CONSOLE_REDIRECT, CONSOLE_SCOPE).catch((err: unknown) => {
       console.error('[admin-login] magic-link failed', err);
     });
   }
@@ -322,13 +408,13 @@ import ConsoleLayout from '../../layouts/ConsoleLayout.astro';
 
   // GitHub 入口：静态 href 已可跳转；脚本先探测可用性，未配置/不可用时
   // 给出明确提示而不是让浏览器撞 503。
-  if (githubLink) githubLink.href = githubStartUrl(CONSOLE_REDIRECT);
+  if (githubLink) githubLink.href = githubStartUrl(CONSOLE_REDIRECT, CONSOLE_SCOPE);
 
   githubLink?.addEventListener('click', async (event) => {
     event.preventDefault();
     if (githubNote) githubNote.textContent = '正在检查 GitHub 登录是否可用…';
     try {
-      const result = await probeGithubLogin(CONSOLE_REDIRECT);
+      const result = await probeGithubLogin(CONSOLE_REDIRECT, CONSOLE_SCOPE);
       if (result.kind === 'redirect') {
         // opaqueredirect 读不到 Location：用浏览器导航重新发起该 URL 真正落地。
         window.location.assign(result.url);

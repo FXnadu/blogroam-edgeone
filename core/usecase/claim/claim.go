@@ -56,6 +56,20 @@ type Claim struct {
 	RejectReason      string
 }
 
+// MineItem 是「我认领的博客」列表投影：claims JOIN blogs，一次查询带出
+// 个人中心需要的展示字段，避免前端按 claim 逐条再查博客。
+type MineItem struct {
+	ClaimID   string
+	BlogID    string
+	BlogNo    int64
+	Name      string
+	SiteURL   string
+	FeedURL   string
+	IconURL   string
+	Status    Status
+	ClaimedAt int64
+}
+
 // ---- 领域错误（由入口层映射为 E-05xx / E-08xx 与 HTTP 状态）----
 
 var (
@@ -92,6 +106,9 @@ type Store interface {
 	Abandon(ctx context.Context, id, userID string, now int64) (bool, error)
 	// ListQueue 人工兜底队列（manual_review 优先，其次 pending），游标分页。
 	ListQueue(ctx context.Context, cursor string, limit int) ([]*Claim, error)
+	// ListMine 返回本人已认领的博客（status='claimed'），按认领时间倒序、
+	// 复合游标 (claimed_at, claim_id) 分页（个人中心「我的博客」）。
+	ListMine(ctx context.Context, userID, cursor string, limit int) ([]*MineItem, error)
 }
 
 // ChallengeVerifier 由服务端按 blogID 抓取 feed / 首页并判定 challenge
@@ -362,6 +379,11 @@ func (uc *UseCase) Revoke(ctx context.Context, id string, reason string) (*Claim
 // ListQueue 人工兜底队列（管理端 GET /admin/queues?type=claim）。
 func (uc *UseCase) ListQueue(ctx context.Context, cursor string, limit int) ([]*Claim, error) {
 	return uc.store.ListQueue(ctx, cursor, limit)
+}
+
+// ListMine 列出本人已认领的博客（个人中心「我的博客」）。
+func (uc *UseCase) ListMine(ctx context.Context, p *model.Principal, cursor string, limit int) ([]*MineItem, error) {
+	return uc.store.ListMine(ctx, p.ID.String(), cursor, limit)
 }
 
 // notify 写认领结果通知（F-11 / T-4.6）：channel=both、收件人 user:<id>、

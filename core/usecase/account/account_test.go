@@ -44,6 +44,7 @@ type fakeStore struct {
 	users    []*User
 	byGH     map[string]*User
 	byEmail  map[string]*User
+	pwHash   map[string]string // user_id → bcrypt 哈希（F-04 v0.6）
 }
 
 func newFakeStore() *fakeStore {
@@ -53,6 +54,7 @@ func newFakeStore() *fakeStore {
 		sessions: map[string]*sessionRow{},
 		byGH:     map[string]*User{},
 		byEmail:  map[string]*User{},
+		pwHash:   map[string]string{},
 	}
 }
 
@@ -228,6 +230,26 @@ func (f *fakeStore) BindEmail(_ context.Context, userID model.UserID, email stri
 	return nil, ErrBindForbidden
 }
 
+// ChangeEmail 覆盖已有邮箱（F-04 v0.11 换绑）；语义与 sqlite 实现保持一致。
+func (f *fakeStore) ChangeEmail(_ context.Context, userID model.UserID, email string, _ int64) (*User, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, u := range f.users {
+		if u.ID != userID {
+			continue
+		}
+		if owner, ok := f.byEmail[email]; ok && owner.ID != userID {
+			return nil, ErrBindConflict
+		}
+		delete(f.byEmail, u.Email)
+		u.Email, u.HasEmail = email, true
+		f.byEmail[email] = u
+		cp := *u
+		return &cp, nil
+	}
+	return nil, ErrBindForbidden
+}
+
 func (f *fakeStore) CreateSession(_ context.Context, s *Session) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -267,6 +289,69 @@ func (f *fakeStore) RevokeSession(_ context.Context, hash string, _ int64) (bool
 	}
 	row.revoked = true
 	return true, nil
+}
+
+// ---- F-04 v0.6 密码凭证：语义与 adapter/outbound/sqlite 保持一致 ----
+
+func (f *fakeStore) LookupCredentialByEmail(_ context.Context, email string) (*User, string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	u, ok := f.byEmail[email]
+	if !ok {
+		return nil, "", nil
+	}
+	cp := *u
+	return &cp, f.pwHash[u.ID.String()], nil
+}
+
+func (f *fakeStore) PasswordHashOf(_ context.Context, userID model.UserID) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, u := range f.users {
+		if u.ID == userID {
+			return f.pwHash[userID.String()], nil
+		}
+	}
+	return "", ErrBindForbidden
+}
+
+func (f *fakeStore) SetPasswordHash(_ context.Context, userID model.UserID, passwordHash string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, u := range f.users {
+		if u.ID == userID {
+			f.pwHash[userID.String()] = passwordHash
+			u.HasPassword = passwordHash != ""
+			return nil
+		}
+	}
+	return ErrBindForbidden
+}
+
+func (f *fakeStore) TouchLastLogin(context.Context, model.UserID, int64) error {
+	return nil
+}
+
+func (f *fakeStore) SetAvatarIfEmpty(ctx context.Context, userID model.UserID, avatarURL string) error {
+	for _, u := range f.users {
+		if u.ID == userID {
+			if u.AvatarURL == "" {
+				u.AvatarURL = avatarURL
+			}
+			return nil
+		}
+	}
+	return ErrBindForbidden
+}
+
+func (f *fakeStore) UpdateDisplayName(_ context.Context, userID model.UserID, displayName string) error {
+	for _, u := range f.users {
+		if u.ID == userID {
+			u.DisplayName = displayName
+			return nil
+		}
+	}
+	return ErrBindForbidden
 }
 
 var _ Store = (*fakeStore)(nil)
@@ -523,12 +608,14 @@ func TestSanitizeRedirectWhitelist(t *testing.T) {
 		{"/blogs/B1", "/blogs/B1", false},
 		{"/dashboard", "/dashboard", false},
 		{"/dashboard/feed", "/dashboard/feed", false},
-		{"/admin", "/admin", false},
-		{"/admin/queues", "/admin/queues", false},
+		// 2026-11-15 入口隔离：reader 白名单不再接受后台路径，
+		// 后台入口由 sanitizeRedirectFor(console) 单独放行。
+		{"/admin", "/", true},
+		{"/admin/queues", "/", true},
 		{"/submit", "/submit", false},
 		{"/submit?next=1", "/submit", false},
 		{"/following", "/following", false}, // F-13 关注页
-		{"/blocks", "/blocks", false},      // F-14 隐藏清单页
+		{"/blocks", "/blocks", false},       // F-14 隐藏清单页
 		{"/blocksfoo", "/", true},
 		{"/blocks/evil", "/", true}, // 精确路径，不接受子路径
 		{"/followingfoo", "/", true},
@@ -758,5 +845,36 @@ func TestGitHubStartRequiresConfiguredClient(t *testing.T) {
 	uc2 := newTestUC(newFakeStore(), nil, &fakeOutbox{})
 	if _, err := uc2.GitHubStart(context.Background(), "/"); !errors.Is(err, ErrOAuthNotConfigured) {
 		t.Fatalf("nil client must not panic: got %v", err)
+	}
+}
+
+// F-04 v0.9 头像外链消毒：只放行 http(s)，空串表示清除；伪协议、相对地址、
+// 含空白 / 引号 / 尖括号的注入形态与超长地址一律拒绝。
+func TestNormalizeAvatarURL(t *testing.T) {
+	long := "https://example.com/"
+	for i := 0; i < 500; i++ {
+		long += "a"
+	}
+	cases := []struct {
+		in   string
+		want string
+		ok   bool
+	}{
+		{"", "", true},
+		{"   ", "", true},
+		{" https://avatars.githubusercontent.com/u/1?v=4 ", "https://avatars.githubusercontent.com/u/1?v=4", true},
+		{"http://example.com/a.png", "http://example.com/a.png", true},
+		{"javascript:alert(1)", "", false},
+		{"data:image/png;base64,AAAA", "", false},
+		{"example.com/a.png", "", false},
+		{"https://exa mple.com/a.png", "", false},
+		{`https://example.com/"><script>`, "", false},
+		{long, "", false},
+	}
+	for _, c := range cases {
+		got, ok := normalizeAvatarURL(c.in)
+		if ok != c.ok || got != c.want {
+			t.Fatalf("normalizeAvatarURL(%q) = %q / %v, want %q / %v", c.in, got, ok, c.want, c.ok)
+		}
 	}
 }

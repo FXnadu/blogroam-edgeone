@@ -46,6 +46,7 @@ type fakeDirectory struct {
 	articles  map[model.BlogID][]*model.Article
 	names     map[model.BlogID]string
 	icons     map[model.BlogID]string
+	nos       map[model.BlogID]int64
 	lastQuery directory.ListQuery
 }
 
@@ -73,6 +74,15 @@ func (f *fakeDirectory) GetBlog(_ context.Context, id model.BlogID) (*directory.
 	return nil, directory.ErrNotFound
 }
 
+func (f *fakeDirectory) GetBlogByNo(_ context.Context, no int64) (*directory.BlogCard, error) {
+	for _, c := range f.cards {
+		if c.Blog.No == no {
+			return c, nil
+		}
+	}
+	return nil, directory.ErrNotFound
+}
+
 func (f *fakeDirectory) BlogArticles(_ context.Context, id model.BlogID, q directory.ListQuery) ([]*model.Article, error) {
 	f.lastQuery = q
 	items := f.articles[id]
@@ -89,6 +99,10 @@ func (f *fakeDirectory) NamesOf(_ context.Context, ids []model.BlogID) (map[mode
 
 func (f *fakeDirectory) IconsOf(_ context.Context, ids []model.BlogID) (map[model.BlogID]string, error) {
 	return f.icons, nil
+}
+
+func (f *fakeDirectory) NosOf(_ context.Context, ids []model.BlogID) (map[model.BlogID]int64, error) {
+	return f.nos, nil
 }
 
 // nowSec 是固定「当前时间」，保证断言稳定。

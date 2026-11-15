@@ -72,20 +72,48 @@ func NormalizeURL(raw string) (string, error) {
 	return u.String(), nil
 }
 
-// validateItemURL 校验条目 URL（F-10 §5 决策顺序第一关，E-10-03）：
-// 绝对 http/https + host 非空；host 是内网 IP 字面量时拒绝。
-func validateItemURL(raw string, guard *Guard) error {
-	u, err := url.Parse(strings.TrimSpace(raw))
+// hasUnsafeURLChars 判断 URL 里有没有会破坏 HTML 文本/属性上下文的字符。
+// 合法 URL 中这些字符本就应百分号编码（或根本不会出现），出现明文即视为
+// 不可信输入：例如 https://x/" onmouseover="... 会让下游 href="${url}"
+// 的引号越界，注入任意事件属性（X-04 S-05）。
+func hasUnsafeURLChars(s string) bool {
+	for _, r := range s {
+		if r < 0x20 || r == 0x7f || strings.ContainsRune("\"'<>\\` ", r) {
+			return true
+		}
+	}
+	return false
+}
+
+// checkedExternalURL 校验并原样返回可安全展示的绝对 http(s) URL。
+// 按 E-10-12「展示永远用源原样 url」，这里不做大小写/端口/参数归一化，
+// 只拒绝：非 http(s)、host 为空、内网 IP 字面量（guard 非 nil 时）、
+// 以及未编码的 HTML 危险字符。调用方拿到错误时应丢弃该值而非改写它。
+func checkedExternalURL(raw string, guard *Guard) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	u, err := url.Parse(trimmed)
 	if err != nil {
-		return fmt.Errorf("rss: 条目 URL 无法解析: %w", err)
+		return "", fmt.Errorf("rss: URL 无法解析: %w", err)
 	}
 	if !u.IsAbs() || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
-		return fmt.Errorf("rss: 条目 URL 非绝对 http(s) 地址: %q", raw)
+		return "", fmt.Errorf("rss: URL 非绝对 http(s) 地址: %q", raw)
+	}
+	if hasUnsafeURLChars(trimmed) {
+		return "", fmt.Errorf("rss: URL 含未编码的 HTML 危险字符: %q", raw)
 	}
 	if guard != nil {
 		if err := guard.CheckHostLiteral(u.Hostname()); err != nil {
-			return err
+			return "", err
 		}
 	}
-	return nil
+	return trimmed, nil
+}
+
+// validateItemURL 校验条目 URL（F-10 §5 决策顺序第一关，E-10-03）：
+// 绝对 http/https + host 非空 + 无 HTML 危险字符；host 是内网 IP
+// 字面量时拒绝。保留单返回值签名供既有测试调用；解析层用
+// checkedExternalURL 拿回校验过的原样 URL。
+func validateItemURL(raw string, guard *Guard) error {
+	_, err := checkedExternalURL(raw, guard)
+	return err
 }

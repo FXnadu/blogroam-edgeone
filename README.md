@@ -114,7 +114,7 @@ done                                                                            
 | T-3.5 前端 | ✅ Astro 外壳 + 岛屿 CSR；`api.ts` 已接真实 `/api/v1/*`（mock 需 PUBLIC_USE_MOCK=1 显式开启） |
 | T-3.6 API 响应缓存 | ✅ LRU（2000 条 / 32MB）+ 45s TTL；`X-Cache: hit/miss`；四态日志 `cache=hit\|miss\|expired\|invalidated`（F-12 §9）；serve 轮询 crawl_runs 失效 |
 | T-4.x 认领与入驻 | ✅ 入驻三项自动检查 / 审核流（通过即认领）/ `SingleOwnerPolicy` / 服务端验证码判定 / 定期复查解除 / feed 自改 / 通知入队 / 博主面板改资料 |
-| T-5.1 管理员后台 | ✅ `/admin/*` 全组 `role=admin` 鉴权、统计四口径、审核队列、异常源处理；前端 `/admin` 已对齐真实接口 |
+| T-5.1 管理员后台 | ✅ `/admin/*` 全组 `role=admin` 鉴权、统计四口径、审核队列、异常源处理；前端 `/admin` 已对齐真实接口（**2026-11-15 补注**：鉴权已升级为 `role=admin && scope=console`，后台登录页改为 `/admin/login`，前台零后台入口；见 `docs/横切/X-04 S-11`） |
 | T-5.2 备份 | ✅ `admin backup`（VACUUM INTO）+ 每日 timer + 保留 7 天；**本地恢复演练已完成并留痕**（`docs/验收/恢复演练记录.md`），生产环境演练待做 |
 | T-5.5 运维 CLI | ✅ migrate / add-source / backup / verify-backup / verify-source / retry / list-abnormal / edit / set-role 九个子命令 |
 | T-7.1 关注后端 | ✅ `follows` 表（0005）+ `follow` 用例 / 仓储 + 5 个 `/api/v1/following*` 端点（幂等、上限、下架边界、用户隔离）；`FOLLOW_MAX_COUNT` |

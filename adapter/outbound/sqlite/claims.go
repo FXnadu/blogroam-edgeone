@@ -183,6 +183,49 @@ WHERE id = ? AND user_id = ? AND status IN ('pending', 'manual_review')`, id, us
 	return n > 0, nil
 }
 
+// ListMine 返回本人已认领的博客（个人中心「我的博客」）。
+// 认领时间取 verified_at（自动验证 / 人工通过都会写入），历史行为空时回落
+// created_at；排序与游标共用同一表达式，翻页不重不漏。
+func (s *ClaimStore) ListMine(ctx context.Context, userID, cursor string, limit int) ([]*claim.MineItem, error) {
+	if limit <= 0 || limit > 100 {
+		limit = 30
+	}
+	q := `SELECT c.id, c.blog_id, b.no, b.name, b.site_url, b.feed_url, b.icon_url,
+	COALESCE(c.verified_at, c.created_at) AS claimed_at, c.status
+FROM claims c
+JOIN blogs b ON b.id = c.blog_id
+WHERE c.user_id = ? AND c.status = 'claimed'`
+	args := []any{userID}
+	if at, id, ok := port.DecodeCursor(cursor); ok {
+		q += ` AND (COALESCE(c.verified_at, c.created_at) < ?
+			OR (COALESCE(c.verified_at, c.created_at) = ? AND c.id < ?))`
+		args = append(args, at, at, id)
+	}
+	q += ` ORDER BY claimed_at DESC, c.id DESC LIMIT ?`
+	args = append(args, limit)
+
+	rows, err := s.db.Read().QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, fmt.Errorf("list my claims: %w", err)
+	}
+	defer rows.Close()
+
+	out := []*claim.MineItem{}
+	for rows.Next() {
+		var it claim.MineItem
+		var no sql.NullInt64
+		var icon sql.NullString
+		if err := rows.Scan(&it.ClaimID, &it.BlogID, &no, &it.Name, &it.SiteURL,
+			&it.FeedURL, &icon, &it.ClaimedAt, &it.Status); err != nil {
+			return nil, err
+		}
+		it.BlogNo = no.Int64
+		it.IconURL = icon.String
+		out = append(out, &it)
+	}
+	return out, rows.Err()
+}
+
 // ListQueue 人工兜底队列（manual_review 与 pending），复合 cursor 翻页。
 func (s *ClaimStore) ListQueue(ctx context.Context, cursor string, limit int) ([]*claim.Claim, error) {
 	if limit <= 0 || limit > 100 {

@@ -103,14 +103,17 @@ export async function fetchFollowing(
   return followFetch<FollowingResponse>(`${BASE}?${params.toString()}`);
 }
 
-/** GET /api/v1/following/articles：关注更新流（按发布时间倒序）。 */
+/** GET /api/v1/following/articles：关注更新流（按发布时间倒序）；blogId 非空时只返回该博客。 */
 export async function fetchFollowingArticles(
   cursor: string | null = null,
-  limit: number = 30
+  limit: number = 30,
+  blogId: string | null = null
 ): Promise<FollowingArticlesResponse> {
   if (USE_MOCK) {
     const data = await mockJson<FollowingArticlesResponse>('following-articles');
-    const items = data.items.filter((item) => !mockUnfollowed.has(item.blog_id));
+    const items = data.items.filter(
+      (item) => !mockUnfollowed.has(item.blog_id) && (!blogId || item.blog_id === blogId)
+    );
     return {
       items,
       next_cursor: null,
@@ -119,6 +122,7 @@ export async function fetchFollowingArticles(
   }
   const params = new URLSearchParams();
   if (cursor) params.set('cursor', cursor);
+  if (blogId) params.set('blog_id', blogId);
   params.set('limit', String(limit));
   return followFetch<FollowingArticlesResponse>(`${BASE}/articles?${params.toString()}`);
 }

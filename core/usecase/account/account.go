@@ -32,45 +32,55 @@ type User struct {
 	ID          model.UserID
 	DisplayName string
 	Email       string
+	AvatarURL   string // 外链头像；空串 = 用昵称首字（F-04 v0.9）
 	Role        model.Role
 	Status      model.AccountStatus
 	HasGitHub   bool // 已绑定 GitHub（F-04 v0.2）
 	HasEmail    bool // 已绑定邮箱（F-04 v0.2）
+	HasPassword bool // 已设置密码（F-04 v0.6）；哈希本身不经本视图流转
 }
 
 // Session 是一条待写入的会话记录；ID 由 Store 生成（用例不依赖 idgen）。
 // TokenHash 只存哈希，明文只在 cookie 里出现一次（X-04 S-02）。
+// Scope 是签发入口（reader / console），与凭证里的 Scope 一致，见 0008。
 type Session struct {
 	ID        string
 	UserID    model.UserID
 	TokenHash string
 	CreatedAt int64
 	ExpiresAt int64
+	Scope     model.SessionScope
 }
 
 // OAuthState 是 oauth_states 表在本能力内的视图；Verifier 明文，仅此一处。
+// Scope 随一次性 state 持久化：回调时从 state 读，客户端不能在回调阶段
+// 把 reader 凭证改成 console 凭证（反之亦然）。
 type OAuthState struct {
 	StateHash  string
 	Verifier   string
 	RedirectTo string
 	CreatedAt  int64
 	ExpiresAt  int64
+	Scope      model.SessionScope
 }
 
-// MagicLink 是 magic_links 表在本能力内的视图。
+// MagicLink 是 magic_links 表在本能力内的视图。Scope 与 OAuthState 同理，
+// 随验证码凭证持久化，验证时不受请求体影响。
 type MagicLink struct {
 	TokenHash  string
 	Email      string
 	RedirectTo string
 	CreatedAt  int64
 	ExpiresAt  int64
+	Scope      model.SessionScope
 }
 
 // GitHubIdentity 是 GitHub /user 返回的身份（客户端归一化后交给用例）。
 type GitHubIdentity struct {
-	ID    string // github numeric id（字符串化，入库去空格）
-	Login string // 用作 display_name
-	Email string // 主邮箱（小写归一，可空）
+	ID        string // github numeric id（字符串化，入库去空格）
+	Login     string // 用作 display_name
+	Email     string // 主邮箱（小写归一，可空）
+	AvatarURL string // GitHub 头像外链（F-04 v0.9，可空）
 }
 
 // ConsumeResult 是一次性凭证条件更新的结果，供用例映射 E-04-xx。
@@ -102,6 +112,21 @@ var (
 	ErrBindConflict     = errors.New("account: bind conflict")     // E-04-16：目标身份已被另一账号占用
 	ErrBindAlready      = errors.New("account: already bound")     // E-04-17：当前账号已绑定该方式
 	ErrBindForbidden    = errors.New("account: bind forbidden")    // E-04-10：未登录 / 会话与凭证不匹配
+
+	// F-04 v0.6 密码登录（2026-11-15 用户裁决：登录不能只靠邮箱收信）。
+	// ErrPasswordLogin 对外**不区分**账号不存在 / 未设密码 / 密码错误三种
+	// 情形（401 统一文案），并在用例层用一次哑哈希比较抹平时序差，防枚举。
+	ErrPasswordLogin = errors.New("account: password login failed")  // E-04-18
+	ErrPasswordWeak  = errors.New("account: password weak")          // E-04-19：长度 / 形态不达标
+	ErrPasswordWrong = errors.New("account: current password wrong") // E-04-20：改密时旧密码校验失败
+
+	// F-04 v0.7 账号资料：昵称由用户自填（首字即头像），空 / 超长 / 含控制字符拒绝。
+	ErrDisplayNameInvalid = errors.New("account: display name invalid") // E-04-21
+
+	// 2026-11-15 前后台入口隔离：账号共用一份数据库，但管理员不能在前台登录、
+	// 普通账号不能从后台入口登录。两个错误分开，前台文案不提后台（零提及）。
+	ErrReaderScopeForbidden  = errors.New("account: admin cannot sign in from reader entry")      // E-04-22
+	ErrConsoleScopeForbidden = errors.New("account: non-admin cannot sign in from console entry") // E-04-23
 )
 
 // ---- 端口 ----
@@ -123,6 +148,28 @@ type Store interface {
 	// 目标身份被占用返回 ErrBindConflict；当前账号已有该身份返回 ErrBindAlready。
 	BindGitHub(ctx context.Context, userID model.UserID, githubID string, now int64) (*User, error)
 	BindEmail(ctx context.Context, userID model.UserID, email string, now int64) (*User, error)
+	// ChangeEmail 覆盖当前账号的邮箱（F-04 v0.11 换绑）：与 BindEmail 的区别
+	// 是允许已有邮箱被替换。目标邮箱被其它账号占用返回 ErrBindConflict，
+	// 账号不存在返回 ErrBindForbidden。
+	ChangeEmail(ctx context.Context, userID model.UserID, email string, now int64) (*User, error)
+	// ---- F-04 v0.6 密码凭证 ----
+	// LookupCredentialByEmail 返回邮箱账号与其密码哈希；账号不存在 user 为
+	// nil，未设密码哈希为空串。哈希只在本包与 Store 之间流转，绝不入日志。
+	LookupCredentialByEmail(ctx context.Context, email string) (*User, string, error)
+	// PasswordHashOf 取当前账号的密码哈希（空串 = 未设置；账号不存在返回
+	// ErrBindForbidden，与绑定入口同口径）。
+	PasswordHashOf(ctx context.Context, userID model.UserID) (string, error)
+	// SetPasswordHash 覆盖写入新密码哈希；账号不存在返回 ErrBindForbidden。
+	// 不动 last_login_at（设置密码不是登录）。
+	SetPasswordHash(ctx context.Context, userID model.UserID, passwordHash string) error
+	// TouchLastLogin 只更新 last_login_at（密码登录路径；GitHub / 邮箱登录
+	// 在 Ensure 内更新）。账号不存在返回 ErrBindForbidden。
+	TouchLastLogin(ctx context.Context, userID model.UserID, now int64) error
+	// UpdateDisplayName 覆盖昵称（F-04 v0.7）；账号不存在返回 ErrBindForbidden。
+	UpdateDisplayName(ctx context.Context, userID model.UserID, displayName string) error
+	// SetAvatarIfEmpty 仅在当前头像为空时写入（F-04 v0.9 GitHub 头像补位，
+	// 不覆盖已有地址；v0.10 起不再接受用户手动填写）。账号不存在返回 ErrBindForbidden。
+	SetAvatarIfEmpty(ctx context.Context, userID model.UserID, avatarURL string) error
 	CreateSession(ctx context.Context, s *Session) error
 	PrincipalByToken(ctx context.Context, tokenHash string, now int64) (*Principal, error)
 	RevokeSession(ctx context.Context, tokenHash string, now int64) (bool, error)
@@ -164,6 +211,16 @@ const (
 	accountPath        = "/account"
 )
 
+// NormalizeScope 把任意输入收敛成合法入口：除 console 外一律 reader。
+// 旧会话 / 旧凭证 / 测试里漏填的零值都按 reader 处理——宁可失去后台权限，
+// 也不能因为一个空值意外放行管理端。
+func NormalizeScope(scope model.SessionScope) model.SessionScope {
+	if scope == model.ScopeConsole {
+		return model.ScopeConsole
+	}
+	return model.ScopeReader
+}
+
 // bindRedirect 生成只能由服务端写入的绑定凭证落点。
 func bindRedirect(kind, userID string) string {
 	return bindRedirectPrefix + kind + "/" + userID
@@ -180,7 +237,7 @@ func parseBindRedirect(raw string) (kind, userID string, ok bool) {
 		return "", "", false
 	}
 	kind, userID = rest[:i], rest[i+1:]
-	if (kind != "github" && kind != "email") || !validUserID(userID) {
+	if (kind != "github" && kind != "email" && kind != "email_change") || !validUserID(userID) {
 		return "", "", false
 	}
 	return kind, userID, true
@@ -269,20 +326,27 @@ type LoginResult struct {
 
 // ---- GitHub OAuth ----
 
-// GitHubStart 生成 state + PKCE verifier，持久化 state（只存哈希）并返回授权页地址。
+// GitHubStart 是读者入口的便捷包装（scope=reader）；后台入口用 GitHubStartFor。
 // 凭据缺失时返回 ErrOAuthNotConfigured（明确错误，不 panic）。
 func (uc *UseCase) GitHubStart(ctx context.Context, redirectTo string) (string, error) {
-	clean, rejected := sanitizeRedirect(redirectTo)
+	return uc.GitHubStartFor(ctx, redirectTo, model.ScopeReader)
+}
+
+// GitHubStartFor 按入口净化落点，并把 scope 写进一次性 state。scope 只在
+// 发起授权时由服务端决定；回调阶段从 state 读回，客户端无法改写入口。
+func (uc *UseCase) GitHubStartFor(ctx context.Context, redirectTo string, scope model.SessionScope) (string, error) {
+	scope = NormalizeScope(scope)
+	clean, rejected := sanitizeRedirectFor(redirectTo, scope)
 	if rejected {
 		warn(ctx, "auth_redirect_rejected", "redirect_rejected")
 	}
-	return uc.startOAuth(ctx, clean)
+	return uc.startOAuth(ctx, clean, scope)
 }
 
 // startOAuth 是 GitHub 授权起点的公共尾部：生成 state + PKCE verifier →
 // 持久化 state（只存哈希）→ 返回授权页地址。redirectTo 必须已由调用方
 // 净化（公开入口）或由服务端构造（绑定入口），本函数不再做白名单判定。
-func (uc *UseCase) startOAuth(ctx context.Context, redirectTo string) (string, error) {
+func (uc *UseCase) startOAuth(ctx context.Context, redirectTo string, scope model.SessionScope) (string, error) {
 	if uc.github == nil || !uc.github.Configured() {
 		return "", ErrOAuthNotConfigured
 	}
@@ -301,6 +365,7 @@ func (uc *UseCase) startOAuth(ctx context.Context, redirectTo string) (string, e
 		RedirectTo: redirectTo,
 		CreatedAt:  now,
 		ExpiresAt:  now + int64(uc.cfg.OAuthStateTTL.Seconds()),
+		Scope:      NormalizeScope(scope),
 	}); err != nil {
 		return "", fmt.Errorf("account: persist oauth state: %w", err)
 	}
@@ -371,7 +436,9 @@ func (uc *UseCase) GitHubCallbackFor(ctx context.Context, code, state, actorID s
 	if err != nil {
 		return nil, fmt.Errorf("account: ensure github user: %w", err)
 	}
-	return uc.issueSession(ctx, user, st.RedirectTo)
+	// F-04 v0.9：空头像账号用 GitHub 头像补默认值；用户填过的地址不覆盖。
+	uc.adoptGitHubAvatar(ctx, user, id.AvatarURL)
+	return uc.issueSession(ctx, user, st.RedirectTo, st.Scope)
 }
 
 // ---- 邮箱魔法链接 ----
@@ -380,15 +447,22 @@ func (uc *UseCase) GitHubCallbackFor(ctx context.Context, code, state, actorID s
 // 无论邮箱是否已有账号都返回同样的结果（防枚举，E-04-06）；outbox 写失败
 // 不阻塞申请（E-04-07 / UC-04-08），仅记日志且日志不含邮箱明文。
 func (uc *UseCase) RequestMagicLink(ctx context.Context, rawEmail, redirectTo string) error {
+	return uc.RequestMagicLinkFor(ctx, rawEmail, redirectTo, model.ScopeReader)
+}
+
+// RequestMagicLinkFor 与 GitHubStartFor 同理：scope 写进一次性凭证，验证
+// 验证码时从凭证读回，请求体无法把 reader 凭证升级成 console 凭证。
+func (uc *UseCase) RequestMagicLinkFor(ctx context.Context, rawEmail, redirectTo string, scope model.SessionScope) error {
 	email := normalizeEmail(rawEmail)
 	if !validEmail(email) {
 		return ErrInvalidEmail
 	}
-	clean, rejected := sanitizeRedirect(redirectTo)
+	scope = NormalizeScope(scope)
+	clean, rejected := sanitizeRedirectFor(redirectTo, scope)
 	if rejected {
 		warn(ctx, "auth_redirect_rejected", "redirect_rejected")
 	}
-	return uc.issueMagicLink(ctx, email, clean)
+	return uc.issueMagicLink(ctx, email, clean, scope)
 }
 
 // RequestEmailBind 在**已登录**会话下申请把邮箱绑定为第二种登录方式。
@@ -402,12 +476,13 @@ func (uc *UseCase) RequestEmailBind(ctx context.Context, actorID, rawEmail strin
 	if !validEmail(email) {
 		return ErrInvalidEmail
 	}
-	return uc.issueMagicLink(ctx, email, bindRedirect("email", actorID))
+	return uc.issueMagicLink(ctx, email, bindRedirect("email", actorID), model.ScopeReader)
 }
 
 // issueMagicLink 是申请魔法链接的公共尾部：写 magic_links（只存哈希）→ 入 outbox。
 // redirectTo 必须已由调用方净化或由服务端构造，本函数不再做白名单判定。
-func (uc *UseCase) issueMagicLink(ctx context.Context, email, redirectTo string) error {
+// 绑定凭证不签发会话，scope 固定 reader（仅作完整记录）。
+func (uc *UseCase) issueMagicLink(ctx context.Context, email, redirectTo string, scope model.SessionScope) error {
 	token, tokenHash, err := newSecret()
 	if err != nil {
 		return err
@@ -420,6 +495,7 @@ func (uc *UseCase) issueMagicLink(ctx context.Context, email, redirectTo string)
 		RedirectTo: redirectTo,
 		CreatedAt:  now,
 		ExpiresAt:  expires,
+		Scope:      NormalizeScope(scope),
 	}); err != nil {
 		return fmt.Errorf("account: persist magic link: %w", err)
 	}
@@ -558,7 +634,7 @@ func (uc *UseCase) finishMagicLink(ctx context.Context, ml *MagicLink, actorID s
 	if err != nil {
 		return nil, fmt.Errorf("account: ensure email user: %w", err)
 	}
-	return uc.issueSession(ctx, user, ml.RedirectTo)
+	return uc.issueSession(ctx, user, ml.RedirectTo, ml.Scope)
 }
 
 // CodeOfTokenHash 由 token_hash 派生 6 位数字验证码（F-04 v0.4）：取
@@ -620,14 +696,85 @@ func (uc *UseCase) Logout(ctx context.Context, token string) error {
 	return nil
 }
 
+// UpdateDisplayName 修改当前账号昵称（F-04 v0.7）。昵称首字就是页面头像，
+// 因此只做最小收敛：去首尾空白、1..40 字符、拒绝控制字符；不校验重名。
+func (uc *UseCase) UpdateDisplayName(ctx context.Context, userID, raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if name == "" || utf8.RuneCountInString(name) > maxDisplayNameRunes {
+		return "", ErrDisplayNameInvalid
+	}
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f {
+			return "", ErrDisplayNameInvalid
+		}
+	}
+	if err := uc.store.UpdateDisplayName(ctx, model.UserID(userID), name); err != nil {
+		return "", fmt.Errorf("account: update display name: %w", err)
+	}
+	return name, nil
+}
+
+// adoptGitHubAvatar 用 GitHub 返回的头像给空头像账号补默认值（F-04 v0.9）。
+// 用户自己填过的地址优先，任何失败都只记日志、不影响登录主链路。
+func (uc *UseCase) adoptGitHubAvatar(ctx context.Context, user *User, raw string) {
+	if user == nil || user.AvatarURL != "" {
+		return
+	}
+	avatar, ok := normalizeAvatarURL(raw)
+	if !ok {
+		return
+	}
+	if err := uc.store.SetAvatarIfEmpty(ctx, user.ID, avatar); err != nil {
+		slog.WarnContext(ctx, "auth_avatar_adopt_failed", "feature", "F-04",
+			"auth", "avatar_adopt_failed", "user_id", user.ID.String())
+		return
+	}
+	user.AvatarURL = avatar
+}
+
+// maxAvatarURLLen 是头像外链的长度上限；超长地址在展示端也没有意义。
+const maxAvatarURLLen = 500
+
+// normalizeAvatarURL 校验并归一化头像外链：只放行 http(s) 绝对地址，
+// 拒绝控制字符、空白、引号与尖括号（避免落库后在 HTML 属性位构成注入），
+// 以及 data: / javascript: 等伪协议。空串表示清除头像。
+func normalizeAvatarURL(raw string) (string, bool) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", true
+	}
+	if len(s) > maxAvatarURLLen || strings.ContainsAny(s, "\"'<>`\\ \r\n\t") {
+		return "", false
+	}
+	u, err := url.Parse(s)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return "", false
+	}
+	return s, true
+}
+
 // ---- 内部 ----
 
 // issueSession 生成 session token（明文只返回一次）、写库（只存哈希）并组装结果。
-func (uc *UseCase) issueSession(ctx context.Context, user *User, redirectTo string) (*LoginResult, error) {
+// scope 来自服务端签发凭证时记录的入口，不接受客户端在最后一步覆盖。
+//
+// 入口隔离（2026-11-15）：管理员账号（role=admin）只能拿 console 会话，
+// 普通账号只能拿 reader 会话。会话写库时带上 scope，管理端 requireAdmin
+// 会同时校验 role 与 scope——这是服务端权限边界，不是前端隐藏按钮。
+func (uc *UseCase) issueSession(ctx context.Context, user *User, redirectTo string, scope model.SessionScope) (*LoginResult, error) {
 	if user == nil || user.Status != model.AccountActive {
 		return nil, ErrUnauthenticated
 	}
-	clean, rejected := sanitizeRedirect(redirectTo)
+	scope = NormalizeScope(scope)
+	if scope == model.ScopeConsole && user.Role != model.RoleAdmin {
+		warn(ctx, "auth_scope_rejected", "console_requires_admin")
+		return nil, ErrConsoleScopeForbidden
+	}
+	if scope == model.ScopeReader && user.Role == model.RoleAdmin {
+		warn(ctx, "auth_scope_rejected", "reader_rejects_admin")
+		return nil, ErrReaderScopeForbidden
+	}
+	clean, rejected := sanitizeRedirectFor(redirectTo, scope)
 	if rejected {
 		warn(ctx, "auth_redirect_rejected", "redirect_rejected")
 	}
@@ -642,19 +789,22 @@ func (uc *UseCase) issueSession(ctx context.Context, user *User, redirectTo stri
 		TokenHash: tokenHash,
 		CreatedAt: now,
 		ExpiresAt: expires,
+		Scope:     scope,
 	}); err != nil {
 		return nil, fmt.Errorf("account: create session: %w", err)
 	}
 	slog.InfoContext(ctx, "auth_login_succeeded", "feature", "F-04", "auth", "login",
-		"user_id", user.ID.String(), "role", string(user.Role))
+		"user_id", user.ID.String(), "role", string(user.Role), "scope", string(scope))
 	return &LoginResult{
 		Token:      token,
 		ExpiresAt:  expires,
 		RedirectTo: clean,
 		Principal: &Principal{
 			ID: user.ID, DisplayName: user.DisplayName, Email: user.Email,
-			Role: user.Role, Status: user.Status,
+			AvatarURL: user.AvatarURL,
+			Role:      user.Role, Status: user.Status, Scope: scope,
 			HasGitHub: user.HasGitHub, HasEmail: user.HasEmail,
+			HasPassword: user.HasPassword,
 		},
 	}, nil
 }
@@ -719,10 +869,24 @@ func clampName(s string) string {
 	return s
 }
 
-// sanitizeRedirect 只接受站内相对路径白名单；非法一律回落 "/"（E-04-12）。
-// 拒绝绝对 URL、`//`、反斜杠与控制字符；返回清洗后的 path（丢弃 query/fragment）。
+// sanitizeRedirect 是读者入口的白名单（scope=reader）；保留单参数签名，
+// 供既有调用方与单测使用。后台入口走 sanitizeRedirectFor。
 func sanitizeRedirect(raw string) (clean string, rejected bool) {
-	const fallback = "/"
+	return sanitizeRedirectFor(raw, model.ScopeReader)
+}
+
+// sanitizeRedirectFor 按入口分化站内相对路径白名单（E-04-12）：
+//   - reader  只回落到前台路径，/admin* 一律拒绝（前台不再有通往后台的落点）；
+//   - console 只允许 /admin 与 /admin/login，其余一律回落 /admin。
+//
+// 拒绝绝对 URL、`//`、反斜杠与控制字符；返回清洗后的 path（丢弃 query/fragment）。
+// 绑定意图前缀是服务端内部编码，公开入口（含 %2F 之类编码形态）一律拒绝：
+// 否则攻击者可伪造「把攻击者邮箱绑定到受害者账号」的一次性凭证（账号接管）。
+func sanitizeRedirectFor(raw string, scope model.SessionScope) (clean string, rejected bool) {
+	fallback := "/"
+	if scope == model.ScopeConsole {
+		fallback = "/admin"
+	}
 	if raw == "" {
 		return fallback, false
 	}
@@ -740,19 +904,21 @@ func sanitizeRedirect(raw string) (clean string, rejected bool) {
 	if path == "" {
 		path = "/"
 	}
-	// 绑定意图前缀是服务端内部编码，公开入口（含 %2F 之类编码形态）一律拒绝：
-	// 否则攻击者可伪造「把攻击者邮箱绑定到受害者账号」的一次性凭证（账号接管）。
 	if strings.HasPrefix(path, bindRedirectPrefix) {
 		return fallback, true
 	}
-	allowed := path == "/" ||
-		path == accountPath || // F-04 v0.2 账号页（精确路径；/account/* 不接受）
-		path == "/following" || // F-13 关注页（精确路径）
-		path == "/blocks" || // F-14 隐藏清单页（精确路径）
-		path == "/blogs" || strings.HasPrefix(path, "/blogs/") ||
-		path == "/dashboard" || strings.HasPrefix(path, "/dashboard/") ||
-		path == "/admin" || strings.HasPrefix(path, "/admin/") ||
-		path == "/submit" || strings.HasPrefix(path, "/submit/")
+	var allowed bool
+	if scope == model.ScopeConsole {
+		allowed = path == "/admin" || path == "/admin/login"
+	} else {
+		allowed = path == "/" ||
+			path == accountPath || // F-04 v0.2 账号页（精确路径；/account/* 不接受）
+			path == "/following" || // F-13 关注页（精确路径）
+			path == "/blocks" || // F-14 隐藏清单页（精确路径）
+			path == "/blogs" || strings.HasPrefix(path, "/blogs/") ||
+			path == "/dashboard" || strings.HasPrefix(path, "/dashboard/") ||
+			path == "/submit" || strings.HasPrefix(path, "/submit/")
+	}
 	if !allowed {
 		return fallback, true
 	}

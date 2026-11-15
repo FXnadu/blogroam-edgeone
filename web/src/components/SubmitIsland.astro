@@ -8,52 +8,82 @@
 ---
 
 <div id="apply-app">
-  <div id="apply-guest" class="state" style="display: none;">
-    <span class="state-icon state-icon--dots"></span>
-    <p><strong>提交入驻需要先登录</strong></p>
-    <p>只逛文章不用账号；提交博客、查看审核结果和管理自己的 feed 才需要登录。</p>
-    <p><a href="/login?redirect_to=/submit">去登录</a>（首次登录会自动建好账号）</p>
+  <div id="apply-guest" class="apply-access" style="display: none;">
+    <span class="apply-access-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+        <path d="M12 5v14M5 12h14"></path>
+      </svg>
+    </span>
+    <h2>先登录，再提交博客</h2>
+    <p>首次登录自动创建账号，提交后可在这里查看审核进度。</p>
+    <a class="btn btn--primary apply-button" href="/login?redirect_to=/submit">去登录</a>
   </div>
 
   <div id="apply-fatal" class="state state--error" style="display: none;">
     <span class="state-icon state-icon--alert"></span>
     <p id="apply-fatal-text">暂时无法确认登录状态，请稍后重试。</p>
-    <button id="apply-fatal-retry" class="btn" type="button">重新加载</button>
+    <button id="apply-fatal-retry" class="btn apply-button" type="button">重新加载</button>
   </div>
 
   <div id="apply-main" style="display: none;">
-    <section class="apply-panel">
-      <h2 class="section-title" id="apply-form-title" style="margin-top: 0;">填写博客资料</h2>
-      <p class="field-hint">
-        提交后会当场检查站点可达、Feed 可解析且至少有一篇文章；通过才进入人工审核。
-        <strong>标签由文章自动生成，这里不用填。</strong>
-      </p>
+    <section class="apply-panel" aria-labelledby="apply-form-title">
+      <div class="apply-section-head">
+        <p class="apply-eyebrow">Blog details</p>
+        <h2 class="apply-title" id="apply-form-title">填写博客资料</h2>
+      </div>
 
       <form id="apply-form" novalidate>
         <div class="apply-grid">
           <label class="apply-field">
             <span class="apply-label">博客名称 <em>必填</em></span>
-            <input class="apply-input" name="blog_name" type="text" maxlength="100" placeholder="例如：某某的独立博客" required />
+            <span class="apply-control">
+              <input class="apply-input" name="blog_name" type="text" maxlength="100" placeholder="例如：某某的独立博客" required />
+            </span>
           </label>
           <label class="apply-field">
             <span class="apply-label">作者名 <em>选填</em></span>
-            <input class="apply-input" name="author_name" type="text" maxlength="100" placeholder="怎么称呼你" />
-          </label>
-          <label class="apply-field">
-            <span class="apply-label">站点地址 <em>必填</em></span>
-            <input class="apply-input" name="site_url" type="url" inputmode="url" placeholder="https://example.com" required />
-          </label>
-          <label class="apply-field">
-            <span class="apply-label">Feed 地址 <em>必填</em></span>
-            <input class="apply-input" name="feed_url" type="url" inputmode="url" placeholder="https://example.com/feed.xml" required />
+            <span class="apply-control">
+              <input class="apply-input" name="author_name" type="text" maxlength="100" placeholder="怎么称呼你" />
+            </span>
           </label>
           <label class="apply-field apply-field--wide">
+            <span class="apply-label">站点地址 <em>必填</em></span>
+            <span class="apply-control">
+              <input class="apply-input" name="site_url" type="url" inputmode="url" placeholder="https://example.com" required />
+            </span>
+          </label>
+          <label class="apply-field apply-field--wide">
+            <span class="apply-label">Feed 地址 <em>必填</em></span>
+            <span class="apply-control">
+              <input class="apply-input" name="feed_url" type="url" inputmode="url" placeholder="https://example.com/feed.xml" required />
+            </span>
+          </label>
+          <label class="apply-field">
+            <span class="apply-label">博客类型 <em>选填</em></span>
+            <span class="apply-control">
+              <input class="apply-input" name="blog_type" type="text" maxlength="40" placeholder="例如：技术随笔、生活记录" />
+            </span>
+          </label>
+          <label class="apply-field">
+            <span class="apply-label">博客标签 <em>选填</em></span>
+            <span class="apply-control">
+              <input class="apply-input" name="blog_tags" type="text" maxlength="120" placeholder="用逗号分隔，例如：Go, 前端, 随笔" />
+            </span>
+          </label>
+          <p class="field-hint apply-field--wide">
+            这两项描述博客本身，由你填写、审核时可修正；文章里的标签仍会从 Feed 自动汇总，不用填。
+          </p>
+          <label class="apply-field apply-field--wide">
             <span class="apply-label">简介 <em>选填</em></span>
-            <textarea class="apply-input apply-textarea" name="description" rows="3" maxlength="500" placeholder="一两句话说说博客写什么"></textarea>
+            <span class="apply-control">
+              <textarea class="apply-input apply-textarea" name="description" rows="3" maxlength="500" placeholder="一两句话说说博客写什么"></textarea>
+            </span>
           </label>
           <label class="apply-field apply-field--wide">
             <span class="apply-label">联系方式 <em>选填</em></span>
-            <input class="apply-input" name="contact" type="text" maxlength="200" placeholder="仅用于审核结果通知，不会对外展示" />
+            <span class="apply-control">
+              <input class="apply-input" name="contact" type="text" maxlength="200" placeholder="仅用于审核结果通知，不会对外展示" />
+            </span>
           </label>
         </div>
 
@@ -67,15 +97,15 @@
         </div>
 
         <div class="apply-actions">
-          <button id="apply-submit" class="btn btn--primary" type="submit">提交审核</button>
-          <button id="apply-cancel" class="btn" type="button" style="display: none;">取消编辑</button>
+          <button id="apply-submit" class="btn btn--primary apply-button" type="submit">提交审核</button>
+          <button id="apply-cancel" class="btn apply-button" type="button" style="display: none;">取消编辑</button>
           <span id="apply-busy" class="apply-busy" style="display: none;">正在检查站点与 Feed，请稍候…</span>
         </div>
       </form>
     </section>
 
-    <section>
-      <h2 class="section-title">我的申请</h2>
+    <section class="apply-history" aria-labelledby="apply-history-title">
+      <h2 class="section-title" id="apply-history-title">我的申请</h2>
       <div id="apply-loading" class="skeleton-list" aria-hidden="true" style="display: none;">
         <div class="skeleton skeleton-row"></div>
       </div>
@@ -86,11 +116,11 @@
       <div id="apply-list-error" class="state state--error" style="display: none;">
         <span class="state-icon state-icon--alert"></span>
         <p id="apply-list-error-text">加载失败，请稍后再试。</p>
-        <button id="apply-list-retry" class="btn" type="button">重新加载</button>
+        <button id="apply-list-retry" class="btn apply-button" type="button">重新加载</button>
       </div>
       <div id="apply-list" class="apply-list"></div>
       <div id="apply-more" class="more" style="display: none;">
-        <button id="apply-load-more" class="btn" type="button">加载更多</button>
+        <button id="apply-load-more" class="btn apply-button" type="button">加载更多</button>
       </div>
     </section>
   </div>
@@ -98,6 +128,7 @@
 
 <script>
   import { me } from '../lib/auth.ts';
+  import { escapeHtml } from '../lib/site.ts';
   import { formatRelativeTime } from '../lib/date.ts';
   import {
     SubmissionError,
@@ -155,16 +186,6 @@
     el.style.display = 'none';
   }
 
-  /** 同时适用于文本与属性（含引号转义），避免注入到 title / data-* 时越界。 */
-  function escapeHtml(value: unknown): string {
-    return String(value ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  }
-
   function messageOf(err: unknown): string {
     return err instanceof SubmissionError ? err.message : '网络或服务暂时不可用，请稍后重试。';
   }
@@ -200,7 +221,22 @@
       author_name: fieldValue('author_name'),
       description: fieldValue('description'),
       contact: fieldValue('contact'),
+      blog_type: fieldValue('blog_type'),
+      blog_tags: fieldValue('blog_tags'),
     };
+  }
+
+  /** 与后端 submission.NormalizeBlogTags 同口径：分隔符切分、去空、保序去重。 */
+  function splitBlogTags(raw: string): string[] {
+    const seen = new Set<string>();
+    return raw
+      .split(/[,，、;；\s]+/u)
+      .map((tag) => tag.trim())
+      .filter((tag) => {
+        if (!tag || seen.has(tag)) return false;
+        seen.add(tag);
+        return true;
+      });
   }
 
   /** 与后端 submission.validate 同口径：绝对 http(s)、长度上限按 rune 计。 */
@@ -221,6 +257,10 @@
     if ([...body.author_name].length > 100) return '作者名不能超过 100 字。';
     if ([...body.description].length > 500) return '简介不能超过 500 字。';
     if ([...body.contact].length > 200) return '联系方式不能超过 200 字。';
+    if ([...body.blog_type].length > 40) return '博客类型不能超过 40 字。';
+    const tags = splitBlogTags(body.blog_tags);
+    if (tags.length > 5) return '博客标签最多 5 个。';
+    if (tags.some((tag) => [...tag].length > 20)) return '单个博客标签不能超过 20 字。';
     return null;
   }
 
@@ -233,12 +273,15 @@
     else hide(busyEl);
   }
 
-  /** 三个可选字段不在列表响应里（后端 submissionJSON 未暴露），编辑时留空即不覆盖。 */
+  /** 作者名 / 简介 / 联系方式不在列表响应里（后端 submissionJSON 未暴露），
+   *  编辑时留空即不覆盖；博客分类会回填原值，故始终随 PATCH 提交（可清空）。 */
   function patchFields(body: SubmissionForm): Partial<SubmissionForm> {
     const fields: Partial<SubmissionForm> = {
       blog_name: body.blog_name,
       site_url: body.site_url,
       feed_url: body.feed_url,
+      blog_type: body.blog_type,
+      blog_tags: body.blog_tags,
     };
     if (body.author_name) fields.author_name = body.author_name;
     if (body.description) fields.description = body.description;
@@ -256,6 +299,8 @@
       setField('blog_name', item.blog_name);
       setField('site_url', item.site_url);
       setField('feed_url', item.feed_url);
+      setField('blog_type', item.blog_type || '');
+      setField('blog_tags', (item.blog_tags || []).join(', '));
       setField('author_name', '');
       setField('description', '');
       setField('contact', '');
@@ -303,6 +348,14 @@
       note = '管理员会按「独立博客、原创为主、公开可访问、近期有更新」人工审核。';
     }
 
+    const tags = item.blog_tags || [];
+    const classification =
+      item.blog_type || tags.length
+        ? `<p class="apply-card-meta">类型：${escapeHtml(item.blog_type || '未填写')}${
+            tags.length ? ` · 标签：${escapeHtml(tags.join('、'))}` : ''
+          }</p>`
+        : '';
+
     return `
       <article class="apply-card">
         <div class="apply-card-top">
@@ -313,13 +366,14 @@
           <span class="status apply-status" data-tone="${stateTone(item.status)}">${escapeHtml(statusText(item.status))}</span>
         </div>
         <p class="apply-card-meta">Feed：${escapeHtml(item.feed_url)}</p>
+        ${classification}
         <p class="apply-card-meta">提交于 ${escapeHtml(formatRelativeTime(item.created_at))}</p>
         ${note ? `<p class="apply-card-note">${escapeHtml(note)}</p>` : ''}
         ${
           editable
             ? `<div class="apply-card-actions">
-                <button class="btn" type="button" data-act="edit" data-id="${escapeHtml(item.id)}">修改资料</button>
-                <button class="btn btn--primary" type="button" data-act="resubmit" data-id="${escapeHtml(item.id)}">重新提交</button>
+                <button class="btn apply-button" type="button" data-act="edit" data-id="${escapeHtml(item.id)}">修改资料</button>
+                <button class="btn btn--primary apply-button" type="button" data-act="resubmit" data-id="${escapeHtml(item.id)}">重新提交</button>
               </div>`
             : ''
         }
@@ -452,24 +506,92 @@
 </script>
 
 <style is:global>
-  .apply-panel {
-    padding: 22px;
+  /* 登录门槛 -------------------------------------------------------------- */
+  .apply-access {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: center;
+    min-height: 420px;
+    padding: 42px;
     border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--surface);
+    border-radius: 24px 18px 21px 15px;
+    background: var(--surface-2);
   }
 
+  .apply-access-mark {
+    display: grid;
+    place-items: center;
+    width: 54px;
+    height: 54px;
+    border-radius: 40% 40% 35% 40%;
+    background: var(--ink);
+    color: var(--paper);
+  }
+
+  .apply-access-mark svg {
+    width: 23px;
+    height: 23px;
+  }
+
+  .apply-access h2 {
+    margin: 24px 0 0;
+    color: var(--ink);
+    font-size: 24px;
+    letter-spacing: -0.02em;
+    line-height: 1.3;
+  }
+
+  .apply-access p {
+    max-width: 36ch;
+    margin: 12px 0 0;
+    color: var(--ink-soft);
+    font-size: 14px;
+    line-height: 1.75;
+  }
+
+  .apply-access .apply-button {
+    margin-top: 24px;
+  }
+
+  /* 表单头部 -------------------------------------------------------------- */
+  .apply-panel {
+    min-width: 0;
+  }
+
+  .apply-section-head {
+    margin-bottom: 24px;
+  }
+
+  .apply-eyebrow {
+    margin: 0 0 7px;
+    color: var(--accent-text);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+  }
+
+  .apply-title {
+    margin: 0;
+    color: var(--ink);
+    font-size: 24px;
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    line-height: 1.3;
+  }
+
+  /* 字段：轮廓交给 ::before，输入文字始终保持水平。 */
   .apply-grid {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 16px 20px;
-    margin-top: 16px;
+    gap: 18px 16px;
   }
 
   .apply-field {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 7px;
     min-width: 0;
   }
 
@@ -477,34 +599,79 @@
     grid-column: 1 / -1;
   }
 
+  /* 分类字段下方的说明：占满整行，收紧与上一行的间距。 */
+  .apply-grid > .field-hint {
+    grid-column: 1 / -1;
+    margin: -4px 0 0;
+  }
+
   .apply-label {
     color: var(--ink-soft);
     font-size: 13px;
+    font-weight: 500;
   }
 
   .apply-label em {
-    margin-left: 4px;
+    margin-left: 5px;
     color: var(--ink-mute);
-    font-size: 12px;
+    font-size: 11.5px;
     font-style: normal;
+    font-weight: 400;
+  }
+
+  .apply-control {
+    position: relative;
+    isolation: isolate;
+    display: block;
+    min-width: 0;
+  }
+
+  .apply-control::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border: 1px solid var(--line-strong);
+    border-radius: 14px 11px 8px 12px;
+    background: var(--surface);
+    transform: skewX(-2deg);
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    pointer-events: none;
+  }
+
+  .apply-field:nth-child(4n + 2) .apply-control::before {
+    border-radius: 12px 14px 11px 8px;
+  }
+
+  .apply-field:nth-child(4n + 3) .apply-control::before {
+    border-radius: 8px 12px 14px 11px;
+  }
+
+  .apply-field:nth-child(4n + 4) .apply-control::before {
+    border-radius: 11px 8px 12px 14px;
+  }
+
+  .apply-control:focus-within::before {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 4px color-mix(in oklab, var(--accent) 12%, transparent);
   }
 
   .apply-input {
+    display: block;
     width: 100%;
-    min-height: 40px;
-    padding: 8px 12px;
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
+    min-height: 46px;
+    padding: 11px 14px;
+    border: 0;
+    background: transparent;
     color: var(--ink);
     font-family: inherit;
     font-size: 14px;
+    line-height: 1.55;
   }
 
-  .apply-input:focus {
+  .apply-input:focus,
+  .apply-input:focus-visible {
     outline: none;
-    border-color: var(--accent);
-    box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 12%, transparent);
   }
 
   .apply-input::placeholder {
@@ -512,31 +679,93 @@
   }
 
   .apply-textarea {
+    min-height: 108px;
     resize: vertical;
-    line-height: 1.6;
+    line-height: 1.65;
   }
 
+  /* 操作与反馈 ------------------------------------------------------------ */
   .apply-actions {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 12px;
-    margin-top: 18px;
+    gap: 10px;
+    margin-top: 22px;
+    padding-top: 20px;
+    border-top: 1px solid var(--line);
+  }
+
+  .apply-button {
+    position: relative;
+    isolation: isolate;
+    height: 42px;
+    padding: 0 20px;
+    border-color: transparent;
+    background: transparent;
+  }
+
+  .apply-button::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border: 1px solid var(--line-strong);
+    border-radius: 14px 11px 8px 12px;
+    background: var(--surface);
+    transform: skewX(-3deg);
+    transition: border-color 0.15s ease, background 0.15s ease;
+    pointer-events: none;
+  }
+
+  .apply-button.btn--primary {
+    border-color: transparent;
+    background: transparent;
+    color: var(--paper);
+  }
+
+  .apply-button.btn--primary::before {
+    border-color: var(--ink);
+    background: var(--ink);
+  }
+
+  .apply-button:hover {
+    border-color: transparent;
+  }
+
+  .apply-button:hover::before {
+    border-color: var(--ink);
+    background: var(--paper-2);
+  }
+
+  .apply-button.btn--primary:hover::before {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+
+  .apply-button:focus-visible {
+    border-radius: 12px;
+    outline-offset: 4px;
+  }
+
+  .apply-actions .apply-button {
+    height: 44px;
+    padding: 0 22px;
   }
 
   .apply-busy {
     color: var(--ink-mute);
-    font-size: 13px;
+    font-size: 12.5px;
   }
 
   .apply-feedback {
     display: flex;
     flex-direction: column;
     gap: 4px;
-    margin-top: 16px;
+    margin-top: 18px;
     padding: 12px 14px;
     border: 1px solid var(--line);
-    border-radius: var(--radius-sm);
+    border-radius: 14px 11px 8px 12px;
+    background: var(--surface-2);
     color: var(--ink-soft);
     font-size: 13px;
     line-height: 1.6;
@@ -547,21 +776,35 @@
   }
 
   .apply-feedback[data-tone='ok'] {
-    background: var(--ok-bg);
     border-color: var(--ok-fg);
+    background: var(--ok-bg);
     color: var(--ok-fg);
   }
 
   .apply-feedback[data-tone='warn'] {
-    background: var(--warn-bg);
     border-color: var(--warn-fg);
+    background: var(--warn-bg);
     color: var(--warn-fg);
   }
 
   .apply-feedback[data-tone='error'] {
-    background: var(--bad-bg);
     border-color: var(--bad-fg);
+    background: var(--bad-bg);
     color: var(--bad-fg);
+  }
+
+  /* 我的申请：静态轮廓只做曲率变化，不在悬浮时变形。 */
+  .apply-history {
+    margin-top: 44px;
+  }
+
+  .apply-history .section-title {
+    margin: 0;
+  }
+
+  .apply-history .state {
+    margin-top: 16px;
+    padding: 36px 20px;
   }
 
   .apply-list {
@@ -572,10 +815,28 @@
   }
 
   .apply-card {
+    position: relative;
+    isolation: isolate;
     padding: 18px 20px;
+  }
+
+  .apply-card::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
     border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--surface);
+    border-radius: 14px 11px 8px 12px;
+    background: var(--surface-2);
+    pointer-events: none;
+  }
+
+  .apply-card:nth-child(3n + 2)::before {
+    border-radius: 12px 14px 11px 8px;
+  }
+
+  .apply-card:nth-child(3n)::before {
+    border-radius: 8px 12px 14px 11px;
   }
 
   .apply-card-top {
@@ -620,6 +881,12 @@
     margin-top: 14px;
   }
 
+  .apply-card-actions .apply-button {
+    height: 36px;
+    padding: 0 15px;
+    font-size: 12.5px;
+  }
+
   .status.apply-status::before {
     background: currentColor;
   }
@@ -645,12 +912,45 @@
   }
 
   @media (max-width: 640px) {
-    .apply-grid {
-      grid-template-columns: 1fr;
+    .apply-access {
+      min-height: 320px;
+      padding: 28px 24px;
     }
 
-    .apply-panel {
+    .apply-access h2,
+    .apply-title {
+      font-size: 22px;
+    }
+
+    .apply-grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 16px;
+    }
+
+    .apply-field--wide {
+      grid-column: auto;
+    }
+
+    .apply-actions .apply-button {
+      flex: 1 1 100%;
+    }
+
+    .apply-busy {
+      width: 100%;
+      text-align: center;
+    }
+
+    .apply-history {
+      margin-top: 36px;
+    }
+
+    .apply-card {
       padding: 16px;
+    }
+
+    .apply-card-top {
+      flex-wrap: wrap;
+      gap: 8px;
     }
   }
 </style>

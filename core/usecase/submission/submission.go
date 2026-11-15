@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"net/url"
 	"strings"
+	"unicode"
 
 	"blogroam/core/model"
 	"blogroam/core/port"
@@ -32,7 +33,9 @@ const (
 )
 
 // Submission 是 submissions 表的能力专属模型（结构 §4.1）。
-// AutoCheckResult 存 CheckResult 的 JSON；**不存在 tags 字段**（需求 8 第 3 项）。
+// AutoCheckResult 存 CheckResult 的 JSON；**不存在 tags（文章 tag）字段**——
+// 文章 tag 一律由 F-10 从 feed 抓取派生（需求 v0.3 / F-2.5）。
+// BlogType / BlogTags 是**博客自填分类**，与文章 tag 是两套数据（迁移 0010）。
 type Submission struct {
 	ID              string
 	UserID          string
@@ -42,12 +45,21 @@ type Submission struct {
 	AuthorName      string
 	Description     string
 	Contact         string
+	BlogType        string // 自填博客类型（自由文本）
+	BlogTags        string // 自填博客标签，规范化后的逗号分隔纯文本
 	Status          Status
 	AutoCheckResult string // JSON
 	RejectReason    string
 	ReviewedBy      string
 	ReviewedAt      int64
 	CreatedAt       int64
+}
+
+// Classification 是管理员审核时可覆盖的分类值（F-06 §6 / F-08 §6）。
+// 指针语义：nil = 不修改；非 nil（含空串）= 覆盖 / 清空。
+type Classification struct {
+	BlogType *string
+	BlogTags *string
 }
 
 // CheckResult 是自动检查三项结果对外/入库的 DTO（F-06 F-5.2）。
@@ -77,7 +89,9 @@ func fromPort(r port.FeedCheckResult) CheckResult {
 	}
 }
 
-// Input 是提交 / 编辑表单字段（**没有 tag**，X-01 §2 / F-06 §1）。
+// Input 是提交 / 编辑表单字段。
+// **没有 tags（文章 tag）**：文章 tag 只由 feed 抓取派生，出现即拒绝（X-01 §2）；
+// BlogType / BlogTags 是博主自填的**博客分类**，二者不得混用。
 type Input struct {
 	BlogName    string
 	SiteURL     string
@@ -85,6 +99,8 @@ type Input struct {
 	AuthorName  string
 	Description string
 	Contact     string
+	BlogType    string
+	BlogTags    string
 }
 
 // ---- 领域错误（由入口层映射为 E-06xx 与 HTTP 状态）----
@@ -170,11 +186,17 @@ func (uc *UseCase) Create(ctx context.Context, p *model.Principal, in Input) (*S
 	}
 	cr := fromPort(res)
 	now := uc.clock.Now().Unix()
+	// validate 已通过，此处 normalize 不会失败；仍保留错误分支防止未来放宽校验。
+	blogType, blogTags, err := NormalizeClassification(in.BlogType, in.BlogTags)
+	if err != nil {
+		return nil, nil, ErrInvalidInput
+	}
 	s := &Submission{
 		ID: uc.newID(), UserID: p.ID.String(),
 		BlogName: strings.TrimSpace(in.BlogName), SiteURL: strings.TrimSpace(in.SiteURL),
 		FeedURL: feedURL, AuthorName: strings.TrimSpace(in.AuthorName),
 		Description: strings.TrimSpace(in.Description), Contact: strings.TrimSpace(in.Contact),
+		BlogType: blogType, BlogTags: blogTags,
 		Status: StatusDraft, AutoCheckResult: mustJSON(cr), CreatedAt: now,
 	}
 	if cr.Passed() {
@@ -187,7 +209,8 @@ func (uc *UseCase) Create(ctx context.Context, p *model.Principal, in Input) (*S
 }
 
 // Patch 编辑草稿 / 被拒申请（F-06 §6 / E-06-04 / E-06-06）。
-// fields 只含允许的表单键（不含 tag）；不含 feed_url 时复用原值。
+// fields 只含允许的表单键（**不含文章 tag**，但含博客自填分类）；
+// 不含 feed_url 时复用原值。
 func (uc *UseCase) Patch(ctx context.Context, p *model.Principal, id string, fields map[string]string) (*Submission, error) {
 	s, err := uc.ownedEditable(ctx, p, id)
 	if err != nil {
@@ -196,6 +219,7 @@ func (uc *UseCase) Patch(ctx context.Context, p *model.Principal, id string, fie
 	in := Input{
 		BlogName: s.BlogName, SiteURL: s.SiteURL, FeedURL: s.FeedURL,
 		AuthorName: s.AuthorName, Description: s.Description, Contact: s.Contact,
+		BlogType: s.BlogType, BlogTags: s.BlogTags,
 	}
 	for k, v := range fields {
 		switch k {
@@ -211,9 +235,17 @@ func (uc *UseCase) Patch(ctx context.Context, p *model.Principal, id string, fie
 			in.Description = v
 		case "contact":
 			in.Contact = v
+		case "blog_type":
+			in.BlogType = v
+		case "blog_tags":
+			in.BlogTags = v
 		}
 	}
 	if err := validate(in); err != nil {
+		return nil, ErrInvalidInput
+	}
+	blogType, blogTags, err := NormalizeClassification(in.BlogType, in.BlogTags)
+	if err != nil {
 		return nil, ErrInvalidInput
 	}
 	s.BlogName = strings.TrimSpace(in.BlogName)
@@ -222,6 +254,7 @@ func (uc *UseCase) Patch(ctx context.Context, p *model.Principal, id string, fie
 	s.AuthorName = strings.TrimSpace(in.AuthorName)
 	s.Description = strings.TrimSpace(in.Description)
 	s.Contact = strings.TrimSpace(in.Contact)
+	s.BlogType, s.BlogTags = blogType, blogTags
 	if err := uc.store.Save(ctx, s); err != nil {
 		return nil, err
 	}
@@ -285,9 +318,17 @@ func (uc *UseCase) Get(ctx context.Context, p *model.Principal, id string) (*Sub
 	return s, nil
 }
 
-// Decide 管理员审核决定（F-06 §6 / F-08 §6）：拒绝必须填原因；
-// 通过由单事务写 blogs + claims(claimed)，重复决定幂等返回 ErrAlreadyDecided。
+// Decide 管理员审核决定（F-06 §6 / F-08 §6）。不覆盖分类时走此简版，
+// 保持既有调用方与单测签名不变。
 func (uc *UseCase) Decide(ctx context.Context, id, reviewer string, approve bool, reason string) (*Submission, error) {
+	return uc.DecideWithClassification(ctx, id, reviewer, approve, reason, nil)
+}
+
+// DecideWithClassification 支持管理员在审核时修正博客自填分类（F-08 §6）：
+// 拒绝必须填原因；通过由单事务写 blogs + claims(claimed)，重复决定幂等返回
+// ErrAlreadyDecided。分类覆盖先写回 submissions 再走状态机，确保 Approve
+// 单事务写入 blogs 时用的是管理员确认后的值（F-06 §9 / X-02 §5）。
+func (uc *UseCase) DecideWithClassification(ctx context.Context, id, reviewer string, approve bool, reason string, c *Classification) (*Submission, error) {
 	s, found, err := uc.store.Get(ctx, id)
 	if err != nil {
 		return nil, err
@@ -300,6 +341,23 @@ func (uc *UseCase) Decide(ctx context.Context, id, reviewer string, approve bool
 	}
 	if !approve && reason == "" {
 		return nil, ErrNeedReason
+	}
+	if c != nil && (c.BlogType != nil || c.BlogTags != nil) {
+		t, tags := s.BlogType, s.BlogTags
+		if c.BlogType != nil {
+			t = *c.BlogType
+		}
+		if c.BlogTags != nil {
+			tags = *c.BlogTags
+		}
+		nt, ntags, err := NormalizeClassification(t, tags)
+		if err != nil {
+			return nil, ErrInvalidInput
+		}
+		s.BlogType, s.BlogTags = nt, ntags
+		if err := uc.store.Save(ctx, s); err != nil {
+			return nil, err
+		}
 	}
 	now := uc.clock.Now().Unix()
 	if approve {
@@ -366,6 +424,68 @@ func normalizedFeed(r port.FeedCheckResult, fallback string) string {
 	return strings.TrimSpace(fallback)
 }
 
+// 博客自填分类的长度 / 个数上限（X-01 §2；自由文本，不做同义归一）。
+const (
+	MaxBlogTypeRunes = 40
+	MaxBlogTagRunes  = 20
+	MaxBlogTags      = 5
+)
+
+// BlogTagsOf 把规范化后的逗号分隔串还原为标签数组（供 API 投影使用）。
+func BlogTagsOf(raw string) []string {
+	if strings.TrimSpace(raw) == "" {
+		return []string{}
+	}
+	return strings.Split(raw, ",")
+}
+
+// NormalizeBlogTags 把自由输入规范成逗号分隔纯文本：
+// 按半/全角逗号、顿号、分号与空白切分 → 去空 → 保序去重 → 个数与长度上限。
+// 不做小写化、不做同义归一（与 F-2.5「原样、精确匹配」同精神）。
+func NormalizeBlogTags(raw string) (string, error) {
+	parts := strings.FieldsFunc(raw, func(r rune) bool {
+		switch r {
+		case ',', '，', '、', ';', '；':
+			return true
+		}
+		return unicode.IsSpace(r)
+	})
+	out := make([]string, 0, len(parts))
+	seen := make(map[string]bool, len(parts))
+	for _, p := range parts {
+		t := strings.TrimSpace(p)
+		if t == "" {
+			continue
+		}
+		if len([]rune(t)) > MaxBlogTagRunes {
+			return "", ErrInvalidInput
+		}
+		if seen[t] {
+			continue
+		}
+		seen[t] = true
+		out = append(out, t)
+		if len(out) > MaxBlogTags {
+			return "", ErrInvalidInput
+		}
+	}
+	return strings.Join(out, ","), nil
+}
+
+// NormalizeClassification 是博客自填分类的唯一规范化入口，供入驻 POST/PATCH、
+// 管理员审核覆盖、后台加源与资料编辑共用，避免多处口径漂移。
+func NormalizeClassification(blogType, blogTags string) (string, string, error) {
+	t := strings.TrimSpace(blogType)
+	if len([]rune(t)) > MaxBlogTypeRunes || strings.ContainsAny(t, "\r\n") {
+		return "", "", ErrInvalidInput
+	}
+	tags, err := NormalizeBlogTags(blogTags)
+	if err != nil {
+		return "", "", err
+	}
+	return t, tags, nil
+}
+
 func validate(in Input) error {
 	if s := strings.TrimSpace(in.BlogName); s == "" || len([]rune(s)) > 100 {
 		return ErrInvalidInput
@@ -376,6 +496,9 @@ func validate(in Input) error {
 	if len([]rune(in.AuthorName)) > 100 || len([]rune(in.Description)) > 500 ||
 		len([]rune(in.Contact)) > 200 {
 		return ErrInvalidInput
+	}
+	if _, _, err := NormalizeClassification(in.BlogType, in.BlogTags); err != nil {
+		return err
 	}
 	return nil
 }

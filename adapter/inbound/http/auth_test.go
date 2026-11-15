@@ -37,18 +37,20 @@ type authFakeSession struct {
 }
 
 type authFakeStore struct {
-	mu       sync.Mutex
-	seq      int
-	magic    map[string]*authFakeMagic
-	sessions map[string]*authFakeSession
-	byEmail  map[string]*account.User
+	mu        sync.Mutex
+	seq       int
+	magic     map[string]*authFakeMagic
+	sessions  map[string]*authFakeSession
+	byEmail   map[string]*account.User
+	passwords map[string]string // user_id → bcrypt 哈希（F-04 v0.6）
 }
 
 func newAuthFakeStore() *authFakeStore {
 	return &authFakeStore{
-		magic:    map[string]*authFakeMagic{},
-		sessions: map[string]*authFakeSession{},
-		byEmail:  map[string]*account.User{},
+		magic:     map[string]*authFakeMagic{},
+		sessions:  map[string]*authFakeSession{},
+		byEmail:   map[string]*account.User{},
+		passwords: map[string]string{},
 	}
 }
 
@@ -155,6 +157,8 @@ func (f *authFakeStore) PrincipalByToken(_ context.Context, hash string, now int
 			return &account.Principal{
 				ID: u.ID, DisplayName: u.DisplayName, Email: u.Email,
 				Role: u.Role, Status: u.Status,
+				HasEmail: u.HasEmail, HasGitHub: u.HasGitHub,
+				HasPassword: f.passwords[u.ID.String()] != "",
 			}, nil
 		}
 	}
@@ -180,6 +184,95 @@ func (f *authFakeStore) BindGitHub(context.Context, model.UserID, string, int64)
 
 func (f *authFakeStore) BindEmail(context.Context, model.UserID, string, int64) (*account.User, error) {
 	return nil, account.ErrBindForbidden
+}
+
+// ChangeEmail：F-04 v0.11 换绑；本文件既有用例不触发，给最小可用实现。
+func (f *authFakeStore) ChangeEmail(_ context.Context, userID model.UserID, email string, _ int64) (*account.User, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for old, u := range f.byEmail {
+		if u.ID != userID {
+			continue
+		}
+		if owner, ok := f.byEmail[email]; ok && owner.ID != userID {
+			return nil, account.ErrBindConflict
+		}
+		delete(f.byEmail, old)
+		u.Email, u.HasEmail = email, true
+		f.byEmail[email] = u
+		cp := *u
+		return &cp, nil
+	}
+	return nil, account.ErrBindForbidden
+}
+
+// ---- F-04 v0.6 密码凭证：按真实语义实现（bcrypt 哈希、按 user_id 存取）----
+
+func (f *authFakeStore) userByID(id model.UserID) *account.User {
+	for _, u := range f.byEmail {
+		if u.ID == id {
+			return u
+		}
+	}
+	return nil
+}
+
+func (f *authFakeStore) LookupCredentialByEmail(_ context.Context, email string) (*account.User, string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	u, ok := f.byEmail[email]
+	if !ok {
+		return nil, "", nil
+	}
+	cp := *u
+	return &cp, f.passwords[u.ID.String()], nil
+}
+
+func (f *authFakeStore) PasswordHashOf(_ context.Context, userID model.UserID) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.userByID(userID) == nil {
+		return "", account.ErrBindForbidden
+	}
+	return f.passwords[userID.String()], nil
+}
+
+func (f *authFakeStore) SetPasswordHash(_ context.Context, userID model.UserID, passwordHash string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.userByID(userID) == nil {
+		return account.ErrBindForbidden
+	}
+	f.passwords[userID.String()] = passwordHash
+	return nil
+}
+
+func (f *authFakeStore) TouchLastLogin(context.Context, model.UserID, int64) error {
+	return nil
+}
+
+func (f *authFakeStore) SetAvatarIfEmpty(_ context.Context, userID model.UserID, avatarURL string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	u := f.userByID(userID)
+	if u == nil {
+		return account.ErrBindForbidden
+	}
+	if u.AvatarURL == "" {
+		u.AvatarURL = avatarURL
+	}
+	return nil
+}
+
+func (f *authFakeStore) UpdateDisplayName(_ context.Context, userID model.UserID, displayName string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	u := f.userByID(userID)
+	if u == nil {
+		return account.ErrBindForbidden
+	}
+	u.DisplayName = displayName
+	return nil
 }
 
 var _ account.Store = (*authFakeStore)(nil)

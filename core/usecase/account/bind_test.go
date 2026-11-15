@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"golang.org/x/crypto/bcrypt"
 )
 
 // F-04 v0.2 登录态手动绑定：用例层单测（零 DB / 零网络）。
@@ -267,7 +269,175 @@ func TestBindActorAllowedEdgeCases(t *testing.T) {
 	}
 }
 
-// 畸形绑定凭证必须明确拒绝，绝不能静默降级成普通登录（会意外签发会话）。
+// ---- F-04 v0.11 换绑邮箱：先验旧身份，再向新邮箱发确认链接 ----
+
+// 未通过旧身份校验时，一律不能产生任何新邮箱确认链接。
+func TestEmailChangeRequiresOldIdentity(t *testing.T) {
+	ctx := bindContext()
+	store := newFakeStore()
+	ob := &fakeOutbox{}
+	uc := newTestUC(store, nil, ob)
+	u, err := store.EnsureUserByEmail(ctx, "old@example.com", "me", 0)
+	if err != nil {
+		t.Fatalf("seed email user: %v", err)
+	}
+	actor := u.ID.String()
+
+	if err := uc.RequestEmailChangeCode(ctx, "", "old@example.com"); !errors.Is(err, ErrBindForbidden) {
+		t.Fatalf("匿名发码 want ErrBindForbidden, got %v", err)
+	}
+	if err := uc.RequestEmailChange(ctx, actor, "old@example.com", "new@example.com", "", ""); !errors.Is(err, ErrMagicTokenInvalid) {
+		t.Fatalf("缺验证码 want ErrMagicTokenInvalid, got %v", err)
+	}
+	if err := uc.RequestEmailChange(ctx, actor, "old@example.com", "new@example.com", "", "000000"); !errors.Is(err, ErrMagicTokenInvalid) {
+		t.Fatalf("错误验证码 want ErrMagicTokenInvalid, got %v", err)
+	}
+	if err := uc.RequestEmailChange(ctx, actor, "old@example.com", "OLD@example.com", "", "000000"); !errors.Is(err, ErrBindAlready) {
+		t.Fatalf("同邮箱 want ErrBindAlready, got %v", err)
+	}
+	if len(ob.msgs) != 0 {
+		t.Fatalf("校验未通过不应发信，got %d", len(ob.msgs))
+	}
+}
+
+// 无密码账号：旧邮箱验证码 → 新邮箱确认链接 → 点链接覆盖邮箱，且不签发会话。
+func TestEmailChangeWithCodeHappyPath(t *testing.T) {
+	ctx := bindContext()
+	store := newFakeStore()
+	ob := &fakeOutbox{}
+	uc := newTestUC(store, nil, ob)
+	u, err := store.EnsureUserByEmail(ctx, "old@example.com", "me", 0)
+	if err != nil {
+		t.Fatalf("seed email user: %v", err)
+	}
+	actor := u.ID.String()
+
+	if err := uc.RequestEmailChangeCode(ctx, actor, "old@example.com"); err != nil {
+		t.Fatalf("RequestEmailChangeCode: %v", err)
+	}
+	if len(ob.msgs) != 1 {
+		t.Fatalf("want 1 code msg, got %d", len(ob.msgs))
+	}
+	code := codeFromOutbox(t, ob.msgs[0])
+
+	if err := uc.RequestEmailChange(ctx, actor, "old@example.com", "new@example.com", "", code); err != nil {
+		t.Fatalf("RequestEmailChange: %v", err)
+	}
+	if len(ob.msgs) != 2 {
+		t.Fatalf("want 1 change link, got %d msgs", len(ob.msgs))
+	}
+	if !strings.Contains(ob.msgs[1].Payload, "/account/bind/email_change/"+actor) {
+		t.Fatalf("outbox payload 缺少换绑意图：%s", ob.msgs[1].Payload)
+	}
+	// 验证码用后即焚：不能拿同一个码再申请一次换绑。
+	if err := uc.RequestEmailChange(ctx, actor, "old@example.com", "other@example.com", "", code); !errors.Is(err, ErrMagicTokenInvalid) {
+		t.Fatalf("验证码重放 want ErrMagicTokenInvalid, got %v", err)
+	}
+
+	sessionsBefore := len(store.sessions)
+	res, err := uc.VerifyMagicLinkFor(ctx, tokenFromOutbox(t, ob.msgs[1]), actor)
+	if err != nil {
+		t.Fatalf("VerifyMagicLinkFor: %v", err)
+	}
+	if !res.BindOnly || res.BoundKind != "email_change" || res.Token != "" {
+		t.Fatalf("换绑结果不正确：%+v", res)
+	}
+	if res.RedirectTo != "/account?bind=email_change&ok=1" {
+		t.Fatalf("换绑落点不正确：%q", res.RedirectTo)
+	}
+	if len(store.sessions) != sessionsBefore {
+		t.Fatalf("换绑不应创建新会话：%d → %d", sessionsBefore, len(store.sessions))
+	}
+	if store.byEmail["new@example.com"] == nil || store.byEmail["old@example.com"] != nil {
+		t.Fatalf("邮箱未按预期替换：%+v", store.byEmail)
+	}
+	if len(store.users) != 1 {
+		t.Fatalf("换绑不应新增 users 行，got %d", len(store.users))
+	}
+}
+
+// 已设密码：必须提交当前密码，错误密码不发信，正确密码才签发确认链接。
+func TestEmailChangeWithPassword(t *testing.T) {
+	ctx := bindContext()
+	store := newFakeStore()
+	ob := &fakeOutbox{}
+	uc := newTestUC(store, nil, ob)
+	u, err := store.EnsureUserByEmail(ctx, "old@example.com", "me", 0)
+	if err != nil {
+		t.Fatalf("seed email user: %v", err)
+	}
+	actor := u.ID.String()
+	hash, err := bcrypt.GenerateFromPassword([]byte("s3cret-pass"), bcrypt.MinCost)
+	if err != nil {
+		t.Fatalf("hash password: %v", err)
+	}
+	store.pwHash[actor] = string(hash)
+
+	if err := uc.RequestEmailChange(ctx, actor, "old@example.com", "new@example.com", "wrong", ""); !errors.Is(err, ErrPasswordWrong) {
+		t.Fatalf("错误密码 want ErrPasswordWrong, got %v", err)
+	}
+	if len(ob.msgs) != 0 {
+		t.Fatalf("密码错误不应发信，got %d", len(ob.msgs))
+	}
+	if err := uc.RequestEmailChange(ctx, actor, "old@example.com", "new@example.com", "s3cret-pass", ""); err != nil {
+		t.Fatalf("RequestEmailChange: %v", err)
+	}
+	if len(ob.msgs) != 1 || !strings.Contains(ob.msgs[0].Payload, "/account/bind/email_change/"+actor) {
+		t.Fatalf("确认链接未按换绑意图签发：%+v", ob.msgs)
+	}
+}
+
+// 目标邮箱被其它账号占用：申请阶段直接拒绝，不消耗用户的验证码流程。
+func TestEmailChangeRejectsTakenEmail(t *testing.T) {
+	ctx := bindContext()
+	store := newFakeStore()
+	ob := &fakeOutbox{}
+	uc := newTestUC(store, nil, ob)
+	u, err := store.EnsureUserByEmail(ctx, "old@example.com", "me", 0)
+	if err != nil {
+		t.Fatalf("seed email user: %v", err)
+	}
+	if _, err := store.EnsureUserByEmail(ctx, "taken@example.com", "owner", 0); err != nil {
+		t.Fatalf("seed owner: %v", err)
+	}
+	actor := u.ID.String()
+	hash, _ := bcrypt.GenerateFromPassword([]byte("pw-123456"), bcrypt.MinCost)
+	store.pwHash[actor] = string(hash)
+
+	if err := uc.RequestEmailChange(ctx, actor, "old@example.com", "taken@example.com", "pw-123456", ""); !errors.Is(err, ErrBindConflict) {
+		t.Fatalf("占用邮箱 want ErrBindConflict, got %v", err)
+	}
+	if len(ob.msgs) != 0 {
+		t.Fatal("占用邮箱不应发信")
+	}
+}
+
+// 换绑凭证不能挪用到别的会话：点击者必须是签发时的账号。
+func TestEmailChangeLinkRejectsOtherSession(t *testing.T) {
+	ctx := bindContext()
+	store := newFakeStore()
+	ob := &fakeOutbox{}
+	uc := newTestUC(store, nil, ob)
+	u, err := store.EnsureUserByEmail(ctx, "old@example.com", "me", 0)
+	if err != nil {
+		t.Fatalf("seed email user: %v", err)
+	}
+	actor := u.ID.String()
+	other := seedGitHubOnlyUser(t, store, "GH-OTHER")
+
+	if err := uc.RequestEmailChangeCode(ctx, actor, "old@example.com"); err != nil {
+		t.Fatalf("RequestEmailChangeCode: %v", err)
+	}
+	if err := uc.RequestEmailChange(ctx, actor, "old@example.com", "new@example.com", "", codeFromOutbox(t, ob.msgs[0])); err != nil {
+		t.Fatalf("RequestEmailChange: %v", err)
+	}
+	if _, err := uc.VerifyMagicLinkFor(ctx, tokenFromOutbox(t, ob.msgs[1]), other); !errors.Is(err, ErrBindForbidden) {
+		t.Fatalf("跨会话点击 want ErrBindForbidden, got %v", err)
+	}
+	if store.byEmail["old@example.com"] == nil || store.byEmail["new@example.com"] != nil {
+		t.Fatalf("拒绝后邮箱不应变化：%+v", store.byEmail)
+	}
+}
 func TestMalformedBindCredentialRejectedNotDowngraded(t *testing.T) {
 	ctx := bindContext()
 	store := newFakeStore()
@@ -290,4 +460,3 @@ func TestMalformedBindCredentialRejectedNotDowngraded(t *testing.T) {
 		t.Fatalf("畸形凭证不应签发会话：%d → %d", before, len(store.sessions))
 	}
 }
-

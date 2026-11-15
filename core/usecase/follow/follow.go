@@ -62,6 +62,8 @@ type FollowedBlog struct {
 type PageQuery struct {
 	Cursor string
 	Limit  int
+	// BlogID 非空时更新流只返回该博客的文章（关注页按博主筛选）；空值表示全部。
+	BlogID model.BlogID
 }
 
 // Store 是本用例的持久化契约（*sqlite.Repository 结构性实现）。

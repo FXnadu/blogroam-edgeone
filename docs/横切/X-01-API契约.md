@@ -1,9 +1,9 @@
-# X-01 API 契约 v1.5
+# X-01 API 契约 v1.8
 
 > **定位**：所有 `/api/v1/*` 端点的**唯一总表**与通用约定。各 F-xx 只描述自己端点的业务语义，字段命名、分页、错误体、限流一律以本文为准。
 > **上游依据**：《需求文档 v0.2》F-1–F-8、4.2；《技术选型 v0.2》2.1 / 2.6；《项目结构设计 v0.2》4（`adapter/inbound/http`）
 > **变更影响**：全部 F-xx、X-03、X-04、验收清单
-> **状态**：**v1.0 已冻结（T-0.2，2026-11-13）**；**v1.1（2026-11-14）** 按用户裁决增补 F-04 v0.2「登录态手动绑定」的两个入口与 `/auth/me` 身份标记，其余契约不变；**v1.2（2026-11-14）** 按用户增补新增 F-13 关注端点（全部需登录、不进缓存），并明确 `FOLLOW_MAX_COUNT` 上限口径；**v1.3（2026-11-14）** 按用户裁决增补 F-04 v0.4「邮箱验证码登录」端点 `POST /auth/magic-link/verify-code`；**v1.4（2026-11-14）** 按用户裁决收敛登录方式：**邮箱登录只保留验证码**，登录邮件不再含链接，`GET /auth/magic-link/verify` 仅作为绑定回调保留。前后端并行开发以本版为准；共享样例数据见 `testdata/api/v1/`（后端接口测试与前端 mock 同源，字段不一致两边都算缺陷）。｜ **v1.5（2026-11-15）** 按用户 11-14 裁决成套落地 F-14 隐藏博客：新增 3 个 `/api/v1/blocks*` 端点（全部需登录、用户态不进缓存），§1.1 列表包络纳入 `/blocks`，§3 登记 `BLOCK_MAX_COUNT`；**`/api/v1/feed` 与 `/following*` 对外契约一字不改**，折叠只发生在前端呈现层。
+> **状态**：**v1.0 已冻结（T-0.2，2026-11-13）**；**v1.1（2026-11-14）** 按用户裁决增补 F-04 v0.2「登录态手动绑定」的两个入口与 `/auth/me` 身份标记，其余契约不变；**v1.2（2026-11-14）** 按用户增补新增 F-13 关注端点（全部需登录、不进缓存），并明确 `FOLLOW_MAX_COUNT` 上限口径；**v1.3（2026-11-14）** 按用户裁决增补 F-04 v0.4「邮箱验证码登录」端点 `POST /auth/magic-link/verify-code`；**v1.4（2026-11-14）** 按用户裁决收敛登录方式：**邮箱登录只保留验证码**，登录邮件不再含链接，`GET /auth/magic-link/verify` 仅作为绑定回调保留。前后端并行开发以本版为准；共享样例数据见 `testdata/api/v1/`（后端接口测试与前端 mock 同源，字段不一致两边都算缺陷）。｜ **v1.5（2026-11-15）** 按用户 11-14 裁决成套落地 F-14 隐藏博客：新增 3 个 `/api/v1/blocks*` 端点（全部需登录、用户态不进缓存），§1.1 列表包络纳入 `/blocks`，§3 登记 `BLOCK_MAX_COUNT`；**`/api/v1/feed` 与 `/following*` 对外契约一字不改**，折叠只发生在前端呈现层。｜ **v1.6（2026-11-15）** 按用户裁决增补 F-04 v0.6「密码登录」：§2 认证表新增 `POST /auth/password/login`（匿名，200 + `Set-Cookie`）与 `POST /auth/password`（需登录，设置 / 修改密码），`/auth/me` 追加 `has_password`；§3 两个密码端点纳入严格档。既有端点路径、字段、状态码不改。｜ **v1.7（2026-11-15）** 按用户裁决落地**前后台入口隔离**：认证入口统一带 `scope`（`reader` / `console`，缺省 reader），`/auth/me` 追加 `scope` 字段；`redirect_to` 白名单按 scope 分化（reader 不含 `/admin*`，console 只放行 `/admin` 与 `/admin/login`）；管理端一律 `role=admin && scope=console`。既有端点路径不删，只追加请求参数与响应字段。
 
 ---
 
@@ -49,26 +49,32 @@
 | --- | --- | --- | --- |
 | `/api/v1/feed` | GET | F-01 | 按天分组的信息流，`?cursor=&limit=&tag=` |
 | `/api/v1/search` | GET | F-02 | 标题 + tag 搜索，`?q=&tag=&cursor=&limit=` |
-| `/api/v1/blogs` | GET | F-03 | 博客目录；`?cursor=&limit=&tag=`（`tag` 为博客维度派生 tag，与 `/search` 的文章级 tag 不同） |
-| `/api/v1/blogs/{id}` | GET | F-03 | 博客详情（含派生 tag / claimed） |
+| `/api/v1/blogs` | GET | F-03 | 博客目录；`?cursor=&limit=&tag=&type=`（`tag` 为文章派生 tag；`type` 为博客自填类型精确匹配，F-2.6；二者可叠加，均进缓存 key）。响应条目含 `tags[]`（派生）、`blog_type`、`blog_tags[]`（自填） |
+| `/api/v1/blogs/{id}` | GET | F-03 | 博客详情（含派生 `tags[]` / `claimed`；`blog` 含 `blog_type` / `blog_tags[]`） |
 | `/api/v1/blogs/{id}/articles` | GET | F-03 | 该博客文章列表 |
 
 ### 认证（回调与申请匿名；`/auth/me`、`/auth/logout` 需登录，用户态响应不可缓存）
 
 | 端点 | 方法 | 归属 | 说明 |
 | --- | --- | --- | --- |
-| `/api/v1/auth/github/start` | GET | F-04 | 302 → GitHub |
-| `/api/v1/auth/github/callback` | GET | F-04 | 302 + `Set-Cookie` |
-| `/api/v1/auth/magic-link` | POST | F-04 | 申请登录验证码（邮件只含 6 位验证码；v1.4） |
+| `/api/v1/auth/github/start` | GET | F-04 | 302 → GitHub；`?redirect_to=&scope=reader\|console`（v1.7，缺省 reader） |
+| `/api/v1/auth/github/callback` | GET | F-04 | 302 + `Set-Cookie`；scope 从 `oauth_states` 读取，客户端改不了 |
+| `/api/v1/auth/magic-link` | POST | F-04 | 申请登录验证码（邮件只含 6 位验证码；v1.4）；body 带 `scope`（v1.7，缺省 reader） |
 | `/api/v1/auth/magic-link/verify` | GET | F-04 | **仅绑定回调**：只接受带绑定意图的凭证，登录凭证一律 400（v1.4） |
-| `/api/v1/auth/magic-link/verify-code` | POST | F-04 | 邮箱验证码登录（唯一邮箱登录入口）；200 JSON + `Set-Cookie`（v1.3） |
+| `/api/v1/auth/magic-link/verify-code` | POST | F-04 | 邮箱验证码登录（唯一邮箱登录入口）；200 JSON + `Set-Cookie`；scope 随 `magic_links` 凭证持久化，验证阶段不接受客户端传入（v1.7） |
+| `/api/v1/auth/password/login` | POST | F-04 v0.6 | 邮箱 + 密码登录；失败统一 401 `E-04-18`（防枚举）；200 JSON + `Set-Cookie`；body 带 `scope`（v1.7，缺省 reader） |
+| `/api/v1/auth/password` | POST | F-04 v0.6 | 需登录；设置 / 修改密码（修改须校验旧密码 `E-04-20`；强度不足 `E-04-19`） |
 | `/api/v1/auth/logout` | POST | F-04 | 注销当前会话 |
-| `/api/v1/auth/me` | GET | F-04 | 当前身份；v1.1 追加 `email` / `has_github` / `has_email` |
-| `/api/v1/auth/github/bind/start` | GET | F-04 v0.2 | 需登录；302 → GitHub（绑定意图） |
-| `/api/v1/auth/email/bind` | POST | F-04 v0.2 | 需登录；发带绑定意图的一次性链接 |
+| `/api/v1/auth/me` | GET | F-04 | 当前身份；v1.1 追加 `email` / `has_github` / `has_email`，v1.6 追加 `has_password`，**v1.7 追加 `scope`**，v1.8 追加 `avatar_url`（空串 = 无头像） |
+| `/api/v1/auth/me` | PATCH | F-04 v0.7 | 需登录；修改昵称（空 / 超 40 字符 `E-04-21`）；头像只由 GitHub 带入，不接受手动填写（v0.10） |
+| `/api/v1/auth/github/bind/start` | GET | F-04 v0.2 | 需登录；302 → GitHub（绑定意图，scope 恒为当前会话值） |
+| `/api/v1/auth/email/bind` | POST | F-04 v0.2 | 需登录；发带绑定意图的一次性链接（scope 恒为当前会话值） |
+| `/api/v1/auth/email/change/code` | POST | F-04 v0.11 | 需登录；向**当前邮箱**发 6 位验证码（无密码账号换绑前的旧身份证明；严格限流档） |
+| `/api/v1/auth/email/change` | POST | F-04 v0.11 | 需登录；旧身份校验（当前密码 `E-04-20` 或旧邮箱验证码）通过后，向新邮箱发换绑确认链接；占用 `E-04-16`；严格限流档 |
 
-- `/auth/me`、`/auth/logout`、`/auth/github/bind/start`、`/auth/email/bind` 需登录；未登录返回 401（F-04 E-04-10）。
-- **绑定意图复用两个既有回调**（`/auth/github/callback`、`/auth/magic-link/verify`）：凭证由服务端在已认证会话下签发，回调时核对当前会话的 `user_id` 与凭证目标一致，不一致 401；命中绑定意图时**不建会话、不下发 `Set-Cookie`**，只重定向 `/account?bind=<kind>&ok=1`。字段与异常语义见 F-04 §6 / §8（E-04-16 / E-04-17）。
+- **登录入口隔离（v1.7，唯一定义处）**：`scope` 只有 `reader`（面向读者的 `/login`）与 `console`（后台 `/admin/login`）两个合法值，非法 / 缺失一律收敛为 `reader`（`NormalizeScope`，宁可失去后台权限也不因空值意外放行）。签发会话前按 `scope × role` 拒签：`reader` 拒 `admin` → 403 `E-04-22`「该账号不支持在此登录」；`console` 拒非 `admin` → 403 `E-04-23`「该账号没有后台权限，请改用管理员账号登录」。三种登录方式（GitHub / 验证码 / 密码）都走同一份校验；验证码凭证与 OAuth state 把 scope 锁在服务端记录里，验证阶段客户端改不了。**账号表、会话表、认证端点仍只有一套，共用同一个数据库，不新建账号体系。**
+- `/auth/me`、`/auth/logout`、`/auth/github/bind/start`、`/auth/email/bind`、`/auth/email/change`、`/auth/email/change/code` 需登录；未登录返回 401（F-04 E-04-10）。
+- **绑定意图复用两个既有回调**（`/auth/github/callback`、`/auth/magic-link/verify`）：凭证由服务端在已认证会话下签发，回调时核对当前会话的 `user_id` 与凭证目标一致，不一致 401；命中绑定意图时**不建会话、不下发 `Set-Cookie`**，只重定向 `/account?bind=<kind>&ok=1`（`kind`：`github` / `email` / `email_change`）。字段与异常语义见 F-04 §6 / §8（E-04-16 / E-04-17）。`email_change` 由换绑接口专用，普通 `/auth/email/bind` 不能覆盖已有邮箱。
 - **验证码登录（v1.3，v1.4 起为唯一邮箱登录方式）**：`POST /auth/magic-link/verify-code`，body `{"email":"...","code":"123456"}`；验证码由服务端从凭证派生（6 位数字，同一 `magic_links` 记录、同一 TTL、用后即焚）。成功 200 `{"ok":true,"redirect_to":"/"}` + `Set-Cookie`；凭证带绑定意图时同样不下发 cookie，`redirect_to` 为 `/account?bind=email&ok=1`。错误码复用 E-04-05/08/09/10。
 - **链接登录已移除（v1.4）**：登录邮件不再含链接，只含验证码；`GET /auth/magic-link/verify` 保留但**只接受带绑定意图的凭证**（GitHub 账号绑定邮箱的第二步），普通登录凭证命中该入口一律 400 `E-04-08` 并消费作废。
 
@@ -78,13 +84,14 @@
 | --- | --- | --- | --- |
 | `/api/v1/blogs/{id}/claims` | POST | F-05 | 发起认领 |
 | `/api/v1/claims/{id}` | GET | F-05 | 查看自己的认领 |
+| `/api/v1/claims/mine` | GET | F-05 | 我认领的博客（个人中心，`?cursor=&limit=`） |
 | `/api/v1/claims/{id}/abandon` | POST | F-05 | 放弃认领 |
-| `/api/v1/submissions` | POST | F-06 | 提交入驻 |
-| `/api/v1/submissions/{id}` | PATCH | F-06 | 修改草稿/被拒申请 |
+| `/api/v1/submissions` | POST | F-06 | 提交入驻；请求体含 `blog_type` / `blog_tags`（F-2.6），**出现 `tags` 即 400 E-06-01** |
+| `/api/v1/submissions/{id}` | PATCH | F-06 | 修改草稿/被拒申请；白名单含 `blog_type` / `blog_tags`，不含 `tags` |
 | `/api/v1/submissions/{id}/resubmit` | POST | F-06 | 修改后重提 |
-| `/api/v1/submissions/mine` | GET | F-06 | 我的申请 |
+| `/api/v1/submissions/mine` | GET | F-06 | 我的申请；条目含 `blog_type` / `blog_tags[]` |
 | `/api/v1/blogs/{id}/feed` | PATCH | F-07 | feed 自改（即时验证） |
-| `/api/v1/blogs/{id}` | PATCH | F-03 | 改资料（名称 / 站点 / 简介；**不含 tag**；feed 走 `/feed`） |
+| `/api/v1/blogs/{id}` | PATCH | F-03 | 改资料（名称 / 站点 / 简介 / `blog_type` / `blog_tags`；**不含文章 `tags`**；feed 走 `/feed`） |
 | `/api/v1/notifications` | GET | F-11 | 站内通知列表 |
 | `/api/v1/notifications/{id}/read` | POST | F-11 | 标记已读 |
 
@@ -115,18 +122,20 @@
 - `/blocks*` **不进入 F-12 缓存**（用户态，E-12-06），见本文 §4。
 - **不改变 `/api/v1/feed`**：被隐藏源的文章仍照常返回，前端按天折叠属呈现层行为（F-14 §4.1），接口条目集合、排序与游标对所有读者一致。
 
-### 管理端（一律 `role=admin`，服务端鉴权）
+### 管理端（一律 `role=admin && scope=console`，服务端鉴权）
 
 | 端点 | 方法 | 归属 | 说明 |
 | --- | --- | --- | --- |
 | `/api/v1/admin/stats` | GET | F-08 | 4 项基础统计 |
 | `/api/v1/admin/sources` | GET / POST | F-07 / F-08 | 异常源列表 / 手动加源 |
-| `/api/v1/admin/sources/{id}` | PATCH | F-08 | 编辑资料（**不含 tag**） |
+| `/api/v1/admin/sources/{id}` | PATCH | F-08 | 编辑资料（**不含文章 tag**；含 `blog_type` / `blog_tags`） |
 | `POST /api/v1/admin/sources/{id}/retry` | POST | F-07 | 手动重试 |
 | `POST /api/v1/admin/sources/{id}/offline` | POST | F-07 | 下架（不物理删） |
 | `/api/v1/admin/queues` | GET | F-08 | 入驻 / 认领审核队列 |
-| `POST /api/v1/admin/submissions/{id}/decide` | POST | F-06 / F-08 | 审核决定 |
+| `POST /api/v1/admin/submissions/{id}/decide` | POST | F-06 / F-08 | 审核决定；可选 `blog_type` / `blog_tags` 覆盖分类（指针区分未提交与清空） |
 | `POST /api/v1/admin/claims/{id}/decide` | POST | F-05 / F-08 | 认领人工兜底 |
+
+> **v1.7 双校验**：`requireAdmin` 同时校验 `role=admin` 与会话 `scope=console`，缺一返回 403 `E-08-01`。**reader 入口签发的会话即便 role 是 admin 也拿不到后台数据**；这是服务端权限边界，前端展示层门控（X-06 §3）只是辅助，不能替代它。
 
 ### 无 HTTP 端点（内部能力）
 
@@ -144,7 +153,7 @@ F-09 抓取调度、F-10 解析入库、F-12 缓存：只有子命令 / 内部�
 
 | 档位 | 适用 | 约束（按 IP + 端点，窗口 1 分钟） |
 | --- | --- | --- |
-| 严格 | `/auth/magic-link`、`/auth/magic-link/verify-code`、`/auth/email/bind`、`/auth/*/verify`、`/submissions`、`/search` | 10 次/分 |
+| 严格 | `/auth/magic-link`、`/auth/magic-link/verify-code`、`/auth/email/bind`、`/auth/password/login`、`/auth/password`、`/auth/*/verify`、`/submissions`、`/search` | 10 次/分 |
 | 中等 | 其余写端点、管理端 | 60 次/分 |
 | 宽松 | 公开读 | 300 次/分 |
 
@@ -158,12 +167,14 @@ F-09 抓取调度、F-10 解析入库、F-12 缓存：只有子命令 / 内部�
 | `blog_name` / `author_name` 长度 | ≤ 100 | F-06 / F-08 |
 | `description` 长度 | ≤ 500 | F-03 / F-06 |
 | `contact` 长度 | ≤ 200 | F-06 |
+| `blog_type` 长度 | ≤ 40 字（自由文本、去空白、不含换行） | F-2.6 / 迁移 0010 |
+| `blog_tags` 个数 / 单标签长度 | ≤ 5 个 / 单个 ≤ 20 字；分隔符切分后去空去重，不归一 | F-2.6 / 迁移 0010 |
 | 单用户关注上限 | `FOLLOW_MAX_COUNT` | F-13；默认值见 X-05 §1.2，超上限 409 `E-13-01` |
 | 单用户隐藏上限 | `BLOCK_MAX_COUNT` | F-14；默认值见 X-05 §1.2，超上限 409 `E-14-01`；与关注数各自独立计数 |
 
 - 限流按 `IP + 端点` 计数；阈值可由环境变量覆盖，键名见 X-05，默认值以本表为准。
 - `GET /blocks` 与 `GET /following*` 同属用户态读，沿用宽松档；`POST` / `DELETE /blocks/{blog_id}` 属「其余写端点」，走中档（F-13 §6.3 先例）。
-- `redirect_to` 白名单、`tags` 字段禁止写入：见 F-04 / F-08 各自第 6、8 节。
+- **`redirect_to` 白名单按 scope 分化（v1.7，`sanitizeRedirectFor`）**：`reader` 只放行 `/`、`/account`（精确）、`/following`（精确）、`/blocks`（精确）、`/blogs`（含子路径）、`/dashboard`（含子路径）、`/submit`（含子路径），非法回落 `/`，**不接受任何 `/admin*` 路径**；`console` 只放行 `/admin` 与 `/admin/login`，非法回落 `/admin`（不会掉回前台首页）。两者都拒绝绝对 URL、`//`、反斜杠、控制字符与绑定意图前缀 `/account/bind/`。前端 `lib/auth.ts normalizeRedirectTo` 是 reader 镜像，**必须一起改，勿单边放宽**。`tags` 字段禁止写入见 F-08 §6 / §8。
 - 所有 URL 类入参过 X-04 的 SSRF 白名单。
 
 ---
@@ -191,4 +202,4 @@ F-09 抓取调度、F-10 解析入库、F-12 缓存：只有子命令 / 内部�
 
 无。Q-08 已于 2026-11-13 定案（统一升 v0.2）。详见 `docs/README.md` 第 7 节。
 
-**变更记录**：v0.1 初稿 · 2026-11-13 · 依据四份 v0.2 定稿总纲。｜ v1.0 冻结 · 2026-11-13 · T-0.2：新增 §1.1 通用响应包络；修正第 2 节博主功能表方法列重复；登记共享 fixtures 位置 `testdata/api/v1/`。此后契约变更先改本文再改实现。｜ **v1.1 · 2026-11-14 · F-04 v0.2 登录态绑定**：§2 认证表新增 `/auth/github/bind/start` 与 `/auth/email/bind`、`/auth/me` 追加三个身份标记字段；§3 严格档纳入 `/auth/email/bind`；明确两个既有回调在绑定意图下不签发会话。不新增编号、不改既有端点语义。｜ **v1.2 · 2026-11-14 · F-13 关注**：§1.1 列表包络纳入 `/following` 与 `/following/articles`；§2 新增「关注」端点组（5 个，全部需登录）；§3 登记 `FOLLOW_MAX_COUNT` 上限；§4 不可缓存清单显式加入 `/following*`。不改任何既有端点的字段与语义。｜ **v1.3 · 2026-11-14 · F-04 v0.3 验证码登录**：§2 认证表新增 `POST /auth/magic-link/verify-code`；§3 严格档纳入该端点。｜ **v1.4 · 2026-11-14 · F-04 v0.4 收敛登录方式**：邮箱登录只保留验证码，登录邮件不再含链接；`GET /auth/magic-link/verify` 仅作绑定回调，普通登录凭证一律 400 `E-04-08`。（v1.3 / v1.4 此前只记在状态行，本次一并补入变更记录。）｜ **v1.5 · 2026-11-15 · F-14 隐藏博客**：§1.1 列表包络纳入 `/blocks` 并写明它是唯一不分页的列表端点（`next_cursor` 恒 `null`）；§2 新增「隐藏」端点组（3 个，全部需登录）；§3 登记 `BLOCK_MAX_COUNT` 与两档限流；§4 显式黑名单加入 `/blocks*`。**`/api/v1/feed` 与 `/following*` 的路径、字段、状态码一字不改**，首页折叠只在前端呈现层。文首版本由 v1.3 对齐到 v1.5。
+**变更记录**：v0.1 初稿 · 2026-11-13 · 依据四份 v0.2 定稿总纲。｜ v1.0 冻结 · 2026-11-13 · T-0.2：新增 §1.1 通用响应包络；修正第 2 节博主功能表方法列重复；登记共享 fixtures 位置 `testdata/api/v1/`。此后契约变更先改本文再改实现。｜ **v1.1 · 2026-11-14 · F-04 v0.2 登录态绑定**：§2 认证表新增 `/auth/github/bind/start` 与 `/auth/email/bind`、`/auth/me` 追加三个身份标记字段；§3 严格档纳入 `/auth/email/bind`；明确两个既有回调在绑定意图下不签发会话。不新增编号、不改既有端点语义。｜ **v1.2 · 2026-11-14 · F-13 关注**：§1.1 列表包络纳入 `/following` 与 `/following/articles`；§2 新增「关注」端点组（5 个，全部需登录）；§3 登记 `FOLLOW_MAX_COUNT` 上限；§4 不可缓存清单显式加入 `/following*`。不改任何既有端点的字段与语义。｜ **v1.3 · 2026-11-14 · F-04 v0.3 验证码登录**：§2 认证表新增 `POST /auth/magic-link/verify-code`；§3 严格档纳入该端点。｜ **v1.4 · 2026-11-14 · F-04 v0.4 收敛登录方式**：邮箱登录只保留验证码，登录邮件不再含链接；`GET /auth/magic-link/verify` 仅作绑定回调，普通登录凭证一律 400 `E-04-08`。（v1.3 / v1.4 此前只记在状态行，本次一并补入变更记录。）｜ **v1.5 · 2026-11-15 · F-14 隐藏博客**：§1.1 列表包络纳入 `/blocks` 并写明它是唯一不分页的列表端点（`next_cursor` 恒 `null`）；§2 新增「隐藏」端点组（3 个，全部需登录）；§3 登记 `BLOCK_MAX_COUNT` 与两档限流；§4 显式黑名单加入 `/blocks*`。**`/api/v1/feed` 与 `/following*` 的路径、字段、状态码一字不改**，首页折叠只在前端呈现层。文首版本由 v1.3 对齐到 v1.5。｜ **v1.6 · 2026-11-15 · F-04 v0.6 密码登录**：§2 认证表新增 `POST /auth/password/login`（匿名）与 `POST /auth/password`（需登录），`/auth/me` 追加 `has_password`；§3 严格档纳入两个密码端点（压制爆破与改密旧密码试错）。既有端点与错误码不改，密码登录错误语义（E-04-18 统一口径）见 F-04 §6/§8。｜ **v1.7 · 2026-11-15 · 前后台入口隔离（用户裁决）**：§2 认证表为 `github/start`、`magic-link`、`password/login` 追加 `scope` 入参说明，为 `github/callback` / `verify-code` 补「scope 锁定在服务端凭证」口径，`/auth/me` 追加 `scope` 响应字段；认证表后新增「登录入口隔离」唯一定义段（`NormalizeScope`、`scope × role` 拒签 E-04-22/23、三入口同校验、共库不建第二套账号）；管理端标题与表后说明改为 `role=admin && scope=console` 双校验；§3 把单行 `redirect_to` 白名单说明替换为按 scope 分化的两张白名单与回落值，并登记前端镜像必须同步。既有端点路径、字段、状态码不删不改，只追加。文首版本由 v1.6 升 v1.7。｜ **v1.8 · 2026-11-15 · F-2.6 博客自填分类**：§2 博客目录条目补 `?type=` 参数（自填类型精确匹配，与派生 `tag` 可叠加、均进缓存 key）与响应字段 `blog_type` / `blog_tags[]`；博客详情 `blog` 同步两字段；入驻 `POST /submissions` 请求体与 `PATCH` 白名单、`GET /submissions/mine` 条目增加 `blog_type` / `blog_tags`；`PATCH /blogs/{id}` 与后台 `PATCH /admin/sources/{id}` 白名单纳入两字段、加源表单可带两字段；审核决定 `decide` 可携带修正后的分类。**防绕过契约不变**：任何写接口出现 `tags` 字段仍一律 400（E-06-01 / E-08-04）。既有端点路径与其余字段不动。文首版本由 v1.7 升 v1.8。

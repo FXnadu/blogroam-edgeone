@@ -24,6 +24,27 @@ function proxyOptions() {
   };
 }
 
+/**
+ * dev 专用改写：博客详情页 /blogs/{id} 的 id 来自运行时数据，静态构建无法枚举，
+ * Astro dev 对动态路由只认 getStaticPaths 里的路径，会直接 404。这里在 Vite
+ * 中间件层把 /blogs/{id} 改写到共享壳页 /blogs/detail，地址栏保留原 URL，
+ * 前端从 pathname 解析 id。生产由 Caddy 的 try_files 做同样的回落。
+ */
+function blogDetailRewrite() {
+  return {
+    name: 'blogroam-blog-detail-rewrite',
+    configureServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        const url = req.url || '';
+        const match = /^\/blogs\/([^/?#]+)\/?(\?.*)?$/.exec(url);
+        if (!match || decodeURIComponent(match[1]) === 'detail') return next();
+        req.url = `/blogs/detail${match[2] ?? ''}`;
+        next();
+      });
+    },
+  };
+}
+
 export default defineConfig({
   // 关闭 dev 模式下页面底部自动浮出的 Astro Dev Toolbar（astro 图标那条悬浮栏）。
   // 只影响 `astro dev`，生产构建（astro build）本来就不注入它。
@@ -33,6 +54,8 @@ export default defineConfig({
     host: true,
   },
   vite: {
+    // 必须挂在 vite.plugins：Astro 的顶层 plugins 不接收 Vite 插件，会被静默忽略。
+    plugins: [blogDetailRewrite()],
     server: {
       proxy: {
         '/api': proxyOptions(),

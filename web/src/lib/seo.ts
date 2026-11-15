@@ -100,7 +100,7 @@ export const SITE_PAGES: readonly SitePage[] = [
   },
   {
     path: '/blogs',
-    name: '博客目录',
+    name: '成员',
     summary: '已收录的独立博客清单，展示名称、站点链接、feed 状态、最近更新、简介与聚合 tag。',
     indexable: true,
     llmGroup: 'core',
@@ -124,7 +124,7 @@ export const SITE_PAGES: readonly SitePage[] = [
   },
   {
     path: '/submit',
-    name: '提交博客 / 入驻',
+    name: '入驻',
     summary: '提交独立博客，通过自动检查与人工审核后进入收录池；审核通过即视为已认领。',
     indexable: true,
     llmGroup: 'core',
@@ -156,8 +156,8 @@ export const SITE_PAGES: readonly SitePage[] = [
   },
   {
     path: '/account',
-    name: '账号设置',
-    summary: '把 GitHub 与邮箱绑定到同一个账号。',
+    name: '个人中心',
+    summary: '个人中心：我的博客与收录状态、我的关注，以及账号登录方式与密码设置。',
     indexable: false,
     llmGroup: null,
     schema: 'WebPage',

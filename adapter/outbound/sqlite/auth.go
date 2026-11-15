@@ -11,9 +11,11 @@ import (
 	"blogroam/platform/idgen"
 )
 
-// users 视图统一列（含 F-04 v0.2 的两种身份标记）。
+// users 视图统一列（含 F-04 v0.2 的两种身份标记、v0.6 的密码标记与
+// v0.9 的头像外链）；列顺序必须与 scanUser 的 Scan 参数一一对应。
 const userColumns = `id, display_name, COALESCE(email, ''), role, status,
-       github_id IS NOT NULL, email IS NOT NULL`
+       github_id IS NOT NULL, email IS NOT NULL, password_hash IS NOT NULL,
+       COALESCE(avatar_url, '')`
 
 const (
 	userByIDQuery     = `SELECT ` + userColumns + ` FROM users WHERE id = ?`
@@ -39,9 +41,10 @@ func NewAccountStore(db *DB) *AccountStore { return &AccountStore{db: db} }
 
 func (s *AccountStore) CreateOAuthState(ctx context.Context, st *account.OAuthState) error {
 	_, err := s.db.Write().ExecContext(ctx, `
-INSERT INTO oauth_states (id, state_hash, pkce_verifier, redirect_to, created_at, expires_at)
-VALUES (?, ?, ?, ?, ?, ?)`,
-		idgen.New(), st.StateHash, st.Verifier, st.RedirectTo, st.CreatedAt, st.ExpiresAt)
+INSERT INTO oauth_states (id, state_hash, pkce_verifier, redirect_to, created_at, expires_at, scope)
+VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		idgen.New(), st.StateHash, st.Verifier, st.RedirectTo, st.CreatedAt, st.ExpiresAt,
+		string(account.NormalizeScope(st.Scope)))
 	if err != nil {
 		return fmt.Errorf("insert oauth state: %w", err)
 	}
@@ -63,13 +66,15 @@ WHERE state_hash = ? AND consumed_at IS NULL AND expires_at > ?`, now, stateHash
 	}
 	if n == 1 {
 		var st account.OAuthState
+		var scope string
 		err := s.db.Read().QueryRowContext(ctx, `
-SELECT state_hash, pkce_verifier, redirect_to, created_at, expires_at
+SELECT state_hash, pkce_verifier, redirect_to, created_at, expires_at, scope
 FROM oauth_states WHERE state_hash = ?`, stateHash).Scan(
-			&st.StateHash, &st.Verifier, &st.RedirectTo, &st.CreatedAt, &st.ExpiresAt)
+			&st.StateHash, &st.Verifier, &st.RedirectTo, &st.CreatedAt, &st.ExpiresAt, &scope)
 		if err != nil {
 			return nil, account.ConsumeNotFound, fmt.Errorf("read consumed oauth state: %w", err)
 		}
+		st.Scope = account.NormalizeScope(model.SessionScope(scope))
 		return &st, account.ConsumeOK, nil
 	}
 	var consumed sql.NullInt64
@@ -96,9 +101,10 @@ FROM oauth_states WHERE state_hash = ?`, stateHash).Scan(
 
 func (s *AccountStore) CreateMagicLink(ctx context.Context, m *account.MagicLink) error {
 	_, err := s.db.Write().ExecContext(ctx, `
-INSERT INTO magic_links (id, token_hash, email, redirect_to, created_at, expires_at)
-VALUES (?, ?, ?, ?, ?, ?)`,
-		idgen.New(), m.TokenHash, m.Email, m.RedirectTo, m.CreatedAt, m.ExpiresAt)
+INSERT INTO magic_links (id, token_hash, email, redirect_to, created_at, expires_at, scope)
+VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		idgen.New(), m.TokenHash, m.Email, m.RedirectTo, m.CreatedAt, m.ExpiresAt,
+		string(account.NormalizeScope(m.Scope)))
 	if err != nil {
 		return fmt.Errorf("insert magic link: %w", err)
 	}
@@ -119,13 +125,15 @@ WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?`, now, tokenHash, no
 	}
 	if n == 1 {
 		var ml account.MagicLink
+		var scope string
 		err := s.db.Read().QueryRowContext(ctx, `
-SELECT token_hash, email, redirect_to, created_at, expires_at
+SELECT token_hash, email, redirect_to, created_at, expires_at, scope
 FROM magic_links WHERE token_hash = ?`, tokenHash).Scan(
-			&ml.TokenHash, &ml.Email, &ml.RedirectTo, &ml.CreatedAt, &ml.ExpiresAt)
+			&ml.TokenHash, &ml.Email, &ml.RedirectTo, &ml.CreatedAt, &ml.ExpiresAt, &scope)
 		if err != nil {
 			return nil, account.ConsumeNotFound, fmt.Errorf("read consumed magic link: %w", err)
 		}
+		ml.Scope = account.NormalizeScope(model.SessionScope(scope))
 		return &ml, account.ConsumeOK, nil
 	}
 	var used sql.NullInt64
@@ -157,7 +165,7 @@ FROM magic_links WHERE token_hash = ?`, tokenHash).Scan(
 // 安全；LIMIT 200 作防御上限（覆盖限流口径下 20 分钟以上的累积窗口绰绰有余）。
 func (s *AccountStore) ConsumeMagicLinkByCode(ctx context.Context, email, code string, now int64) (*account.MagicLink, account.ConsumeResult, error) {
 	rows, err := s.db.Read().QueryContext(ctx, `
-SELECT token_hash, email, redirect_to, created_at, expires_at, used_at
+SELECT token_hash, email, redirect_to, created_at, expires_at, used_at, scope
 FROM magic_links WHERE email = ? ORDER BY created_at DESC LIMIT 200`, email)
 	if err != nil {
 		return nil, account.ConsumeNotFound, fmt.Errorf("lookup magic links by email: %w", err)
@@ -171,10 +179,12 @@ FROM magic_links WHERE email = ? ORDER BY created_at DESC LIMIT 200`, email)
 	var match *candidate
 	for rows.Next() {
 		var c candidate
+		var scope string
 		if err := rows.Scan(&c.ml.TokenHash, &c.ml.Email, &c.ml.RedirectTo,
-			&c.ml.CreatedAt, &c.ml.ExpiresAt, &c.used); err != nil {
+			&c.ml.CreatedAt, &c.ml.ExpiresAt, &c.used, &scope); err != nil {
 			return nil, account.ConsumeNotFound, fmt.Errorf("scan magic link: %w", err)
 		}
+		c.ml.Scope = account.NormalizeScope(model.SessionScope(scope))
 		if account.CodeOfTokenHash(c.ml.TokenHash) == code {
 			// created_at 倒序：第一条匹配即最新凭证，命中后不再看更旧的。
 			match = &c
@@ -302,7 +312,8 @@ func (s *AccountStore) scanUser(ctx context.Context, query, arg string) (*accoun
 	var u account.User
 	var id, role, status string
 	if err := s.db.Read().QueryRowContext(ctx, query, arg).
-		Scan(&id, &u.DisplayName, &u.Email, &role, &status, &u.HasGitHub, &u.HasEmail); err != nil {
+		Scan(&id, &u.DisplayName, &u.Email, &role, &status,
+			&u.HasGitHub, &u.HasEmail, &u.HasPassword, &u.AvatarURL); err != nil {
 		return nil, fmt.Errorf("scan user: %w", err)
 	}
 	u.ID = model.UserID(id)
@@ -392,6 +403,48 @@ func (s *AccountStore) BindEmail(ctx context.Context, userID model.UserID, email
 	return s.scanUser(ctx, userByIDQuery, userID.String())
 }
 
+// ChangeEmail 覆盖当前账号的邮箱（F-04 v0.11 换绑）。与 BindEmail 的差别：
+// 允许 email 已有值被替换；目标邮箱被其它账号占用返回 ErrBindConflict。
+func (s *AccountStore) ChangeEmail(ctx context.Context, userID model.UserID, email string, now int64) (*account.User, error) {
+	tx, err := s.db.Write().BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("change email: begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var cur sql.NullString
+	err = tx.QueryRowContext(ctx, `SELECT email FROM users WHERE id = ?`, userID.String()).Scan(&cur)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, account.ErrBindForbidden
+	}
+	if err != nil {
+		return nil, fmt.Errorf("change email: lookup current: %w", err)
+	}
+	var owner string
+	err = tx.QueryRowContext(ctx,
+		`SELECT id FROM users WHERE email = ? AND id <> ?`, email, userID.String()).Scan(&owner)
+	if err == nil {
+		return nil, account.ErrBindConflict
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, fmt.Errorf("change email: lookup target: %w", err)
+	}
+
+	res, err := tx.ExecContext(ctx,
+		`UPDATE users SET email = ?, last_login_at = ? WHERE id = ?`,
+		email, now, userID.String())
+	if err != nil {
+		return nil, fmt.Errorf("change email: update: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return nil, account.ErrBindForbidden
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("change email: commit: %w", err)
+	}
+	return s.scanUser(ctx, userByIDQuery, userID.String())
+}
+
 // bindPrecheck 返回（账号是否存在, 当前账号是否已绑定该方式, 目标身份是否已被占用, 错误）。
 // 显式三态，避免用 sql.NullString 的 Valid 混淆「账号不存在」与「存在但未绑定」。
 func (s *AccountStore) bindPrecheck(
@@ -420,9 +473,110 @@ func (s *AccountStore) bindPrecheck(
 	return true, false, false, nil
 }
 
+// ---- 密码凭证（F-04 v0.6；迁移 0007 加 users.password_hash）--------------
+
+// LookupCredentialByEmail 返回邮箱账号与其密码哈希；账号不存在 (nil, "", nil)，
+// 未设密码哈希为空串。哈希只在 Store 与用例之间流转，不进日志（X-04 S-07）。
+func (s *AccountStore) LookupCredentialByEmail(ctx context.Context, email string) (*account.User, string, error) {
+	var u account.User
+	var id, role, status string
+	var hash sql.NullString
+	err := s.db.Read().QueryRowContext(ctx, `
+SELECT id, display_name, COALESCE(email, ''), role, status,
+       github_id IS NOT NULL, email IS NOT NULL, password_hash,
+       COALESCE(avatar_url, '')
+FROM users WHERE email = ?`, email).Scan(
+		&id, &u.DisplayName, &u.Email, &role, &status,
+		&u.HasGitHub, &u.HasEmail, &hash, &u.AvatarURL)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, "", nil
+	}
+	if err != nil {
+		return nil, "", fmt.Errorf("lookup credential: %w", err)
+	}
+	u.ID = model.UserID(id)
+	u.Role = model.Role(role)
+	u.Status = model.AccountStatus(status)
+	u.HasPassword = hash.Valid
+	return &u, hash.String, nil
+}
+
+// PasswordHashOf 取当前账号的密码哈希；账号不存在返回 ErrBindForbidden
+// （与绑定入口同口径，用例映射 401 E-04-10）。
+func (s *AccountStore) PasswordHashOf(ctx context.Context, userID model.UserID) (string, error) {
+	var hash sql.NullString
+	err := s.db.Read().QueryRowContext(ctx,
+		`SELECT password_hash FROM users WHERE id = ?`, userID.String()).Scan(&hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", account.ErrBindForbidden
+	}
+	if err != nil {
+		return "", fmt.Errorf("password hash of: %w", err)
+	}
+	return hash.String, nil
+}
+
+// SetPasswordHash 覆盖写入新密码哈希；账号不存在（0 行命中）返回
+// ErrBindForbidden。不动 last_login_at（设置密码不是登录）。
+func (s *AccountStore) SetPasswordHash(ctx context.Context, userID model.UserID, passwordHash string) error {
+	res, err := s.db.Write().ExecContext(ctx,
+		`UPDATE users SET password_hash = ? WHERE id = ?`, passwordHash, userID.String())
+	if err != nil {
+		return fmt.Errorf("set password hash: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return account.ErrBindForbidden
+	}
+	return nil
+}
+
+// TouchLastLogin 只更新 last_login_at（密码登录路径；GitHub / 邮箱登录在
+// Ensure 内更新）。账号不存在返回 ErrBindForbidden，由用例按审计容错处理。
+func (s *AccountStore) TouchLastLogin(ctx context.Context, userID model.UserID, now int64) error {
+	res, err := s.db.Write().ExecContext(ctx,
+		`UPDATE users SET last_login_at = ? WHERE id = ?`, now, userID.String())
+	if err != nil {
+		return fmt.Errorf("touch last login: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return account.ErrBindForbidden
+	}
+	return nil
+}
+
+// UpdateDisplayName 覆盖昵称（F-04 v0.7）；账号不存在（0 行命中）返回
+// ErrBindForbidden。不动 last_login_at（改昵称不是登录）。
+func (s *AccountStore) UpdateDisplayName(ctx context.Context, userID model.UserID, displayName string) error {
+	res, err := s.db.Write().ExecContext(ctx,
+		`UPDATE users SET display_name = ? WHERE id = ?`, displayName, userID.String())
+	if err != nil {
+		return fmt.Errorf("update display name: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return account.ErrBindForbidden
+	}
+	return nil
+}
+
+// SetAvatarIfEmpty 只在当前头像为空时写入（F-04 v0.9 GitHub 头像补位）。
+// 已有头像不覆盖；账号不存在（0 行命中）返回 ErrBindForbidden。
+func (s *AccountStore) SetAvatarIfEmpty(ctx context.Context, userID model.UserID, avatarURL string) error {
+	res, err := s.db.Write().ExecContext(ctx, `
+UPDATE users SET avatar_url = ?
+WHERE id = ? AND (avatar_url IS NULL OR avatar_url = '')`, avatarURL, userID.String())
+	if err != nil {
+		return fmt.Errorf("set avatar if empty: %w", err)
+	}
+	if n, _ := res.RowsAffected(); n != 1 {
+		return account.ErrBindForbidden
+	}
+	return nil
+}
+
 // ---- sessions ----
 
 // CreateSession 只写 token_hash；ID 由本层生成（用例不依赖 idgen）。
+// scope 是签发入口，管理端要求它为 console（requireAdmin 双校验）。
 func (s *AccountStore) CreateSession(ctx context.Context, sess *account.Session) error {
 	id := sess.ID
 	if id == "" {
@@ -430,9 +584,10 @@ func (s *AccountStore) CreateSession(ctx context.Context, sess *account.Session)
 		sess.ID = id
 	}
 	_, err := s.db.Write().ExecContext(ctx, `
-INSERT INTO sessions (id, user_id, token_hash, created_at, expires_at)
-VALUES (?, ?, ?, ?, ?)`,
-		id, sess.UserID.String(), sess.TokenHash, sess.CreatedAt, sess.ExpiresAt)
+INSERT INTO sessions (id, user_id, token_hash, created_at, expires_at, scope)
+VALUES (?, ?, ?, ?, ?, ?)`,
+		id, sess.UserID.String(), sess.TokenHash, sess.CreatedAt, sess.ExpiresAt,
+		string(account.NormalizeScope(sess.Scope)))
 	if err != nil {
 		return fmt.Errorf("create session: %w", err)
 	}
@@ -442,14 +597,16 @@ VALUES (?, ?, ?, ?, ?)`,
 // PrincipalByToken 只认「未注销且未过期」的会话；无匹配返回 (nil, nil)。
 func (s *AccountStore) PrincipalByToken(ctx context.Context, tokenHash string, now int64) (*account.Principal, error) {
 	var p account.Principal
-	var id, role, status string
+	var id, role, status, scope string
 	var email sql.NullString
 	err := s.db.Read().QueryRowContext(ctx, `
 SELECT u.id, u.display_name, u.email, u.role, u.status,
-       u.github_id IS NOT NULL, u.email IS NOT NULL
+       u.github_id IS NOT NULL, u.email IS NOT NULL, u.password_hash IS NOT NULL,
+       COALESCE(u.avatar_url, ''), s.scope
 FROM sessions s JOIN users u ON u.id = s.user_id
 WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ?`,
-		tokenHash, now).Scan(&id, &p.DisplayName, &email, &role, &status, &p.HasGitHub, &p.HasEmail)
+		tokenHash, now).Scan(&id, &p.DisplayName, &email, &role, &status,
+		&p.HasGitHub, &p.HasEmail, &p.HasPassword, &p.AvatarURL, &scope)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -460,6 +617,7 @@ WHERE s.token_hash = ? AND s.revoked_at IS NULL AND s.expires_at > ?`,
 	p.Email = email.String
 	p.Role = model.Role(role)
 	p.Status = model.AccountStatus(status)
+	p.Scope = account.NormalizeScope(model.SessionScope(scope))
 	return &p, nil
 }
 

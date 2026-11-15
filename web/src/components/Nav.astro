@@ -4,10 +4,10 @@ import AccountIsland from './AccountIsland.astro';
 const { pathname } = Astro.url;
 const links = [
   { href: '/', label: '文章' },
-  { href: '/blogs', label: '博客目录' },
+  { href: '/blogs', label: '成员' },
   { href: '/search', label: '标签' },
   { href: '/following', label: '关注' },
-  { href: '/submit', label: '提交博客' },
+  { href: '/submit', label: '入驻' },
 ];
 
 function isActive(href: string): boolean {

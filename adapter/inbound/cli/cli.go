@@ -107,7 +107,7 @@ const usage = `blogroam admin · 运维命令
   admin migrate up                 推进全部未应用迁移（幂等；serve/crawl 启动时也会自动执行）
   admin migrate down [to]          回滚到版本 N（缺省 0 = 全部回滚；down 脚本配套见 X-02 §5）
   admin migrate status             查看已应用迁移与当前版本
-  admin add-source <name> <site_url> <feed_url>   手动加源（不填 tag，F-8.1）—— T-5.5
+  admin add-source <name> <site_url> <feed_url>   手动加源（不含文章 tag；博客分类请用后台，F-8.1 / F-2.6）—— T-5.5
   admin backup [dir]               每日一致性快照（VACUUM INTO；保留 7 天，X-05 §4）—— T-5.2
   admin verify-backup <快照文件>   校验快照完整性/约束/关键表/版本（恢复演练 + 回滚前置，T-5.2 / T-5.4）
   admin verify-source <blog_id> [feed_url]   验证源可解析；带新地址则验证通过才更新（F-07）—— T-5.5
@@ -198,7 +198,8 @@ func runMigrate(ctx context.Context, args []string, d Deps) error {
 	}
 }
 
-// runAddSource 手动加源（F-8.1：不填 tag）。feed_url 走 SSRF 预检 + 规范化
+// runAddSource 手动加源（F-8.1：不含**文章 tag**；CLI 不提供博客自填分类入参，
+// 该字段默认空串，由管理后台按 F-2.6 补填）。feed_url 走 SSRF 预检 + 规范化
 // （X-04 S-01：校验在写入前）；重复收录按 C-05（规范化 feed_url 唯一）拒绝。
 // 即时抓取验证属 verify-source（T-5.5 后续）。
 func runAddSource(ctx context.Context, args []string, d Deps) error {

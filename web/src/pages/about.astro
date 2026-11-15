@@ -8,9 +8,6 @@ import Layout from '../layouts/Layout.astro';
 >
   <header class="hero hero--compact">
     <h1>关于<em>博客漫游</em></h1>
-    <p class="hero-lede">
-      一个人工策展的独立博客文章信息流：人工挑选值得读的博客，按时间把新文章排成一条流，点开卡片就到作者原文。这里没有正文，没有为谁定制的排序，也不需要账号才能读。
-    </p>
   </header>
 
   <div class="about">
@@ -23,6 +20,10 @@ import Layout from '../layouts/Layout.astro';
         <div class="about-row">
           <dt>只取元数据</dt>
           <dd>标题、作者、发布时间、原文链接，以及 feed 自带的摘要（纯文本截断 200 字）和文章自带的 tag。不抓正文、不缓存正文。</dd>
+        </div>
+        <div class="about-row">
+          <dt>两种标签</dt>
+          <dd>文章标签来自 feed 条目自带的 category，原样汇总、不做归一；博客目录里的「博客分类」由博主提交时自己填写、管理员审核时可修正，两者分开显示、互不覆盖。</dd>
         </div>
         <div class="about-row">
           <dt>默认每小时一轮</dt>

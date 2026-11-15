@@ -238,9 +238,10 @@ func TestMigration0006MigratesFollowsAndDownKeepsOnlyFollowing(t *testing.T) {
 	if _, err := db.MigrateUp(ctx, dir); err != nil {
 		t.Fatalf("migrate up: %v", err)
 	}
-	rolled, err := db.MigrateDown(ctx, dir, 5) // 只降 0006，回到 0005 的 follows
-	if err != nil || len(rolled) != 1 || rolled[0] != 6 {
-		t.Fatalf("down to 5 = %v / %v, want [6]", rolled, err)
+	rolled, err := db.MigrateDown(ctx, dir, 5) // 降 0011 / 0010 / 0009 / 0008 / 0007 / 0006，回到 0005 的 follows
+	if err != nil || len(rolled) != 6 || rolled[0] != 11 || rolled[1] != 10 || rolled[2] != 9 ||
+		rolled[3] != 8 || rolled[4] != 7 || rolled[5] != 6 {
+		t.Fatalf("down to 5 = %v / %v, want [11 10 9 8 7 6]", rolled, err)
 	}
 	if _, err := db.Write().Exec(
 		`INSERT INTO users (id, github_id, display_name, role, status, created_at)
@@ -256,9 +257,10 @@ VALUES ('b1','测试源','https://e.invalid/','https://e.invalid/f','normal',1)`
 		`INSERT INTO follows (user_id,blog_id,created_at) VALUES ('u1','b1',12345)`); err != nil {
 		t.Fatalf("seed legacy follow: %v", err)
 	}
-	applied, err := db.MigrateUp(ctx, dir) // 重新升 0006，存量关注应迁入
-	if err != nil || len(applied) != 1 || applied[0] != 6 {
-		t.Fatalf("up again = %v / %v, want [6]", applied, err)
+	applied, err := db.MigrateUp(ctx, dir) // 重新升 0006/0007/0008/0009/0010/0011，存量关注应迁入
+	if err != nil || len(applied) != 6 || applied[0] != 6 || applied[1] != 7 || applied[2] != 8 ||
+		applied[3] != 9 || applied[4] != 10 || applied[5] != 11 {
+		t.Fatalf("up again = %v / %v, want [6 7 8 9 10 11]", applied, err)
 	}
 	var state string
 	var created, changedAt int64

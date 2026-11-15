@@ -27,7 +27,8 @@ func (uc *UseCase) GitHubStartBind(ctx context.Context, actorID string) (string,
 	if actorID == "" {
 		return "", ErrBindForbidden
 	}
-	return uc.startOAuth(ctx, bindRedirect("github", actorID))
+	// 绑定凭证不签发会话，scope 固定 reader（只作完整记录）。
+	return uc.startOAuth(ctx, bindRedirect("github", actorID), model.ScopeReader)
 }
 
 // completeGitHubBind 处理带绑定意图的 OAuth state。
@@ -62,6 +63,8 @@ func (uc *UseCase) completeGitHubBind(
 	if err != nil {
 		return nil, err
 	}
+	// F-04 v0.9：绑定 GitHub 时同样用其头像补默认值（仅当前为空时）。
+	uc.adoptGitHubAvatar(ctx, user, id.AvatarURL)
 	// 只写 github_id，不写 GitHub 主邮箱：公开资料不视作本站账号身份。
 	slog.InfoContext(ctx, "auth_bind_succeeded", "feature", "F-04",
 		"auth", "bind", "kind", "github", "user_id", user.ID.String())
@@ -70,20 +73,29 @@ func (uc *UseCase) completeGitHubBind(
 
 // completeEmailBind 处理带绑定意图的魔法链接。
 // token 已由 VerifyMagicLinkFor 条件消费（用后即焚），同样不做会话签发。
+// kind=email 是「补绑第二种身份」，kind=email_change 是换绑（覆盖已有邮箱）；
+// 两者都要求当前会话与凭证目标账号一致，区别只在 Store 方法是否允许覆盖。
 func (uc *UseCase) completeEmailBind(
 	ctx context.Context, ml *MagicLink,
 	actorID, kind, targetUser string, now int64,
 ) (*LoginResult, error) {
-	if kind != "email" || !bindActorAllowed(ctx, actorID, targetUser) {
+	if (kind != "email" && kind != "email_change") || !bindActorAllowed(ctx, actorID, targetUser) {
 		return nil, ErrBindForbidden
 	}
-	user, err := uc.store.BindEmail(ctx, model.UserID(actorID), normalizeEmail(ml.Email), now)
+	email := normalizeEmail(ml.Email)
+	var user *User
+	var err error
+	if kind == "email_change" {
+		user, err = uc.store.ChangeEmail(ctx, model.UserID(actorID), email, now)
+	} else {
+		user, err = uc.store.BindEmail(ctx, model.UserID(actorID), email, now)
+	}
 	if err != nil {
 		return nil, err
 	}
 	slog.InfoContext(ctx, "auth_bind_succeeded", "feature", "F-04",
-		"auth", "bind", "kind", "email", "user_id", user.ID.String())
-	return bindResult(user, "email"), nil
+		"auth", "bind", "kind", kind, "user_id", user.ID.String())
+	return bindResult(user, kind), nil
 }
 
 // bindActorAllowed 要求凭证目标账号与当前有效会话严格一致。
@@ -102,8 +114,10 @@ func bindResult(user *User, kind string) *LoginResult {
 	if user != nil {
 		p = &Principal{
 			ID: user.ID, DisplayName: user.DisplayName, Email: user.Email,
-			Role: user.Role, Status: user.Status,
+			AvatarURL: user.AvatarURL,
+			Role:      user.Role, Status: user.Status, Scope: model.ScopeReader,
 			HasGitHub: user.HasGitHub, HasEmail: user.HasEmail,
+			HasPassword: user.HasPassword,
 		}
 	}
 	return &LoginResult{

@@ -6,8 +6,10 @@
  * - 新增页面，不修改任何既有页面 / island / Nav.astro / global.css；
  *   只复用 Layout（自动带上底部栏）与 lib/auth.ts 的两个纯 API 函数。
  * - 静态外壳默认渲染匿名态：禁用 JS 时也能看到登录入口与公开导航，不留空白。
- *   脚本仅在确认登录态后才切换文案，并显示「退出登录」/后台入口/
+ *   脚本仅在确认登录态后才切换文案，并显示「退出登录」与
  *   「提交博客 · 入驻」行（后者与底栏、页脚同口径，未登录不显示）。
+ * - 2026-11-15：面向读者的这一端不出现任何后台入口；role 不再决定本页
+ *   是否显示管理后台 / 运营台，相关行与放行逻辑已整体删除。
  * - 登录态复用移动层的 sessionProbe()：与底栏探针共用同一次 /auth/me，
  *   401 / 网络异常回落匿名态（fail-closed）。
  * - 用户名一律用 textContent 写入，不拼 innerHTML，避免 XSS。
@@ -45,20 +47,8 @@ const groups = [
       },
       {
         href: '/account',
-        label: '账号设置',
+        label: '个人中心',
         icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="8.2" r="3.6"/><path d="M4.9 20a7.1 7.1 0 0 1 14.2 0"/></svg>`,
-      },
-      {
-        href: '/admin',
-        label: '管理后台',
-        adminOnly: true,
-        icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="currentColor" stroke="none"/><circle cx="15" cy="12" r="2" fill="currentColor" stroke="none"/><circle cx="8" cy="17" r="2" fill="currentColor" stroke="none"/></svg>`,
-      },
-      {
-        href: '/ops',
-        label: '运营台',
-        adminOnly: true,
-        icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 12h4l2.6-6 4 12 2.4-6H21"/></svg>`,
       },
     ],
   },
@@ -104,7 +94,7 @@ const groups = [
       <p class="mine-hint">首次登录即自动创建账号，无需注册</p>
     </div>
     <div class="mine-actions" data-mine-signed hidden>
-      <a class="btn mine-btn" href="/account">账号设置</a>
+      <a class="btn mine-btn" href="/account">个人中心</a>
       <button class="btn mine-btn" type="button" data-mine-logout>退出登录</button>
     </div>
 
@@ -114,8 +104,7 @@ const groups = [
         <ul class="mine-list">
           {group.rows.map((row) => (
             <li
-              hidden={row.adminOnly || row.requiresLogin || undefined}
-              data-mine-admin={row.adminOnly ? '' : undefined}
+              hidden={row.requiresLogin || undefined}
               data-mine-login={row.requiresLogin ? '' : undefined}
             >
               <a class="mine-row" href={row.href}>
@@ -136,14 +125,13 @@ const groups = [
 <script>
   import { logout } from '../lib/auth.ts';
   import { sessionProbe, clearSessionProbe } from '../lib/mobile-session.ts';
-  import { monogramOf } from '../lib/site.ts';
+  import { avatarContentHtml } from '../lib/site.ts';
 
   const avatar = document.querySelector<HTMLElement>('[data-mine-avatar]');
   const nameEl = document.querySelector<HTMLElement>('[data-mine-name]');
   const subEl = document.querySelector<HTMLElement>('[data-mine-sub]');
   const anon = document.querySelector<HTMLElement>('[data-mine-anon]');
   const signed = document.querySelector<HTMLElement>('[data-mine-signed]');
-  const adminRows = document.querySelectorAll<HTMLElement>('[data-mine-admin]');
   const loginRows = document.querySelectorAll<HTMLElement>('[data-mine-login]');
   const logoutBtn = document.querySelector<HTMLButtonElement>('[data-mine-logout]');
 
@@ -154,13 +142,10 @@ const groups = [
       if (!user) return;
       if (nameEl) nameEl.textContent = user.display_name;
       if (subEl) subEl.textContent = '已登录 · 可以认领博客、管理关注';
-      if (avatar) avatar.textContent = monogramOf(user.display_name);
+      if (avatar) avatar.innerHTML = avatarContentHtml(user.display_name, user.avatar_url);
       anon?.setAttribute('hidden', '');
       signed?.removeAttribute('hidden');
       loginRows.forEach((row) => row.removeAttribute('hidden'));
-      if (user.role === 'admin') {
-        adminRows.forEach((row) => row.removeAttribute('hidden'));
-      }
     } catch (err) {
       console.warn('[mine] account state unavailable', err);
     }

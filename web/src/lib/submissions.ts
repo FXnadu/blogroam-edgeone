@@ -3,8 +3,10 @@
  * ---------------------------------------------------------------------------
  * - 全部 /api/v1/submissions/* 端点走同源 cookie 会话（POST / 列表 / 编辑 /
  *   重提均需登录），fetch 统一带 credentials: 'same-origin'。
- * - 表单**没有 tag 字段**（需求 8 第 3 项：tag 只来自文章）；任何写请求都不得
- *   带上 tags，后端 POST / PATCH 会直接以 E-06-01 拒绝。
+ * - 表单**没有 tags（文章 tag）**：文章 tag 由 feed 抓取派生，写请求带 tags
+ *   会被后端以 E-06-01 直接拒绝（F-2.5 / F-10）。
+ * - 表单有 blog_type / blog_tags 两个**博客自填分类**字段（迁移 0010）：
+ *   由博主填写、管理员审核时可改，与文章派生 tag 是两套数据，互不覆盖。
  * - 错误体遵循 X-03：{ error: { code, message, request_id } }，统一解析并抛出
  *   携带 HTTP 状态与 code 的 SubmissionError（对齐 lib/auth.ts、lib/admin.ts）。
  * - 离线 mock 模式不伪造申请数据：该模式下 auth.me() 恒为未登录（见 auth.ts），
@@ -26,7 +28,7 @@ export interface CheckResult {
   reason?: string;
 }
 
-/** 入驻表单字段；标签由文章生成，故不存在 tags。 */
+/** 入驻表单字段；文章 tag 由 feed 生成，故不存在 tags；博客分类由博主自填。 */
 export interface SubmissionForm {
   blog_name: string;
   site_url: string;
@@ -34,6 +36,10 @@ export interface SubmissionForm {
   author_name: string;
   description: string;
   contact: string;
+  /** 博客类型：单行自由文本，服务端上限 40 字。 */
+  blog_type: string;
+  /** 博客标签：逗号 / 顿号 / 分号分隔，服务端最多 5 个、单个 20 字。 */
+  blog_tags: string;
 }
 
 /** GET /submissions/mine、GET /submissions/{id}、PATCH 返回的条目。 */
@@ -42,6 +48,8 @@ export interface SubmissionItem {
   blog_name: string;
   site_url: string;
   feed_url: string;
+  blog_type: string;
+  blog_tags: string[];
   status: SubmissionStatus;
   /** 列表里是 json.RawMessage（对象）；兼容旧数据中的 JSON 字符串。 */
   auto_check_result?: CheckResult | string;
@@ -145,7 +153,7 @@ export function getSubmission(id: string): Promise<SubmissionItem> {
   return submissionFetch<SubmissionItem>(`${BASE}/${encodeId(id)}`);
 }
 
-/** PATCH /api/v1/submissions/{id} → 修改草稿 / 被拒申请，字段白名单无 tag。 */
+/** PATCH /api/v1/submissions/{id} → 修改草稿 / 被拒申请；白名单不含文章 tags。 */
 export function patchSubmission(
   id: string,
   fields: Partial<SubmissionForm>

@@ -102,6 +102,60 @@ func (s *server) handleGetClaim(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, claimToJSON(c))
 }
 
+// ---- GET /api/v1/claims/mine（本人已认领的博客，个人中心）----
+
+type mineClaimJSON struct {
+	ClaimID   string  `json:"claim_id"`
+	BlogID    string  `json:"blog_id"`
+	BlogNo    *int64  `json:"blog_no"`
+	Name      string  `json:"name"`
+	SiteURL   string  `json:"site_url"`
+	FeedURL   string  `json:"feed_url"`
+	IconURL   *string `json:"icon_url"`
+	Status    string  `json:"status"`
+	ClaimedAt string  `json:"claimed_at"`
+}
+
+func (s *server) handleListMyClaims(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireLogin(w, r)
+	if !ok {
+		return
+	}
+	if s.deps.Claims == nil {
+		s.queryFailed(w, r, "E-90-02", errors.New("claim useCase 未装配"))
+		return
+	}
+	limit := s.parseLimit(r.URL.Query().Get("limit"))
+	items, err := s.deps.Claims.ListMine(r.Context(), p, r.URL.Query().Get("cursor"), limit)
+	if err != nil {
+		s.queryFailed(w, r, "E-90-02", err)
+		return
+	}
+	out := make([]mineClaimJSON, 0, len(items))
+	for _, it := range items {
+		row := mineClaimJSON{
+			ClaimID: it.ClaimID, BlogID: it.BlogID, Name: it.Name,
+			SiteURL: it.SiteURL, FeedURL: it.FeedURL,
+			Status: string(it.Status), ClaimedAt: iso(it.ClaimedAt),
+		}
+		if it.BlogNo > 0 {
+			no := it.BlogNo
+			row.BlogNo = &no
+		}
+		if it.IconURL != "" {
+			icon := it.IconURL
+			row.IconURL = &icon
+		}
+		out = append(out, row)
+	}
+	var next *string
+	if len(items) > 0 {
+		last := items[len(items)-1]
+		next = pageNext(len(items), limit, last.ClaimedAt, last.ClaimID)
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"items": out, "next_cursor": next})
+}
+
 // ---- POST /api/v1/claims/{id}/verify（服务端抓取判定，不接受客户端声明）----
 
 func (s *server) handleVerifyClaim(w http.ResponseWriter, r *http.Request) {

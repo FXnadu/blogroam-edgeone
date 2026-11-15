@@ -2,6 +2,7 @@ export interface Article {
   id: string;
   title: string;
   blog_id: string;
+  blog_no: number | null;
   blog_name: string;
   blog_icon_url: string | null;
   author: string | null;
@@ -26,12 +27,16 @@ export interface SearchResponse {
 
 export interface Blog {
   id: string;
+  no: number | null;
   name: string;
   site_url: string;
   icon_url: string | null;
   status: 'normal' | 'abnormal' | 'offline';
   last_success_at: string | null;
   description: string | null;
+  /** 博客自填分类（迁移 0010）；与下面 BlogListItem.tags（文章派生）不同源。 */
+  blog_type: string;
+  blog_tags: string[];
 }
 
 export interface BlogListItem extends Blog {
@@ -68,6 +73,7 @@ export interface LatestArticle {
 
 export interface FollowedBlog {
   blog_id: string;
+  blog_no: number | null;
   name: string;
   site_url: string;
   icon_url: string | null;
@@ -94,6 +100,7 @@ export interface FollowingArticlesResponse {
 /** 隐藏清单一项；不含文章 / 摘要，也不含任何反向的「谁隐藏了我」信息。 */
 export interface BlockItem {
   blog_id: string;
+  blog_no: number | null;
   blog_name: string;
   state_changed_at: string;
 }

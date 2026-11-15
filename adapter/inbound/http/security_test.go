@@ -86,6 +86,8 @@ func TestRateLimitStrictClassAndSearchCode(t *testing.T) {
 		"/api/v1/search":                 "strict",
 		"/api/v1/auth/magic-link":        "strict",
 		"/api/v1/auth/magic-link/verify": "strict",
+		"/api/v1/auth/password/login":    "strict", // F-04 v0.6
+		"/api/v1/auth/password":          "strict", // F-04 v0.6
 		"/api/v1/submissions":            "strict",
 		"/api/v1/admin/stats":            "medium",
 		"/api/v1/feed":                   "loose",

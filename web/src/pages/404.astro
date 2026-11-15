@@ -1,0 +1,31 @@
+---
+/**
+ * /404.html —— 由 Caddy 的 handle_errors 404 作为错误响应体返回，HTTP 状态码仍是 404。
+ *
+ * 约定：
+ * - 复用前台 Layout，因此 ThemeBoot（防 FOUC）、Nav / SiteFooter / MobileTabBar、
+ *   外观三态控件与深浅色令牌都与前台一致，不另建第二套页面外壳。
+ * - errorPage 让本页输出 noindex 且不输出 canonical / JSON-LD；不登记进 SITE_PAGES，
+ *   所以 sitemap / robots / llms 端点都不会把它当成站点内容。
+ * - 纯静态 HTML，禁用 JS 也能读；不请求任何 /api 接口，不依赖 CSR 岛屿。
+ * - 不新增样式：只复用 global.css 既有的 hero / hero-stat / btn / btn-link 类与令牌。
+ */
+import Layout from '../layouts/Layout.astro';
+---
+
+<Layout
+  title="页面不存在 | 博客漫游"
+  description="这个地址没有内容。回到文章信息流，或从博客目录、标签浏览重新找起。"
+  errorPage
+>
+  <header class="hero hero--compact">
+    <p class="hero-stat">HTTP 404 · 页面不存在</p>
+    <h1>这个地址没有内容</h1>
+    <div class="hero-lede">
+      <a class="btn" href="/">回到文章信息流</a>
+    </div>
+    <p class="hero-lede">
+      也可以<a class="btn-link" href="/blogs">逛逛博客目录</a>，或<a class="btn-link" href="/search">按标签找文章</a>。
+    </p>
+  </header>
+</Layout>

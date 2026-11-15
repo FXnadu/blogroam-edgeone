@@ -1,14 +1,15 @@
 /**
  * 管理端 API 封装（F-08 / X-01 / X-03）
  * ---------------------------------------------------------------------------
- * - 全部 /api/v1/admin/* 端点走同源 cookie 会话（role=admin），
+ * - 全部 /api/v1/admin/* 端点走同源 cookie 会话，服务端 requireAdmin
+ *   同时校验 role=admin 与 scope=console（2026-11-15 入口隔离）；
  *   fetch 统一带 credentials: 'same-origin'。
  * - 写操作的 CSRF 由 X-01 §1「同源 + cookie 属性」在服务端校验，
  *   不依赖自定义 header 透传，因此这里只保证同源 + JSON 头。
  * - 错误体遵循 X-03：{ error: { code, message, request_id } }，
  *   统一解析并抛出携带 HTTP 状态与 message 的 AdminError。
  * - 路径 / 方法 / 字段全部对齐 X-01 v1.0 §2 的冻结端点表；后端（T-5.1）
- *   已接线，写操作额外要求 role=admin（非 admin 返回 403 E-08-01）。
+ *   已接线，所有端点都要求管理员 + 后台入口会话（不满足返回 403 E-08-01）。
  */
 
 const BASE = '/api/v1/admin';
@@ -28,6 +29,9 @@ export interface SubmissionItem {
   blog_name: string;
   site_url: string;
   feed_url: string;
+  /** 博客自填分类（迁移 0010）；列表响应已暴露，供审核时查看与修正。 */
+  blog_type: string;
+  blog_tags: string[];
   status: string;
   created_at: string;
 }
@@ -64,9 +68,9 @@ export interface Paginated<T> {
 /* ------------------------------- 请求类型 -------------------------------- */
 
 /**
- * 手动加源：字段白名单，没有 tag（F-08 §4 / E-08-04）。
- * description 为后端接受的可选纯文本字段（F-08 §4），author_name / contact
- * 亦为可选，仅在需要时透传；tags 字段绝不能出现。
+ * 手动加源：字段白名单，**没有文章 tags**（后端 E-08-04 会直接拒绝），
+ * 但有博客自填分类 blog_type / blog_tags（迁移 0010）。
+ * description / author_name / contact 为后端接受的可选纯文本字段。
  */
 export interface AddSourceBody {
   blog_name: string;
@@ -75,21 +79,26 @@ export interface AddSourceBody {
   description?: string;
   author_name?: string;
   contact?: string;
+  blog_type?: string;
+  blog_tags?: string;
 }
 
 export interface AddSourceResult {
   blog_id: string;
 }
 
-/** 审核决定：approve 必填，reason 在拒绝时必填。 */
+/** 审核决定：approve 必填，reason 在拒绝时必填；分类仅在需要修正时透传。 */
 export interface DecideBody {
   approve: boolean;
   reason?: string;
+  blog_type?: string;
+  blog_tags?: string;
 }
 
 /**
  * PATCH /admin/sources/{id} 请求体，与 X-01 §2 / F-08 §6 一致。
- * 绝不能出现 tags 字段（后端 E-08-04 会直接拒绝）。
+ * 绝不能出现文章 tags（后端 E-08-04 会直接拒绝）；
+ * blog_type / blog_tags 是博客自填分类，可在此修正。
  */
 export interface UpdateSourceBody {
   name?: string;
@@ -97,6 +106,8 @@ export interface UpdateSourceBody {
   description?: string;
   feed_url?: string;
   status?: string;
+  blog_type?: string;
+  blog_tags?: string;
 }
 
 /* ------------------------------- 错误类型 -------------------------------- */
@@ -195,7 +206,7 @@ export function getAbnormalSources(
   );
 }
 
-/** POST /api/v1/admin/sources → 201 { blog_id }，表单无 tag。 */
+/** POST /api/v1/admin/sources → 201 { blog_id }；表单无文章 tags，可带博客分类。 */
 export function addSource(body: AddSourceBody): Promise<AddSourceResult> {
   return adminFetch<AddSourceResult>(`${BASE}/sources`, {
     method: 'POST',
@@ -236,7 +247,7 @@ export function offlineSource(id: string): Promise<void> {
 
 /**
  * PATCH /api/v1/admin/sources/{id} → 200。
- * 显式重建白名单字段，确保无论调用方传入什么都不会带上 tags。
+ * 显式重建白名单字段，确保无论调用方传入什么都不会带上文章 tags。
  */
 export function updateSource(id: string, body: UpdateSourceBody): Promise<void> {
   const payload: UpdateSourceBody = {};
@@ -245,6 +256,8 @@ export function updateSource(id: string, body: UpdateSourceBody): Promise<void> 
   if (body.description !== undefined) payload.description = body.description;
   if (body.feed_url !== undefined) payload.feed_url = body.feed_url;
   if (body.status !== undefined) payload.status = body.status;
+  if (body.blog_type !== undefined) payload.blog_type = body.blog_type;
+  if (body.blog_tags !== undefined) payload.blog_tags = body.blog_tags;
   return adminFetch<void>(`${BASE}/sources/${encodeURIComponent(id)}`, {
     method: 'PATCH',
     body: JSON.stringify(payload),

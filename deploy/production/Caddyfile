@@ -37,6 +37,13 @@
 		X-Frame-Options "DENY"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		# CSP：主题引导脚本是 ThemeBoot.astro 的 <script is:inline>，首帧前
+		# 必须执行，改成外部文件会造成深色模式闪白，故暂时保留 'unsafe-inline'。
+		# 它仍能挡住外部脚本源、object/frame 嵌入、base 劫持与表单外投；
+		# 输出侧编码（web/src/lib/site.ts 的 escapeHtml / safeHttpUrl）才是
+		# XSS 的主防线。若要去掉 'unsafe-inline'，需先把内联脚本 nonce 化。
+		# img-src 放开 http(s) 是因为头像图标来自外部博客，connect-src 仍限同源。
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; connect-src 'self'; font-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 		-Server
 	}
 
@@ -48,9 +55,10 @@
 		respond 404
 	}
 
-	# 关键：Go 的 clientIP() 取 X-Forwarded-For 首值，伪造值若能透传就能绕过
-	# 三档限流。这里显式把 XFF / XFP 覆盖为 Caddy 的 TCP 对端与真实 scheme
-	#（单机直连即真实客户端 IP），无需改 Go 代码。
+	# 关键：Go 的 clientIP() 只在 TCP 对端是 loopback（本机 Caddy）时采信
+	# X-Forwarded-For，且取最后一值；直连后端端口的伪造 XFF 一律忽略。
+	# 这里仍显式把 XFF / XFP 覆盖为单一真实客户端 IP 与真实 scheme，
+	# 不依赖不同发行版 Caddy 的默认行为。
 	#
 	# Caddy v2.11.9 实测（2026-11-15）：默认的 reverse_proxy 其实也会覆盖这两个
 	# 头（伪造 6.6.6.6 / https 时上游收到 127.0.0.1 / http），所以 Caddy 会对
@@ -75,13 +83,34 @@
 		}
 	}
 
-	# 静态前端直发；Astro 是多页静态站，try_files 兜底到首页。
+	# 博客详情页 /blogs/{id} 的 id 由运行时 API 决定，静态构建无法枚举。
+	# 构建产物只有一份共享壳页 /blogs/detail，前端从地址栏解析 id；
+	# 先按静态文件直发（/blogs/、/blogs/detail/），其余落到壳页。
+	handle /blogs/* {
+		root * /opt/blogroam/web
+		try_files {path} {path}/index.html /blogs/detail/index.html
+		file_server
+	}
+
+	# 静态前端直发；Astro 是多页静态站。
 	handle {
 		root * /opt/blogroam/web
 		# Astro 是多页站：/terms/ 实际文件是 terms/index.html。只写
-		# `try_files {path} /index.html` 会把所有子页面都兜底成首页（已实测），
-		# 必须补 {path}/index.html 这一跳；最后一项才是未匹配路径的首页兜底。
-		try_files {path} {path}/index.html /index.html
+		# `try_files {path}` 会让所有子页面 404（已实测），必须补 {path}/index.html。
+		# 不再把 /index.html 作为最后一跳：那会让任意错路径都以 200 返回首页
+		#（soft 404）。未命中时由 file_server 产生 404 错误，交给下面的错误路由。
+		try_files {path} {path}/index.html
+		file_server
+	}
+
+	# 只接管 Caddy 自身产生的 404（如 file_server 找不到文件），返回站点风格错误页。
+	# file_server 在 handle_errors 里会保留原 404 状态码；reverse_proxy 上游返回的
+	# 4xx 不触发错误路由，/api/* 的 JSON 404 不受影响（Caddy 文档 handle_errors）。
+	# 只匹配 404 而不用通配，5xx 仍走 Caddy 默认错误响应，不会被误渲染成「页面不存在」。
+	# 绝不能把 /404.html 写进 try_files 末项：那是 rewrite，file_server 会以 200 返回。
+	handle_errors 404 {
+		root * /opt/blogroam/web
+		rewrite * /404.html
 		file_server
 	}
 }

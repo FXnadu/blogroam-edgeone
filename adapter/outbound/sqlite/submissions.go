@@ -24,14 +24,14 @@ var _ submission.Store = (*SubmissionStore)(nil)
 func NewSubmissionStore(db *DB) *SubmissionStore { return &SubmissionStore{db: db} }
 
 const submissionCols = `id, user_id, blog_name, site_url, feed_url, author_name,
-	description, contact, status, auto_check_result, reject_reason, reviewed_by, reviewed_at, created_at`
+	description, contact, blog_type, blog_tags, status, auto_check_result, reject_reason, reviewed_by, reviewed_at, created_at`
 
 func scanSubmission(s scanner) (*submission.Submission, error) {
 	var x submission.Submission
 	var author, description, contact, autoCheck, rejectReason, reviewedBy sql.NullString
 	var reviewedAt sql.NullInt64
 	if err := s.Scan(&x.ID, &x.UserID, &x.BlogName, &x.SiteURL, &x.FeedURL,
-		&author, &description, &contact, &x.Status, &autoCheck, &rejectReason,
+		&author, &description, &contact, &x.BlogType, &x.BlogTags, &x.Status, &autoCheck, &rejectReason,
 		&reviewedBy, &reviewedAt, &x.CreatedAt); err != nil {
 		return nil, err
 	}
@@ -48,9 +48,10 @@ func scanSubmission(s scanner) (*submission.Submission, error) {
 func (s *SubmissionStore) Create(ctx context.Context, x *submission.Submission) error {
 	_, err := s.db.Write().ExecContext(ctx, `
 INSERT INTO submissions (`+submissionCols+`)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		x.ID, x.UserID, x.BlogName, x.SiteURL, x.FeedURL,
 		nullIfEmpty(x.AuthorName), nullIfEmpty(x.Description), nullIfEmpty(x.Contact),
+		x.BlogType, x.BlogTags,
 		string(x.Status), nullIfEmpty(x.AutoCheckResult), nullIfEmpty(x.RejectReason),
 		nullIfEmpty(x.ReviewedBy), nullIfZero(x.ReviewedAt), x.CreatedAt)
 	if err != nil {
@@ -76,16 +77,18 @@ func (s *SubmissionStore) Get(ctx context.Context, id string) (*submission.Submi
 func (s *SubmissionStore) Save(ctx context.Context, x *submission.Submission) error {
 	_, err := s.db.Write().ExecContext(ctx, `
 INSERT INTO submissions (`+submissionCols+`)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
 	user_id = excluded.user_id, blog_name = excluded.blog_name,
 	site_url = excluded.site_url, feed_url = excluded.feed_url,
 	author_name = excluded.author_name, description = excluded.description,
-	contact = excluded.contact, status = excluded.status,
+	contact = excluded.contact, blog_type = excluded.blog_type, blog_tags = excluded.blog_tags,
+	status = excluded.status,
 	auto_check_result = excluded.auto_check_result, reject_reason = excluded.reject_reason,
 	reviewed_by = excluded.reviewed_by, reviewed_at = excluded.reviewed_at`,
 		x.ID, x.UserID, x.BlogName, x.SiteURL, x.FeedURL,
 		nullIfEmpty(x.AuthorName), nullIfEmpty(x.Description), nullIfEmpty(x.Contact),
+		x.BlogType, x.BlogTags,
 		string(x.Status), nullIfEmpty(x.AutoCheckResult), nullIfEmpty(x.RejectReason),
 		nullIfEmpty(x.ReviewedBy), nullIfZero(x.ReviewedAt), x.CreatedAt)
 	if err != nil {
@@ -172,10 +175,17 @@ WHERE id = ? AND status = 'pending_review'`, reviewer, now, x.ID)
 	}
 
 	blogID := idgen.New()
+	no, err := nextBlogNo(ctx, tx)
+	if err != nil {
+		return false, err
+	}
+	// 审核通过时把博主自填分类一并带进 blogs（迁移 0010）；管理员在审核时
+	// 若覆盖过分类，Approve 前已由 DecideWithClassification 写回 submission。
 	if _, err := tx.ExecContext(ctx, `
-INSERT INTO blogs (id, name, site_url, feed_url, status, description, created_at)
-VALUES (?, ?, ?, ?, 'normal', ?, ?)`,
-		blogID, x.BlogName, x.SiteURL, x.FeedURL, nullIfEmpty(x.Description), now); err != nil {
+INSERT INTO blogs (id, no, name, site_url, feed_url, status, description, blog_type, blog_tags, created_at)
+VALUES (?, ?, ?, ?, ?, 'normal', ?, ?, ?, ?)`,
+		blogID, no, x.BlogName, x.SiteURL, x.FeedURL, nullIfEmpty(x.Description),
+		x.BlogType, x.BlogTags, now); err != nil {
 		return false, fmt.Errorf("approve insert blog: %w", err)
 	}
 

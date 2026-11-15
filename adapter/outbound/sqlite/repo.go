@@ -173,8 +173,21 @@ LIMIT ?`, limit)
 
 // Save 保存源（全字段 upsert；created_at / icon_url 不回写）。
 // icon_url 只由 SaveIcon 写入，避免状态机回存 Source 时把已解析图标覆盖为空。
+// 首次插入时在同一事务内分配公开编号 no（迁移 0009）；已存在的行不重新取号，
+// 抓取 / 健康检查回存不会消耗编号。
 func (r *Repository) Save(ctx context.Context, s *model.Source) error {
-	_, err := r.db.Write().ExecContext(ctx, `
+	tx, err := r.db.Write().BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin save source %s: %w", s.ID, err)
+	}
+	defer tx.Rollback() //nolint:errcheck // 提交后 Rollback 是 no-op
+
+	var existing int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT count(*) FROM blogs WHERE id = ?`, s.ID).Scan(&existing); err != nil {
+		return fmt.Errorf("check source %s: %w", s.ID, err)
+	}
+	if _, err := tx.ExecContext(ctx, `
 INSERT INTO blogs (`+sourceCols+`)
 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 ON CONFLICT (id) DO UPDATE SET
@@ -187,9 +200,21 @@ ON CONFLICT (id) DO UPDATE SET
 		s.ID, s.Name, s.SiteURL, s.FeedURL, nullIfEmpty(s.PendingFeedURL), s.Status,
 		nullIfEmpty(s.Description), s.ConsecutiveFailures, nullIfZero(s.LastSuccessAt),
 		nullIfZero(s.LastCheckedAt), nullIfEmpty(s.LastFailureReason), nullIfEmpty(s.DiscoveredFrom),
-		s.CreatedAt, nullIfEmpty(s.ETag), nullIfEmpty(s.LastModified), nullIfEmpty(s.IconURL))
-	if err != nil {
+		s.CreatedAt, nullIfEmpty(s.ETag), nullIfEmpty(s.LastModified), nullIfEmpty(s.IconURL)); err != nil {
 		return fmt.Errorf("save source %s: %w", s.ID, err)
+	}
+	if existing == 0 {
+		no, err := nextBlogNo(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE blogs SET no = ? WHERE id = ?`, no, s.ID); err != nil {
+			return fmt.Errorf("assign blog no for %s: %w", s.ID, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit save source %s: %w", s.ID, err)
 	}
 	return nil
 }

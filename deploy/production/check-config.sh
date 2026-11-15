@@ -31,6 +31,16 @@ if [ ! -r "$ENV_FILE" ]; then
 fi
 ok "env 文件可读"
 
+# 生产 env 含 SMTP 授权码与 GitHub OAuth client_secret（X-04 S-07）。
+# 其他用户可读等于凭据泄露，权限必须收紧到 0640 或更严；只查「other」位，
+# 0640 / 0600 放行，0644 / 0666 一律判失败。
+env_mode=$(stat -c '%a' "$ENV_FILE" 2>/dev/null || stat -f '%Lp' "$ENV_FILE" 2>/dev/null || true)
+if [ -n "$env_mode" ] && [ $(( 8#$env_mode & 007 )) -ne 0 ]; then
+  bad "env 文件对其他用户可读可写（$env_mode），请执行：chmod 0640 $ENV_FILE && chown blogroam:blogroam $ENV_FILE"
+else
+  ok "env 文件权限收紧（${env_mode:-无法判定}）"
+fi
+
 # 只取非注释行的 KEY=VALUE；值里允许出现 '='（口令常见），用 cut -d= -f2- 保留。
 get() {
   grep -E "^[[:space:]]*$1=" "$ENV_FILE" | tail -1 | cut -d= -f2- \
@@ -78,7 +88,8 @@ fi
 
 if [ "${CHECK_ARTIFACTS:-0}" = "1" ]; then
   # build-release.sh 把 web/dist/. 复制到发布包的 web/，index.html 直接在 web/ 下。
-  for path in "$ROOT/web/index.html" "$ROOT/web/sitemap.xml" "$ROOT/migrations" "$ROOT/deploy/backup.sh"; do
+  # 404.html 缺失时 Caddy 的 handle_errors 404 无响应体可发，错路径会变成空 404。
+  for path in "$ROOT/web/index.html" "$ROOT/web/404.html" "$ROOT/web/sitemap.xml" "$ROOT/migrations" "$ROOT/deploy/backup.sh"; do
     [ -e "$path" ] && ok "产物存在 $path" || bad "产物缺失 $path"
   done
   # 防止「换了域名但上传的还是旧域名构建的静态外壳」。

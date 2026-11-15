@@ -1,16 +1,11 @@
 ---
 import Layout from '../../layouts/Layout.astro';
 import BlogDetailIsland from '../../components/BlogDetailIsland.astro';
-
-export async function getStaticPaths() {
-  // 静态构建时预生成已知的 mock 博客详情页
-  const ids = ['01JDYFZK2MABC9X7Y6Z5W4V3U2', '01JDYFZM3NBVDE8F7G6H5J4K3L', '01JDYFZP4NCFGH9I0J1K2L3M4N'];
-  return ids.map((id) => ({ params: { id } }));
-}
-
-const { id } = Astro.params;
 ---
 
+{/* 博客详情壳页：真实 id 在地址栏里（/blogs/{id}），静态构建无法枚举，
+    因此 dev 由 astro.config 的 Vite 中间件、生产由 Caddy 的 try_files
+    把 /blogs/{id} 统一改写到这里，岛屿再从 pathname 解析 id 并取详情。 */}
 <Layout
   title="博客详情 | 博客漫游"
   description="查看已收录独立博客的资料、站点链接、收录状态与最近文章列表；文章版权归原作者，点开卡片直达原文。"
@@ -19,7 +14,7 @@ const { id } = Astro.params;
       这里给不执行脚本的爬虫与读屏器一条静态兜底；脚本可用即移除，
       保证页面始终只有一个 h1，视觉零变化。 */}
   <h1 id="blog-detail-fallback-title" class="sr-only">博客详情 · 博客漫游</h1>
-  {id ? <BlogDetailIsland id={id} /> : <p class="empty">博客 ID 缺失</p>}
+  <BlogDetailIsland id="" />
   <script is:inline>
     document.getElementById('blog-detail-fallback-title')?.remove();
   </script>

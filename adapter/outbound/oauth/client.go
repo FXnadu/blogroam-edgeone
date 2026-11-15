@@ -161,9 +161,10 @@ func (c *Client) exchangeToken(ctx context.Context, code, verifier string) (stri
 
 func (c *Client) fetchIdentity(ctx context.Context, token string) (*account.GitHubIdentity, error) {
 	var u struct {
-		ID    json.Number `json:"id"`
-		Login string      `json:"login"`
-		Email string      `json:"email"`
+		ID        json.Number `json:"id"`
+		Login     string      `json:"login"`
+		Email     string      `json:"email"`
+		AvatarURL string      `json:"avatar_url"`
 	}
 	if err := c.getJSON(ctx, c.userURL, token, &u); err != nil {
 		return nil, err
@@ -176,7 +177,21 @@ func (c *Client) fetchIdentity(ctx context.Context, token string) (*account.GitH
 	if email == "" {
 		email = c.primaryEmail(ctx, token)
 	}
-	return &account.GitHubIdentity{ID: id, Login: u.Login, Email: email}, nil
+	// F-04 v0.9：GitHub 头像作为空头像账号的默认值；只接受 http(s)，
+	// 异常值直接丢弃，不影响登录。
+	avatar := strings.TrimSpace(u.AvatarURL)
+	if !isHTTPURL(avatar) {
+		avatar = ""
+	}
+	return &account.GitHubIdentity{ID: id, Login: u.Login, Email: email, AvatarURL: avatar}, nil
+}
+
+func isHTTPURL(raw string) bool {
+	if raw == "" {
+		return false
+	}
+	u, err := url.Parse(raw)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
 // primaryEmail 在 /user 未公开邮箱时取已验证的主邮箱；失败不影响登录

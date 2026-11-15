@@ -58,3 +58,50 @@ func (s *server) handleEmailBind(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"sent": true})
 }
+
+// POST /api/v1/auth/email/change/code — 换绑前向**当前邮箱**发 6 位验证码。
+// 仅无密码账号需要这一步（有密码的账号直接提交当前密码）。
+func (s *server) handleEmailChangeCode(w http.ResponseWriter, r *http.Request) {
+	uc, ok := s.authUC(w, r)
+	if !ok {
+		return
+	}
+	p, err := s.currentPrincipal(r, uc)
+	if err != nil {
+		s.writeAuthError(w, r, account.ErrBindForbidden)
+		return
+	}
+	if err := uc.RequestEmailChangeCode(r.Context(), p.ID.String(), p.Email); err != nil {
+		s.writeAuthError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"sent": true})
+}
+
+// POST /api/v1/auth/email/change — 换绑邮箱第一步。
+// body {"email":"新邮箱","password":"当前密码"} 或 {"email":"新邮箱","code":"验证码"}。
+// 旧身份校验通过后向新邮箱发确认链接；邮箱实际替换发生在点链接时。
+func (s *server) handleEmailChange(w http.ResponseWriter, r *http.Request) {
+	uc, ok := s.authUC(w, r)
+	if !ok {
+		return
+	}
+	p, err := s.currentPrincipal(r, uc)
+	if err != nil {
+		s.writeAuthError(w, r, account.ErrBindForbidden)
+		return
+	}
+	var req struct {
+		Email    string `json:"email"`
+		Password string `json:"password"`
+		Code     string `json:"code"`
+	}
+	// 非法 / 空 body 统一落到邮箱格式校验（E-04-05），不泄露解析细节。
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	err = uc.RequestEmailChange(r.Context(), p.ID.String(), p.Email, req.Email, req.Password, req.Code)
+	if err != nil {
+		s.writeAuthError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"sent": true})
+}

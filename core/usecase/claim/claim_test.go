@@ -101,6 +101,9 @@ func (s *fakeClaimStore) Abandon(_ context.Context, id, userID string, _ int64) 
 func (s *fakeClaimStore) ListQueue(_ context.Context, _ string, _ int) ([]*Claim, error) {
 	return nil, nil
 }
+func (s *fakeClaimStore) ListMine(_ context.Context, _ string, _ string, _ int) ([]*MineItem, error) {
+	return nil, nil
+}
 
 type fakeVerifier struct {
 	hit bool

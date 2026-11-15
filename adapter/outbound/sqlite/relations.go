@@ -91,7 +91,7 @@ func (r *Repository) ClearState(ctx context.Context, userID model.UserID, blogID
 // ListBlocked 返回隐藏清单（不分页）；offline 博客保留以便用户撤销。
 func (r *Repository) ListBlocked(ctx context.Context, userID model.UserID) ([]*relation.BlockedBlog, error) {
 	rows, err := r.db.Read().QueryContext(ctx, `
-SELECT s.blog_id, b.name, s.state_changed_at
+SELECT s.blog_id, b.no, b.name, s.state_changed_at
 FROM user_blog_states s
 JOIN blogs b ON b.id = s.blog_id
 WHERE s.user_id = ? AND s.state = 'blocked'
@@ -102,10 +102,14 @@ ORDER BY s.state_changed_at DESC, s.blog_id DESC`, userID)
 	defer rows.Close()
 	out := make([]*relation.BlockedBlog, 0)
 	for rows.Next() {
-		var it relation.BlockedBlog
-		if err := rows.Scan(&it.BlogID, &it.Name, &it.ChangedAt); err != nil {
+		var (
+			it relation.BlockedBlog
+			no sql.NullInt64
+		)
+		if err := rows.Scan(&it.BlogID, &no, &it.Name, &it.ChangedAt); err != nil {
 			return nil, fmt.Errorf("scan blocked row: %w", err)
 		}
+		it.No = no.Int64
 		out = append(out, &it)
 	}
 	return out, rows.Err()

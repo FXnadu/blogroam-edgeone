@@ -32,6 +32,7 @@ type latestArticleJSON struct {
 
 type followingItemJSON struct {
 	BlogID        string             `json:"blog_id"`
+	BlogNo        *int64             `json:"blog_no"`
 	Name          string             `json:"name"`
 	SiteURL       string             `json:"site_url"`
 	IconURL       *string            `json:"icon_url"`
@@ -62,6 +63,10 @@ func followingItemToJSON(it *follow.FollowedBlog) followingItemJSON {
 		SiteURL:    it.Blog.SiteURL,
 		Status:     string(it.Blog.Status),
 		FollowedAt: iso(it.FollowedAt),
+	}
+	if it.Blog.No > 0 {
+		no := it.Blog.No
+		j.BlogNo = &no
 	}
 	if it.Blog.IconURL != "" {
 		icon := it.Blog.IconURL
@@ -157,6 +162,8 @@ func (s *server) handleFollowingArticles(w http.ResponseWriter, r *http.Request)
 	q := follow.PageQuery{
 		Cursor: r.URL.Query().Get("cursor"),
 		Limit:  s.parseLimit(r.URL.Query().Get("limit")),
+		// blog_id 可选：关注页点某个博主时只看它的文章；不传即全部。
+		BlogID: model.BlogID(r.URL.Query().Get("blog_id")),
 	}
 	articles, err := s.deps.Follow.Updates(r.Context(), p.ID, q)
 	if err != nil {
@@ -164,10 +171,11 @@ func (s *server) handleFollowingArticles(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// 卡片投影需要 blog_name / blog_icon_url；组合根注入 Directory 后批量取，
-	// 避免 N+1。单测未注入时回落空映射（仍保持契约字段存在）。
+	// 卡片投影需要 blog_name / blog_icon_url / blog_no；组合根注入 Directory 后
+	// 批量取，避免 N+1。单测未注入时回落空映射（仍保持契约字段存在）。
 	names := map[model.BlogID]string{}
 	icons := map[model.BlogID]string{}
+	nos := map[model.BlogID]int64{}
 	if s.deps.Directory != nil {
 		ids := blogIDs(articles)
 		if names, err = s.deps.Directory.NamesOf(r.Context(), ids); err != nil {
@@ -178,8 +186,12 @@ func (s *server) handleFollowingArticles(w http.ResponseWriter, r *http.Request)
 			s.queryFailed(w, r, "E-90-02", err)
 			return
 		}
+		if nos, err = s.deps.Directory.NosOf(r.Context(), ids); err != nil {
+			s.queryFailed(w, r, "E-90-02", err)
+			return
+		}
 	}
-	cards := s.cards(articles, names, icons)
+	cards := s.cards(articles, names, icons, nos)
 
 	days := make([]string, 0, len(cards))
 	seen := make(map[string]bool, len(cards))

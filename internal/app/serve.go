@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -240,7 +241,9 @@ func RunServe() error {
 	// 都可以无限占用 goroutine 与 fd。Caddy 反代下本体只处理短 API 请求，
 	// 故取 15s / 30s / 60s；若有长轮询端点，需要单独路由而非整体调大。
 	srv := &http.Server{
-		Addr:              ":" + cfg.HTTPPort,
+		// 默认只绑 127.0.0.1（cfg.HTTPHost）：直接监听 0.0.0.0 会让公网
+		// 绕过 Caddy 直连后端，XFF 清洗 / HTTPS / 安全响应头一并失效。
+		Addr:              net.JoinHostPort(cfg.HTTPHost, cfg.HTTPPort),
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,

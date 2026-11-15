@@ -209,6 +209,177 @@
   border-color: var(--accent-text);
 }
 
+/* 服务条款：速览 + 可展开条款 ------------------------------------------------
+   条款原文默认收起，页面先给出六条结论供扫读；点开条目才展开全文。
+   目录被速览替代——速览同时承担索引与摘要，不再单独占一块目录。 */
+
+.legal-quick {
+  margin: 26px 0 4px;
+  padding: 18px 20px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: color-mix(in oklab, var(--paper-2) 55%, transparent);
+}
+
+.legal-quick h2 {
+  margin: 0 0 10px;
+  color: var(--ink-mute);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.legal-quick ul {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 28px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.legal-quick a {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  padding: 5px 0;
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  line-height: 1.55;
+  transition: color 0.15s ease;
+}
+
+.legal-quick a:hover {
+  color: var(--accent-text);
+}
+
+.legal-quick-label {
+  flex: 0 0 auto;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.legal-quick a:hover .legal-quick-label {
+  color: var(--accent-text);
+}
+
+.legal-group {
+  margin-top: 34px;
+}
+
+.legal-group-title {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  margin: 0;
+  color: var(--ink-mute);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+}
+
+.legal-group-title::after {
+  content: '';
+  flex: 1 1 auto;
+  height: 1px;
+  background: var(--line);
+}
+
+.legal-clause {
+  border-bottom: 1px solid color-mix(in oklab, var(--line) 62%, transparent);
+  scroll-margin-top: 84px;
+}
+
+.legal-clause summary {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 15px 0;
+  cursor: pointer;
+  list-style: none;
+}
+
+.legal-clause summary::-webkit-details-marker {
+  display: none;
+}
+
+.legal-clause summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.legal-clause-text {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 16px;
+  min-width: 0;
+}
+
+.legal-clause-title {
+  color: var(--ink);
+  font-size: 14.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  transition: color 0.15s ease;
+}
+
+.legal-clause-gist {
+  color: var(--ink-mute);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.legal-clause summary:hover .legal-clause-title {
+  color: var(--accent-text);
+}
+
+/* 展开指示：两横线组成的加号，展开后竖线收起变成减号。 */
+.legal-clause-mark {
+  position: relative;
+  flex: 0 0 12px;
+  align-self: center;
+  width: 12px;
+  height: 12px;
+}
+
+.legal-clause-mark::before,
+.legal-clause-mark::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 10px;
+  height: 1.5px;
+  border-radius: 1px;
+  background: var(--ink-mute);
+  transform: translate(-50%, -50%);
+  transition: transform 0.18s ease, opacity 0.18s ease;
+}
+
+.legal-clause-mark::after {
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+
+.legal-clause[open] .legal-clause-mark::after {
+  opacity: 0;
+  transform: translate(-50%, -50%) rotate(0deg);
+}
+
+.legal-clause-body {
+  padding: 0 0 18px 24px;
+}
+
+.legal-clause-body > :first-child {
+  margin-top: 0;
+}
+
+.legal-clause-body > :last-child {
+  margin-bottom: 0;
+}
+
 .legal-end {
   margin-top: 44px;
   padding: 22px 24px;
@@ -234,6 +405,19 @@
   .legal-toc ol {
     grid-template-columns: 1fr;
     gap: 0;
+  }
+
+  .legal-quick ul {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .legal-clause-gist {
+    flex-basis: 100%;
+  }
+
+  .legal-clause-body {
+    padding-left: 24px;
   }
 
   .legal-list > li {

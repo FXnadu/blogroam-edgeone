@@ -92,6 +92,7 @@ func TestSubmissionStoreApproveTransactionAndIdempotent(t *testing.T) {
 	x := &submission.Submission{
 		ID: "s1", UserID: "u1", BlogName: "新博客",
 		SiteURL: "https://new.invalid/", FeedURL: "https://new.invalid/feed.xml",
+		BlogType: "技术随笔", BlogTags: "Go,前端",
 		Status: submission.StatusPendingReview, CreatedAt: clk.t.Unix(),
 	}
 	if err := ss.Create(ctx, x); err != nil {
@@ -112,6 +113,15 @@ func TestSubmissionStoreApproveTransactionAndIdempotent(t *testing.T) {
 	}
 	if n := countRows(t, db, `SELECT count(*) FROM blogs WHERE feed_url=?`, x.FeedURL); n != 1 {
 		t.Fatalf("blogs 新增 = %d, want 1", n)
+	}
+	// 0010：审核通过时自填分类必须随事务带进 blogs，不能丢。
+	var gotType, gotTags string
+	if err := db.Read().QueryRow(`SELECT blog_type, blog_tags FROM blogs WHERE feed_url=?`, x.FeedURL).
+		Scan(&gotType, &gotTags); err != nil {
+		t.Fatal(err)
+	}
+	if gotType != "技术随笔" || gotTags != "Go,前端" {
+		t.Fatalf("blogs 分类 = %q / %q, want 技术随笔 / Go,前端", gotType, gotTags)
 	}
 	if n := countRows(t, db, `SELECT count(*) FROM claims WHERE status='claimed' AND user_id='u1'`); n != 1 {
 		t.Fatalf("claims(claimed) = %d, want 1（通过即已认领）", n)
@@ -219,11 +229,11 @@ func TestAdminAddSourceAndListPaged(t *testing.T) {
 	_, repo := openTestDB(t)
 	ctx := context.Background()
 	if err := repo.AddSource(ctx, "b-new", "新源", "https://new.invalid/",
-		"https://new.invalid/feed.xml", "", clk.t.Unix()); err != nil {
+		"https://new.invalid/feed.xml", "", "技术随笔", "Go,前端", clk.t.Unix()); err != nil {
 		t.Fatalf("add source: %v", err)
 	}
 	if err := repo.AddSource(ctx, "b-dup", "重复", "https://dup.invalid/",
-		"https://new.invalid/feed.xml", "", clk.t.Unix()); err == nil {
+		"https://new.invalid/feed.xml", "", "", "", clk.t.Unix()); err == nil {
 		t.Fatal("C-05 应拒绝重复 feed_url")
 	}
 	all, err := repo.ListSourcesPaged(ctx, "", "", 100)

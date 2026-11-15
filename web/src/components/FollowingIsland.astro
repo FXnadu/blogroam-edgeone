@@ -12,7 +12,6 @@
   </div>
 
   <div id="following-auth" class="state" style="display: none;">
-    <span class="state-icon state-icon--dot"></span>
     <p>登录后才能关注博主、查看关注动态。</p>
     <a id="following-login" class="btn btn--primary" href="/login?redirect_to=%2Ffollowing">去登录</a>
   </div>
@@ -31,6 +30,40 @@
   <p id="following-action-status" class="following-action-status" role="status" aria-live="polite"></p>
 
   <div id="following-content" style="display: none;">
+    <section aria-labelledby="following-blogs-title">
+      <h2 id="following-blogs-title" class="section-title">
+        我关注的博客
+        <span id="following-total" class="following-count"></span>
+      </h2>
+      <div id="following-blogs" class="following-rail">
+        <button
+          type="button"
+          class="follow-chip-link is-active"
+          data-filter=""
+          aria-pressed="true"
+          title="显示全部关注博客的文章"
+        >
+          <span class="follow-chip-all-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor">
+              <circle cx="6" cy="6" r="2.1" />
+              <circle cx="12" cy="6" r="2.1" />
+              <circle cx="18" cy="6" r="2.1" />
+              <circle cx="6" cy="12" r="2.1" />
+              <circle cx="12" cy="12" r="2.1" />
+              <circle cx="18" cy="12" r="2.1" />
+              <circle cx="6" cy="18" r="2.1" />
+              <circle cx="12" cy="18" r="2.1" />
+              <circle cx="18" cy="18" r="2.1" />
+            </svg>
+          </span>
+          <span class="follow-chip-name">全部</span>
+        </button>
+      </div>
+      <div id="following-blogs-more" class="more" style="display: none;">
+        <button id="following-blogs-load-more" class="btn">加载更多关注</button>
+      </div>
+    </section>
+
     <section aria-labelledby="following-feed-title">
       <h2 id="following-feed-title" class="section-title">
         最新更新
@@ -45,17 +78,6 @@
         <button id="following-feed-load-more" class="btn">加载更多</button>
       </div>
     </section>
-
-    <section aria-labelledby="following-blogs-title">
-      <h2 id="following-blogs-title" class="section-title">
-        我关注的博客
-        <span id="following-total" class="following-count"></span>
-      </h2>
-      <div id="following-blogs" class="following-grid"></div>
-      <div id="following-blogs-more" class="more" style="display: none;">
-        <button id="following-blogs-load-more" class="btn">加载更多关注</button>
-      </div>
-    </section>
   </div>
 </div>
 
@@ -63,11 +85,10 @@
   import {
     fetchFollowing,
     fetchFollowingArticles,
-    unfollowBlog,
     FollowError,
   } from '../lib/follow.ts';
   import { formatDayGroup, formatDayMeta, formatDayWeekday, formatRelativeTime } from '../lib/date.ts';
-  import { avatarHtml, hostOf } from '../lib/site.ts';
+  import { avatarHtml, blogPath, escapeHtml, safeHttpUrl } from '../lib/site.ts';
   import { statusText } from '../lib/api.ts';
   import type {
     Article,
@@ -83,6 +104,7 @@
   const contentEl = document.getElementById('following-content') as HTMLElement;
   const feedEl = document.getElementById('following-feed') as HTMLElement;
   const feedEmptyEl = document.getElementById('following-feed-empty') as HTMLElement;
+  const feedEmptyTextEl = feedEmptyEl.querySelector('p') as HTMLElement;
   const feedMoreEl = document.getElementById('following-feed-more') as HTMLElement;
   const feedMoreBtn = document.getElementById('following-feed-load-more') as HTMLButtonElement;
   const blogsEl = document.getElementById('following-blogs') as HTMLElement;
@@ -99,6 +121,9 @@
   let followTotal = 0;
   let feedLoading = false;
   let blogsLoading = false;
+  // 当前更新流筛选的博客（null = 全部）；feedSeq 用于丢弃切换筛选前的过期响应。
+  let activeBlogID: string | null = null;
+  let feedSeq = 0;
 
   function show(el: HTMLElement) {
     el.style.display = '';
@@ -106,12 +131,6 @@
 
   function hide(el: HTMLElement) {
     el.style.display = 'none';
-  }
-
-  function escapeHtml(text: string) {
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
   }
 
   function setActionStatus(text: string, tone: 'normal' | 'error' = 'normal') {
@@ -126,6 +145,16 @@
   function updateCounts() {
     totalEl.textContent = followTotal > 0 ? `共 ${followTotal} 个` : '';
     updateCountEl.textContent = feedCount > 0 ? `共 ${feedCount} 篇` : '';
+  }
+
+  // 切换筛选：更新 chip 的选中态，更新流由 reloadFeed 重新拉取。
+  function applyFilter(blogID: string | null) {
+    activeBlogID = blogID;
+    blogsEl.querySelectorAll<HTMLButtonElement>('button[data-filter]').forEach((el) => {
+      const on = (el.dataset.filter || null) === blogID;
+      el.classList.toggle('is-active', on);
+      el.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
   }
 
   function showSignedOut() {
@@ -157,13 +186,13 @@
     return `
       <article class="entry">
         <div class="entry-link">
-          <div class="entry-meta">
+          <a class="entry-meta" href="${escapeHtml(blogPath(article.blog_id, article.blog_no))}" aria-label="查看 ${escapeHtml(article.blog_name)} 的主页">
             ${avatarHtml(article.blog_name, article.blog_icon_url, 'entry-avatar')}
             <span class="entry-source">${escapeHtml(article.blog_name)}</span>
             ${authorHtml}
             <time class="entry-time" datetime="${escapeHtml(article.published_at)}" title="${escapeHtml(article.published_at)}">${formatRelativeTime(article.published_at)}</time>
-          </div>
-          <h4 class="entry-title"><a class="entry-title-link" href="${escapeHtml(article.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(article.title)}</a></h4>
+          </a>
+          <h4 class="entry-title"><a class="entry-title-link" href="${escapeHtml(safeHttpUrl(article.url) || '#')}" target="_blank" rel="noopener noreferrer">${escapeHtml(article.title)}</a></h4>
           ${article.summary ? `<p class="entry-summary">${escapeHtml(article.summary)}</p>` : ''}
           ${tagsHtml ? `<div class="entry-foot">${tagsHtml}</div>` : ''}
         </div>
@@ -188,6 +217,9 @@
 
   function appendFeedPage(data: FollowingArticlesResponse) {
     if (data.items.length === 0 && !feedEl.innerHTML.trim()) {
+      feedEmptyTextEl.textContent = activeBlogID
+        ? '这个博主还没有抓取到文章，稍后再来看看。'
+        : '关注的博客还没有抓到新文章，稍后再来看看。';
       show(feedEmptyEl);
       hide(feedMoreEl);
       feedCursor = null;
@@ -221,32 +253,20 @@
 
   // ---- 关注列表 -----------------------------------------------------------
 
+  // 关注列表只保留「头像 + 昵称」，点击即筛选下方更新流；状态异常时补一个弱化标记。
   function renderFollowItem(item: FollowedBlog) {
-    const host = hostOf(item.site_url);
-    const latest = item.latest_article
-      ? `<a class="follow-item-latest" href="${escapeHtml(item.latest_article.url)}" target="_blank" rel="noopener noreferrer">
-           <span><span class="follow-item-latest-label">最新</span>${escapeHtml(item.latest_article.title)}</span>
-           <span class="follow-item-latest-time">${formatRelativeTime(item.latest_article.published_at)}</span>
-         </a>`
-      : `<p class="follow-item-latest follow-item-latest--empty">${
-          item.status === 'offline' ? '该博客已下架，不再展示文章。' : '还没有抓取到文章。'
-        }</p>`;
+    const badge =
+      item.status === 'normal'
+        ? ''
+        : `<span class="follow-chip-status">${escapeHtml(statusText(item.status))}</span>`;
 
     return `
-      <article class="follow-item" data-blog-id="${escapeHtml(item.blog_id)}">
-        <div class="follow-item-top">
+      <article class="follow-chip" data-blog-id="${escapeHtml(item.blog_id)}">
+        <button type="button" class="follow-chip-link" data-filter="${escapeHtml(item.blog_id)}" aria-pressed="false" title="只看 ${escapeHtml(item.name)} 的文章">
           ${avatarHtml(item.name, item.icon_url, 'monogram')}
-          <div class="follow-item-heading">
-            <a class="follow-item-name" href="/blogs/${encodeURIComponent(item.blog_id)}">${escapeHtml(item.name)}</a>
-            ${host ? `<span class="follow-item-host">${escapeHtml(host)}</span>` : ''}
-          </div>
-          <span class="status status--${escapeHtml(item.status)}">${escapeHtml(statusText(item.status))}</span>
-        </div>
-        ${latest}
-        <div class="follow-item-actions">
-          <span class="follow-item-time">关注于 ${formatRelativeTime(item.followed_at)}</span>
-          <button type="button" class="btn follow-unfollow" data-unfollow="${escapeHtml(item.blog_id)}" aria-label="取消关注 ${escapeHtml(item.name)}">取消关注</button>
-        </div>
+          <span class="follow-chip-name">${escapeHtml(item.name)}</span>
+          ${badge}
+        </button>
       </article>
     `;
   }
@@ -272,14 +292,16 @@
 
     try {
       const [feedData, blogData] = await Promise.all([
-        fetchFollowingArticles(null, 30),
+        fetchFollowingArticles(null, 30, null),
         fetchFollowing(null, 30),
       ]);
       feedCursor = null;
       blogsCursor = null;
       feedCount = 0;
+      feedSeq += 1;
       feedEl.innerHTML = '';
-      blogsEl.innerHTML = '';
+      blogsEl.querySelectorAll('[data-blog-id]').forEach((el) => el.remove());
+      applyFilter(null);
       hide(feedEmptyEl);
       hide(feedMoreEl);
       hide(blogsMoreEl);
@@ -308,10 +330,13 @@
   async function loadMoreFeed() {
     if (feedLoading || !feedCursor) return;
     feedLoading = true;
+    const seq = feedSeq;
     feedMoreBtn.disabled = true;
     feedMoreBtn.textContent = '加载中…';
     try {
-      appendFeedPage(await fetchFollowingArticles(feedCursor, 30));
+      const data = await fetchFollowingArticles(feedCursor, 30, activeBlogID);
+      if (seq !== feedSeq) return;
+      appendFeedPage(data);
     } catch (err) {
       if (err instanceof FollowError && err.status === 401) {
         showSignedOut();
@@ -320,9 +345,11 @@
       console.error('[following] load feed failed', err);
       setActionStatus('加载更多更新失败，请稍后再试。', 'error');
     } finally {
-      feedLoading = false;
-      feedMoreBtn.disabled = false;
-      feedMoreBtn.textContent = '加载更多';
+      if (seq === feedSeq) {
+        feedLoading = false;
+        feedMoreBtn.disabled = false;
+        feedMoreBtn.textContent = '加载更多';
+      }
     }
   }
 
@@ -347,57 +374,54 @@
     }
   }
 
-  // 取消关注后重建更新流：已加载分页里的该博客文章必须立即消失，不能等刷新。
+  // 切换博主后重建更新流：分页 cursor 与已渲染的天分组必须一起重置。
   async function reloadFeed() {
+    const seq = (feedSeq += 1);
     feedCursor = null;
     feedCount = 0;
+    feedLoading = false;
+    feedMoreBtn.disabled = false;
+    feedMoreBtn.textContent = '加载更多';
     feedEl.innerHTML = '';
     hide(feedEmptyEl);
     hide(feedMoreEl);
+    updateCounts();
     try {
-      appendFeedPage(await fetchFollowingArticles(null, 30));
+      const data = await fetchFollowingArticles(null, 30, activeBlogID);
+      if (seq !== feedSeq) return;
+      appendFeedPage(data);
     } catch (err) {
       if (err instanceof FollowError && err.status === 401) {
         showSignedOut();
         return;
       }
       console.error('[following] reload feed failed', err);
-      setActionStatus('更新流刷新失败，请刷新页面重试。', 'error');
+      setActionStatus('更新流切换失败，请稍后再试。', 'error');
     }
   }
 
-  blogsEl.addEventListener('click', async (event) => {
-    const target = event.target as HTMLElement;
-    const btn = target.closest<HTMLButtonElement>('button[data-unfollow]');
+  // 点博主 chip 只筛选下方更新流，不跳转博客主页；「全部」chip 恢复全量。
+  blogsEl.addEventListener('click', (event) => {
+    const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-filter]');
     if (!btn) return;
-    const blogID = btn.dataset.unfollow;
-    if (!blogID) return;
-
-    btn.disabled = true;
-    btn.textContent = '取消中…';
+    const blogID = btn.dataset.filter || null;
+    if (blogID === activeBlogID) return;
     setActionStatus('');
-    try {
-      await unfollowBlog(blogID);
-      btn.closest('.follow-item')?.remove();
-      followTotal = Math.max(0, followTotal - 1);
-      updateCounts();
-      setActionStatus('已取消关注。');
-
-      if (followTotal === 0) {
-        hide(contentEl);
-        show(emptyEl);
-        return;
-      }
-      await reloadFeed();
-    } catch (err) {
-      console.error('[following] unfollow failed', err);
-      btn.disabled = false;
-      btn.textContent = '取消关注';
-      const message =
-        err instanceof FollowError ? err.message : '取消关注失败，请稍后再试。';
-      setActionStatus(message, 'error');
-    }
+    applyFilter(blogID);
+    void reloadFeed();
   });
+
+  // 关注列表溢出时，把纵向滚轮折算成横向滚动；未溢出则交回页面正常滚动。
+  blogsEl.addEventListener(
+    'wheel',
+    (event) => {
+      if (blogsEl.scrollWidth <= blogsEl.clientWidth) return;
+      if (Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+      event.preventDefault();
+      blogsEl.scrollLeft += event.deltaY;
+    },
+    { passive: false },
+  );
 
   feedMoreBtn.addEventListener('click', () => void loadMoreFeed());
   blogsMoreBtn.addEventListener('click', () => void loadMoreBlogs());

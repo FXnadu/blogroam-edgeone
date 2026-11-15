@@ -92,6 +92,9 @@ CHECK_ARTIFACTS=1 bash deploy/production/check-config.sh /etc/blogroam.env blogr
 curl -fsS https://blogroam.sumora.cn/healthz                 # {"status":"ok"}
 curl -fsSI https://blogroam.sumora.cn/api/v1/feed           # 200 + X-Cache 头
 curl -fsS -o /dev/null -w '%{http_code}\n' https://blogroam.sumora.cn/mock/feed.json   # 404
+curl -sS -o /dev/null -w '%{http_code}\n' https://blogroam.sumora.cn/no-such-page      # 404（站点 404 页）
+curl -sS https://blogroam.sumora.cn/no-such-page | grep -q '这个地址没有内容'          # 404 响应体正确
+curl -sS -o /dev/null -w '%{http_code}\n' https://blogroam.sumora.cn/terms/            # 200（多页目录未被误判）
 journalctl -u blogfeed-serve -n 50 --no-pager   # 无 panic / 无 config.Load 报错
 systemctl list-timers blogfeed-crawl.timer blogfeed-backup.timer
 sudo -u blogroam /usr/local/bin/blogfeed migrate status
@@ -117,17 +120,25 @@ sudo -u blogroam bash /opt/blogroam/deploy/restore-check.sh <快照路径>
   Caddy 因此会报 `Unnecessary header_up` 警告——这是有意保留的跨版本安全契约，
   不影响 `caddy validate`（仍返回 `Valid configuration`）。若前面加 CDN，覆盖会把
   所有用户归到同一代理 IP，须改用 `trusted_proxies` 并同步改 Go 侧 `clientIP()`。
-- **多页路由**：`try_files {path} {path}/index.html /index.html` 三跳缺一不可；
-  静态根是 `/opt/blogroam/web`（发布包内 `web/` 直接就是 dist 内容，**没有** 再套
-  一层 `dist`）。只写 `try_files {path} /index.html` 或把 root 写成 `web/dist`，
-  实测会让 `/terms/`、`/blogs/` 全部返回首页 / 全站 404。
+- **多页路由与 404**：静态根是 `/opt/blogroam/web`（发布包内 `web/` 直接就是 dist
+  内容，**没有** 再套一层 `dist`）。catch-all 用 `try_files {path} {path}/index.html`
+  两跳：少了第二跳会让 `/terms/` 这类目录页全站 404；**不要**再把 `/index.html`
+  加回末项，那会让任意错路径以 200 返回首页（soft 404）。未命中时 `file_server`
+  产生 404，交给 `handle_errors 404` 渲染 `web/404.html`，状态码保持 404。
+  `/404.html` 不能写进 `try_files` 末项——那是 rewrite，`file_server` 会以 200 返回。
+  `handle_errors` 只匹配 404：`/api/*` 上游返回的 JSON 4xx 不触发错误路由，5xx 也
+  仍走 Caddy 默认错误响应。发布脚本与 `check-config.sh` 都会校验 `web/404.html`。
+- **博客详情共享壳页**：`/blogs/*` 是单独一条 handle，末项回落到
+  `/blogs/detail/index.html`（id 由运行时 API 决定，静态构建不枚举）。因此
+  `/blogs/` 下的错路径仍会 200 返回详情壳页，这是该路由方案的已知例外，
+  不是 404 规则失效；要收紧需按 id 合法性判断，属另案。
 
 ## 6. 本套能销账 / 不能销账的验收项
 
 能销账（本地可交付）：正式域名落地与切换清单、生产 Caddy 站点配置、生产 env 模板、
 一套定稿且含备份的 systemd 编排、Linux `CGO_ENABLED=0` 单二进制构建产物与留痕、
 联系邮箱与站点地址的构建期强制注入、`/mock/*.json` 对外屏蔽、XFF 伪造防护、
-发布产物独立 outDir（不受并行构建覆盖）、配置自检脚本。
+发布产物独立 outDir（不受并行构建覆盖）、配置自检脚本、站点 404 页与正确的 404 状态码。
 
 **已实测（2026-11-15）**：生产 Caddyfile 经 Caddy v2.11.9 `fmt` / `validate` 通过，
 环境变量切到 `blogroam.com` 也通过；`check-config.sh` 正向 1 例 + 负向 2 例；
@@ -135,6 +146,11 @@ sudo -u blogroam bash /opt/blogroam/deploy/restore-check.sh <快照路径>
 `/healthz` 与 `/api/v1/feed`、`/api/v1/blogs` 均 200、`/mock/*` 404、安全响应头齐备、
 canonical 与 sitemap 均为 `https://blogroam.sumora.cn`、法务页邮箱为注入值、
 管理端「加载更多」进入产物。发布脚本 `SCRIPT_EXIT=0`，占位邮箱 0 处。
+
+**补充实测（2026-11-15 晚，本机 Caddy v2.11.9 + 等价配置）**：两份 Caddyfile 经
+`validate` 通过；临时反代验证 10 项——首页、`/terms/`、`/terms`、`/blogs`、
+`/blogs/detail` 与动态 `/blogs/<id>` 均 200，未知路径及多段未知路径 404 且响应体是
+站点 404 页，`/404.html` 直访 200，`/api/*` 上游 404 仍原样返回 JSON。
 
 仍需真实环境（本套不能替代）：域名与证书签发、OAuth App 与 SMTP 凭据注入及真实投递、
 systemd 首次安装与 timer 触发、生产数据量恢复演练、发布/回滚实跑、P95 / 1000 源一轮 /

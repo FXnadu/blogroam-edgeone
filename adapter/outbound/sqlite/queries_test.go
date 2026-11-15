@@ -242,6 +242,42 @@ func TestListBlogsTagFilter(t *testing.T) {
 	}
 }
 
+// 0010：博客自填分类落库、可按类型精确筛选，并能与文章派生 tag 叠加；
+// 两套数据互不覆盖（F-2.5 v0.3）。
+func TestListBlogsBlogTypeFilter(t *testing.T) {
+	db, repo := openTestDB(t)
+	seedDirectoryData(t, repo)
+	ctx := context.Background()
+	if _, err := db.Write().Exec(
+		`UPDATE blogs SET blog_type='技术随笔', blog_tags='Go,前端' WHERE id IN ('b1','b2')`); err != nil {
+		t.Fatal(err)
+	}
+	cards, err := repo.ListBlogs(ctx, directory.ListQuery{BlogType: "技术随笔"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cards) != 2 || cards[0].Blog.BlogType != "技术随笔" || cards[0].Blog.BlogTags != "Go,前端" {
+		t.Fatalf("按类型筛选 / 投影 = %v / %+v", idsOf(cards), cards)
+	}
+	// 叠加派生 tag：自填类型 + 文章 tag 同时生效。
+	both, err := repo.ListBlogs(ctx, directory.ListQuery{BlogType: "技术随笔", Tag: "Go"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(both) != 1 || both[0].Blog.ID != "b1" {
+		t.Fatalf("类型 + tag 叠加应只命中 b1，得到 %v", idsOf(both))
+	}
+	// 精确匹配：不存在的类型不命中。
+	none, err := repo.ListBlogs(ctx, directory.ListQuery{BlogType: "随笔"})
+	if err != nil || len(none) != 0 {
+		t.Fatalf("类型精确匹配失败: %v / %v", idsOf(none), err)
+	}
+	// 派生 tag 没有被自填分类覆盖。
+	if len(both[0].Tags) == 0 || both[0].Tags[0] != "Go" {
+		t.Fatalf("派生 tag 被覆盖或丢失: %v", both[0].Tags)
+	}
+}
+
 func TestGetBlogAndArticles(t *testing.T) {
 	_, repo := openTestDB(t)
 	seedDirectoryData(t, repo)

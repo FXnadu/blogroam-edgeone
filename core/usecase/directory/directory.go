@@ -17,12 +17,14 @@ import (
 var ErrNotFound = errors.New("directory: 博客不存在")
 
 // ListQuery 是目录 / 博客文章列表的分页参数（X-01 §1：cursor 不透明、
-// limit 收敛由 inbound 完成；tag 为派生 tag 精确过滤，与 /search 的
-// 文章级 tag 语义不同，见 F-03 §6）。
+// limit 收敛由 inbound 完成；tag 为**文章派生 tag** 精确过滤，与 /search 的
+// 文章级 tag 语义不同，见 F-03 §6；blog_type 为**博客自填类型**精确过滤，
+// 两者是不同数据源，可同时使用）。
 type ListQuery struct {
-	Cursor string
-	Limit  int
-	Tag    string
+	Cursor   string
+	Limit    int
+	Tag      string
+	BlogType string
 }
 
 // BlogCard 是目录条目投影（F-03 §4：claimed / tags 为派生值）。
@@ -43,6 +45,8 @@ type Store interface {
 	CountBlogs(ctx context.Context) (int, error)
 	// GetBlog 返回单个博客详情；不存在返回 ErrNotFound。
 	GetBlog(ctx context.Context, id model.BlogID) (*BlogCard, error)
+	// GetBlogByNo 按公开编号（类 QQ 号）返回博客详情；不存在返回 ErrNotFound。
+	GetBlogByNo(ctx context.Context, no int64) (*BlogCard, error)
 	// BlogArticles 返回该博客的文章列表（时间倒序 + 复合 cursor；
 	// offline 博客不展示文章，返回空，E-03-02）。
 	BlogArticles(ctx context.Context, id model.BlogID, q ListQuery) ([]*model.Article, error)
@@ -50,6 +54,8 @@ type Store interface {
 	NamesOf(ctx context.Context, ids []model.BlogID) (map[model.BlogID]string, error)
 	// IconsOf 批量取站点图标（卡片投影 blog_icon_url 用，避免 N+1）。
 	IconsOf(ctx context.Context, ids []model.BlogID) (map[model.BlogID]string, error)
+	// NosOf 批量取公开编号（卡片投影 blog_no 用，避免 N+1）。
+	NosOf(ctx context.Context, ids []model.BlogID) (map[model.BlogID]int64, error)
 }
 
 // UseCase 是目录查询用例（组合根装配：directory.New(store)）。
@@ -77,6 +83,11 @@ func (uc *UseCase) Get(ctx context.Context, id model.BlogID) (*BlogCard, error) 
 	return uc.store.GetBlog(ctx, id)
 }
 
+// GetByNo 按公开编号返回博客详情。
+func (uc *UseCase) GetByNo(ctx context.Context, no int64) (*BlogCard, error) {
+	return uc.store.GetBlogByNo(ctx, no)
+}
+
 // Articles 返回该博客的文章列表。
 func (uc *UseCase) Articles(ctx context.Context, id model.BlogID, q ListQuery) ([]*model.Article, error) {
 	return uc.store.BlogArticles(ctx, id, q)
@@ -90,4 +101,9 @@ func (uc *UseCase) NamesOf(ctx context.Context, ids []model.BlogID) (map[model.B
 // IconsOf 批量取站点图标（卡片 blog_icon_url 投影）。
 func (uc *UseCase) IconsOf(ctx context.Context, ids []model.BlogID) (map[model.BlogID]string, error) {
 	return uc.store.IconsOf(ctx, ids)
+}
+
+// NosOf 批量取公开编号（卡片 blog_no 投影）。
+func (uc *UseCase) NosOf(ctx context.Context, ids []model.BlogID) (map[model.BlogID]int64, error) {
+	return uc.store.NosOf(ctx, ids)
 }

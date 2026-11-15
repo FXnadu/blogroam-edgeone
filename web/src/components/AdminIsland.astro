@@ -57,6 +57,18 @@
           <input class="search-input" name="feed_url" type="text" inputmode="url" placeholder="https://example.com/feed.xml" required />
         </div>
       </label>
+      <label style="flex: 1 1 160px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-soft);">
+        <span>博客类型</span>
+        <div class="search-bar" style="margin: 0; padding: 2px 2px 2px 12px;">
+          <input class="search-input" name="blog_type" type="text" maxlength="40" placeholder="例如：技术随笔" />
+        </div>
+      </label>
+      <label style="flex: 1 1 200px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-soft);">
+        <span>博客标签</span>
+        <div class="search-bar" style="margin: 0; padding: 2px 2px 2px 12px;">
+          <input class="search-input" name="blog_tags" type="text" maxlength="120" placeholder="逗号分隔，例如：Go, 前端" />
+        </div>
+      </label>
       <button class="btn btn--primary" type="submit" style="height: 40px;">添加源</button>
     </form>
 
@@ -94,8 +106,9 @@
     ClaimItem,
     SourceItem,
     Paginated,
+    DecideBody,
   } from '../lib/admin.ts';
-  import { monogramOf } from '../lib/site.ts';
+  import { escapeHtml, monogramOf, safeHttpUrl } from '../lib/site.ts';
   import { resolveConsoleAccess } from '../lib/console-access.ts';
 
   const appEl = document.getElementById('admin-app') as HTMLElement;
@@ -119,26 +132,6 @@
 
   function hide(el: HTMLElement) {
     el.style.display = 'none';
-  }
-
-  /** 同时适用于文本与属性（含引号转义），避免注入到 href/value/title/data-* 时越界。 */
-  function escapeHtml(value: unknown): string {
-    return String(value ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  }
-
-  /** 仅允许 http(s) 链接，避免 href 被塞入 javascript: 等可执行协议。 */
-  function safeHttpUrl(url: string): string {
-    try {
-      const parsed = new URL(url);
-      return parsed.protocol === 'http:' || parsed.protocol === 'https:' ? parsed.href : '';
-    } catch {
-      return '';
-    }
   }
 
   function isAuthError(err: unknown): boolean {
@@ -197,10 +190,28 @@
     status: string;
     createdAt: string;
     id: string;
+    /** 仅入驻申请有：博主自填分类，审核时可直接修正后随决定提交。 */
+    classification?: { blog_type: string; blog_tags: string[] };
   }
 
   /** 入驻 / 认领共用卡片：通过 / 拒绝（拒绝时展开必填原因）。 */
   function queueCardHtml(c: QueueCard): string {
+    const classificationHtml = c.classification
+      ? `<div style="display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px;">
+            <label style="flex: 1 1 150px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-mute);">
+              博客类型
+              <div class="search-bar" style="margin: 0; padding: 2px 2px 2px 10px;">
+                <input class="search-input" type="text" maxlength="40" data-role="blog-type" value="${escapeHtml(c.classification.blog_type)}" placeholder="未填写" />
+              </div>
+            </label>
+            <label style="flex: 2 1 220px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-mute);">
+              博客标签（逗号分隔）
+              <div class="search-bar" style="margin: 0; padding: 2px 2px 2px 10px;">
+                <input class="search-input" type="text" maxlength="120" data-role="blog-tags" value="${escapeHtml(c.classification.blog_tags.join(', '))}" placeholder="未填写" />
+              </div>
+            </label>
+          </div>`
+      : '';
     return `
       <div class="blog-card">
         <div class="blog-link">
@@ -213,6 +224,7 @@
             <span class="status">${escapeHtml(c.status)}</span>
           </div>
           <p class="blog-desc">${escapeHtml(c.desc)}</p>
+          ${classificationHtml}
           <div class="entry-meta" style="margin-top: 10px;">
             <span>提交于 ${escapeHtml(c.createdAt)}</span>
           </div>
@@ -240,6 +252,10 @@
               status: item.status,
               createdAt: item.created_at,
               id: item.id,
+              classification: {
+                blog_type: item.blog_type || '',
+                blog_tags: item.blog_tags || [],
+              },
             })
           )
           .join('')
@@ -288,7 +304,7 @@
   function sourceCardHtml(s: SourceItem): string {
     const safeSite = safeHttpUrl(s.site_url);
     const siteHtml = safeSite
-      ? `<a class="blog-host" href="${escapeHtml(safeSite)}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(s.site_url)}">${escapeHtml(s.site_url)}</a>`
+      ? `<a class="blog-host" href="${escapeHtml(safeSite || '#')}" target="_blank" rel="noopener noreferrer" title="${escapeHtml(s.site_url)}">${escapeHtml(s.site_url)}</a>`
       : `<span class="blog-host" title="${escapeHtml(s.site_url)}">${escapeHtml(s.site_url)}</span>`;
     return `
       <div class="blog-card">
@@ -530,14 +546,36 @@
     }
   }
 
-  function decideBody(approve: boolean, reason?: string) {
-    return reason ? { approve, reason } : { approve };
+  interface ClassificationPatch {
+    blog_type?: string;
+    blog_tags?: string;
+  }
+
+  function decideBody(approve: boolean, reason?: string, c?: ClassificationPatch): DecideBody {
+    const body: DecideBody = { approve };
+    if (reason) body.reason = reason;
+    if (c) {
+      body.blog_type = c.blog_type ?? '';
+      body.blog_tags = c.blog_tags ?? '';
+    }
+    return body;
+  }
+
+  /** 审核卡片上可修正的博客自填分类；认领卡片没有这两个输入。 */
+  function classificationOf(card: HTMLElement): ClassificationPatch | undefined {
+    const typeInput = card.querySelector<HTMLInputElement>('[data-role="blog-type"]');
+    if (!typeInput) return undefined;
+    const tagsInput = card.querySelector<HTMLInputElement>('[data-role="blog-tags"]');
+    return {
+      blog_type: typeInput.value.trim(),
+      blog_tags: tagsInput?.value.trim() ?? '',
+    };
   }
 
   /** 队列：通过 / 拒绝，拒绝时展开原因输入框并校验必填。 */
   function bindQueue(
     container: HTMLElement,
-    decide: (id: string, approve: boolean, reason?: string) => Promise<unknown>
+    decide: (id: string, approve: boolean, reason?: string, c?: ClassificationPatch) => Promise<unknown>
   ) {
     container.addEventListener('click', (event) => {
       const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-act]');
@@ -547,9 +585,10 @@
       const id = btn.dataset.id ?? '';
       const reasonBar = card.querySelector<HTMLElement>('[data-role="reason-bar"]');
       const reasonInput = card.querySelector<HTMLInputElement>('[data-role="reason"]');
+      const classification = classificationOf(card);
 
       if (btn.dataset.act === 'approve') {
-        void runAction(() => decide(id, true), '已通过');
+        void runAction(() => decide(id, true, undefined, classification), '已通过');
         return;
       }
       if (btn.dataset.act === 'reject') {
@@ -564,13 +603,13 @@
           reasonInput?.focus();
           return;
         }
-        void runAction(() => decide(id, false, reason), '已拒绝');
+        void runAction(() => decide(id, false, reason, classification), '已拒绝');
       }
     });
   }
 
-  bindQueue(submissionsEl, (id, approve, reason) =>
-    decideSubmission(id, decideBody(approve, reason))
+  bindQueue(submissionsEl, (id, approve, reason, c) =>
+    decideSubmission(id, decideBody(approve, reason, c))
   );
   bindQueue(claimsEl, (id, approve, reason) =>
     decideClaim(id, decideBody(approve, reason))
@@ -607,26 +646,35 @@
           input?.focus();
           return;
         }
-        // PATCH 只发送 feed_url，绝不携带 tags（F-08 §6 / E-08-04）。
+        // PATCH 只发送 feed_url，绝不携带文章 tags（F-08 §6 / E-08-04）；
+        // 博客分类用 blog_type / blog_tags，不走这条路径。
         void runAction(() => updateSource(id, { feed_url: feedUrl }), '已保存');
         break;
       }
     }
   });
 
-  /** 手动加源：只有 blog_name / site_url / feed_url，没有 tag 字段。 */
+  /** 手动加源：站点三要素 + 博客自填分类；文章 tag 不在表单里。 */
   addForm.addEventListener('submit', (event) => {
     event.preventDefault();
     const data = new FormData(addForm);
     const blogName = String(data.get('blog_name') ?? '').trim();
     const siteUrl = String(data.get('site_url') ?? '').trim();
     const feedUrl = String(data.get('feed_url') ?? '').trim();
+    const blogType = String(data.get('blog_type') ?? '').trim();
+    const blogTags = String(data.get('blog_tags') ?? '').trim();
     if (!blogName || !siteUrl || !feedUrl) {
       notice('请填写博客名称、站点地址与 Feed 地址。', 'bad');
       return;
     }
     void runAction(async () => {
-      await addSource({ blog_name: blogName, site_url: siteUrl, feed_url: feedUrl });
+      await addSource({
+        blog_name: blogName,
+        site_url: siteUrl,
+        feed_url: feedUrl,
+        blog_type: blogType,
+        blog_tags: blogTags,
+      });
       addForm.reset();
     }, '已添加');
   });

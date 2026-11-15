@@ -4,14 +4,10 @@ import FollowingIsland from '../components/FollowingIsland.astro';
 ---
 
 <Layout title="我的关注 | 博客漫游" description="关注喜欢的独立博客，把新文章按时间收在一起。">
-  <header class="hero hero--compact">
-    <h1>关注，<em>你挑的</em>。</h1>
-    <p class="hero-lede">
-      把喜欢的博主收进一个列表；他们发布新文章时，这里按发布时间倒序更新。关注只记录「你关注了哪个博客」，不抓取正文，也不会替你排序。
-    </p>
-  </header>
-
-  <FollowingIsland />
+  <div class="following-page">
+    <h1 class="sr-only">我的关注</h1>
+    <FollowingIsland />
+  </div>
 
   <noscript>
     <div class="state state--error" style="margin-top: 24px;">
@@ -20,3 +16,10 @@ import FollowingIsland from '../components/FollowingIsland.astro';
     </div>
   </noscript>
 </Layout>
+
+<style>
+  /* 关注页没有 hero，顶部留白比常规页面小，避免首屏出现大片空白。 */
+  .following-page {
+    padding-top: 12px;
+  }
+</style>

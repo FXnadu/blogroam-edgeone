@@ -27,6 +27,7 @@ import (
 // 也不返回任何文章 / 摘要，更不能出现「谁隐藏了我」一类反向信息。
 type blockItemJSON struct {
 	BlogID         string `json:"blog_id"`
+	BlogNo         *int64 `json:"blog_no"`
 	BlogName       string `json:"blog_name"`
 	StateChangedAt string `json:"state_changed_at"`
 }
@@ -73,11 +74,16 @@ func (s *server) handleListBlocks(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]blockItemJSON, 0, len(items))
 	for _, it := range items {
-		out = append(out, blockItemJSON{
+		row := blockItemJSON{
 			BlogID:         it.BlogID.String(),
 			BlogName:       it.Name,
 			StateChangedAt: iso(it.ChangedAt),
-		})
+		}
+		if it.No > 0 {
+			no := it.No
+			row.BlogNo = &no
+		}
+		out = append(out, row)
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"items":       out,

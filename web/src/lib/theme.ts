@@ -62,7 +62,12 @@ export function initTheme(): void {
   const root = document.documentElement;
   const toggles = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-theme-toggle]'));
   const choices = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-theme-choice]'));
-  const choiceGroups = Array.from(document.querySelectorAll<HTMLElement>('.appearance-options'));
+  // 前台 .appearance-options 与后台 .console-appearance-options 是两套独立
+  // 布局类名，但测量算法只有这一份（SHAPE_SCALING.md §4）：后台高亮块同样
+  // 消费 --appearance-indicator-*，首次无动画落位共用 is-ready 门控。
+  const choiceGroups = Array.from(
+    document.querySelectorAll<HTMLElement>('.appearance-options, .console-appearance-options')
+  );
   const announcer = document.getElementById('theme-announce');
 
   let pref = readPref();

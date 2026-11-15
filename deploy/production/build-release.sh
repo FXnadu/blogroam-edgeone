@@ -94,6 +94,12 @@ for seo_file in robots.txt sitemap.xml llms.txt llms-full.txt; do
     exit 1
   fi
 done
+# 404.html 是生产 Caddy handle_errors 404 的响应体。try_files 末项不再兜底到
+# /index.html，缺了它，所有错路径会退化成空 404（甚至被当成配置故障）。
+if [ ! -s "$OUT/web/404.html" ]; then
+  echo "错误：缺少 web/404.html（生产 Caddy handle_errors 404 依赖它）" >&2
+  exit 1
+fi
 # 注入了正式地址却没出现在 sitemap 里，说明构建期变量没传到前端。
 if [ -n "$SITE_BASE_URL" ] && ! grep -Fq -- "$SITE_BASE_URL" "$OUT/web/sitemap.xml"; then
   echo "错误：sitemap.xml 未使用 PUBLIC_BASE_URL=$SITE_BASE_URL，构建期注入未生效" >&2

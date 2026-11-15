@@ -327,23 +327,36 @@ svg {
   margin-left: -18px;
 }
 
-/* 已登录头像：首字圆标，尺寸贴齐 30px 高的按钮，鼠标悬停可见完整账号名。 */
+/* 已登录头像：首字圆标，外形与页头品牌标记同一母形（三角 12/30、右下 10.5/30），
+   直径略高于 30px 按钮，避免在页头显得偏小；鼠标悬停可见完整账号名。 */
 .account-avatar {
+  position: relative;
+  overflow: hidden;
   display: grid;
   place-items: center;
   flex: 0 0 auto;
-  width: 28px;
-  height: 28px;
+  width: 32px;
+  height: 32px;
   /* 头像没有链接的 13px 内边距，补 12px 让圆标与导航项的文字间距保持同一节奏。 */
   margin-left: 12px;
-  border-radius: 50%;
+  border-radius: 40% 40% 35% 40%;
   background: var(--accent-wash);
   color: var(--ink-soft);
   font-family: var(--font-serif);
-  font-size: 13px;
+  font-size: 15px;
+  font-weight: 500;
   line-height: 1;
   cursor: default;
   user-select: none;
+}
+
+/* F-04 v0.9 外链头像：铺满母形并裁切，加载失败由脚本移除后露出首字兜底。 */
+.account-avatar img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .nav-links {
@@ -955,8 +968,9 @@ body#top .appearance-options::before {
 
 .hero-stat {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 6px;
+  gap: 4px 6px;
   margin: 0 0 12px;
   color: var(--ink-mute);
   font-size: 12px;
@@ -971,6 +985,15 @@ body#top .appearance-options::before {
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.01em;
   line-height: 1;
+}
+
+.hero-stat-sep {
+  color: var(--line-strong);
+}
+
+.hero-stat-when {
+  color: var(--ink-soft);
+  font-variant-numeric: tabular-nums;
 }
 
 .field-hint {
@@ -1083,13 +1106,28 @@ body#top .appearance-options::before {
   z-index: 1;
 }
 
+/* 元信息整行是站点主页入口：必须抬到标题链接的整卡 ::after 遮罩之上，
+   否则点击会被标题链接抢走（与 .entry-foot .tag--link 同理）。 */
 .entry-meta {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   gap: 9px;
   margin-bottom: 7px;
   font-size: 12.5px;
   color: var(--ink-mute);
+}
+
+.entry-meta:hover .entry-source,
+.entry-meta:focus-visible .entry-source {
+  color: var(--ink);
+}
+
+.entry-meta:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 6px;
 }
 
 .entry-avatar {
@@ -1228,52 +1266,92 @@ body#top .tag {
 }
 
 .tag-chip {
-  padding: 5px 13px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
-  background: var(--surface);
+  --chip-radius: 14px 11px 8px 12px;
+  --chip-skew: 0deg;
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px 13px 5px 15px;
+  border: 0;
+  border-radius: var(--chip-radius);
+  background: transparent;
   color: var(--ink-mute);
   font-family: var(--font-mono);
   font-size: 12px;
+  line-height: 1.5;
   letter-spacing: 0.02em;
+  white-space: nowrap;
   cursor: pointer;
-  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+  transition: color 0.15s ease;
 }
 
-body#top .tag-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding-right: 13px;
-  padding-left: 0;
-  border-radius: 12px 12px 10.5px 12px;
-}
-
-/* 所有标签预留 8 + 5px，与原来的 13px 左 padding 等宽；选中只显形，不位移。 */
-body#top .tag-chip::before {
+/* 标签只复用曲率节奏与轻微错切，不照搬主导航的强透视形状。
+   轮廓由伪元素承载，文字始终水平；悬浮仅改变描边和颜色。 */
+.tag-chip::before {
   content: '';
-  flex: none;
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: 1px solid var(--line);
+  border-radius: var(--chip-radius);
+  background: var(--surface);
+  transform: skewX(var(--chip-skew));
+  pointer-events: none;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+body#top .tag-chip:nth-child(4n+2) {
+  --chip-radius: 12px 14px 11px 8px;
+  --chip-skew: 2deg;
+}
+
+body#top .tag-chip:nth-child(4n+3) {
+  --chip-radius: 8px 12px 14px 11px;
+  --chip-skew: -1.5deg;
+}
+
+body#top .tag-chip:nth-child(4n+4) {
+  --chip-radius: 12px 9px 13px 10px;
+  --chip-skew: 1deg;
+}
+
+/* 母形 B 标记固定在左侧预留空间内，选中只显形，不改变尺寸或文字位置。 */
+.tag-chip::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 4px;
   width: 8px;
   height: 8px;
   visibility: hidden;
   background: currentColor;
+  transform: translateY(-50%);
   -webkit-mask: var(--shape-b) center / contain no-repeat;
   mask: var(--shape-b) center / contain no-repeat;
-}
-
-body#top .tag-chip.is-active::before {
-  visibility: visible;
+  pointer-events: none;
 }
 
 .tag-chip:hover {
-  border-color: var(--ink);
   color: var(--ink);
 }
 
+.tag-chip:hover::before {
+  border-color: var(--ink);
+}
+
 .tag-chip.is-active {
+  color: var(--paper);
+}
+
+.tag-chip.is-active::before {
   border-color: var(--ink);
   background: var(--ink);
-  color: var(--paper);
+}
+
+.tag-chip.is-active::after {
+  visibility: visible;
 }
 
 .status {
@@ -1475,22 +1553,77 @@ body#top .monogram:has(img) {
   letter-spacing: 0;
 }
 
+/* 8.2 博客自填分类（迁移 0010）-----------------------------------------
+   与文章派生 tag 分行、明确标注：目录卡片一组、详情页两组。
+   只用中性灰阶与既有 .tag，不引入新色相（三层色彩预算）。 */
+.blog-classification,
+.blog-profile-classification {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+}
+
+.blog-classification-label,
+.blog-profile-label {
+  margin-right: 2px;
+  color: var(--ink-mute);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+.blog-profile-classification {
+  margin-top: 16px;
+}
+
 /* 10. 博客详情 ----------------------------------------------------------- */
 
+/* 返回目录：小尺寸导航控件也走「曲率 × 形状」语言，边框与底色交给
+   ::before，文字始终水平（design/NAV_BUTTON_LANGUAGE.md §5）。
+   曲率 13/10/8/11 与下方主按钮错开一组，避免两个控件轮廓重复。 */
 .back-link {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
   align-items: center;
   gap: 7px;
   margin: 34px 0 18px;
+  padding: 6px 12px;
   color: var(--ink-mute);
   font-size: 13px;
   transition: color 0.15s ease;
 }
 
+.back-link::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: 1px solid var(--line);
+  border-radius: 13px 10px 8px 11px;
+  background: var(--surface);
+  transform: skewX(3deg);
+  transition: border-color 0.15s ease, background 0.15s ease;
+  pointer-events: none;
+}
+
 .back-link:hover {
   color: var(--accent-text);
-  text-decoration: underline;
-  text-underline-offset: 3px;
+}
+
+.back-link:hover::before {
+  border-color: var(--accent);
+  background: var(--surface-2);
+}
+
+/* 轮廓已承担交互反馈，焦点环同步画在错切形状上，避免矩形 outline 与斜边错位。 */
+.back-link:focus-visible {
+  outline: none;
+}
+
+.back-link:focus-visible::before {
+  box-shadow: 0 0 0 2px var(--accent);
 }
 
 .blog-profile {
@@ -1516,6 +1649,47 @@ body#top .monogram:has(img) {
 .blog-profile-cta {
   margin-left: auto;
   align-self: center;
+}
+
+/* 主操作按钮沿用导航按钮语言：四角曲率连续波动（15/11/13/9，相邻差 2–4px）
+   叠加盒子错切。边框与底色交给 ::before，文字始终水平；形态与站内搜索框、
+   表单按钮同向（-3deg），不引入第二套斜边方向。 */
+body#top .blog-profile-cta {
+  position: relative;
+  isolation: isolate;
+  border-color: transparent;
+  background: transparent;
+}
+
+body#top .blog-profile-cta::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: 1px solid var(--line-strong);
+  border-radius: 15px 11px 13px 9px;
+  background: var(--surface);
+  transform: skewX(-3deg);
+  transition: border-color 0.15s ease, background 0.15s ease;
+  pointer-events: none;
+}
+
+body#top .blog-profile-cta:hover {
+  border-color: transparent;
+}
+
+body#top .blog-profile-cta:hover::before {
+  border-color: var(--ink);
+  background: var(--paper-2);
+}
+
+body#top .blog-profile-cta:focus-visible {
+  outline: none;
+}
+
+body#top .blog-profile-cta:focus-visible::before {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
 }
 
 .blog-profile-host {
@@ -1825,6 +1999,311 @@ body#top .btn {
   }
 }
 
+/* 12.0 登录页：左品牌、右表单 --------------------------------------------
+   两栏只在宽屏成立：左栏说明这个站是什么，右栏才是要填的表单。表单列固定
+   440px，输入框不会在超宽屏被拉长；窄屏隐藏品牌栏，直接单栏进入登录。 */
+
+.auth-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 460px) 440px;
+  justify-content: center;
+  column-gap: clamp(40px, 6vw, 88px);
+  align-items: start;
+  padding-top: 56px;
+}
+
+.auth-layout > section,
+.auth-layout > noscript {
+  grid-column: 2;
+}
+
+/* 品牌栏是一块有边界的版面，而不是浮在空白里的几行字：上下两端分别压住
+   品牌信息与要点，中间留白由底色块承接，两栏高度自然对齐。去掉描边后靠
+   --accent-wash 与纸面区分（浅色下 --surface 与 --paper 同白，会完全消失）。 */
+.auth-brand {
+  grid-column: 1;
+  grid-row: 1 / span 3;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  padding: 40px 36px 36px;
+  border-radius: 18px 14px 16px 12px;
+  background: var(--accent-wash);
+}
+
+.auth-brand-word {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+  margin: 20px 0 0;
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.022em;
+  line-height: 1.15;
+}
+
+.auth-brand-latin {
+  color: var(--ink-mute);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+/* 定位句换成衬线：与页头品牌字（无衬线）拉开层次，是杂志式的大小字对比，
+   不参与任何品牌标识。 */
+.auth-brand-lede {
+  margin: 14px 0 0;
+  color: var(--ink-soft);
+  font-family: var(--font-serif);
+  font-size: 19px;
+  line-height: 1.72;
+  text-wrap: pretty;
+}
+
+.auth-brand-points {
+  display: grid;
+  gap: 9px;
+  margin: auto 0 0;
+  padding: 22px 0 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+}
+
+.auth-brand-points li {
+  position: relative;
+  padding-left: 17px;
+  color: var(--ink-mute);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+/* 列表标记沿用母形 A 的收角比例，只做小方块，不引入新图形。 */
+.auth-brand-points li::before {
+  content: '';
+  position: absolute;
+  top: 0.55em;
+  left: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 3px 3px 2px 3px;
+  background: var(--accent);
+}
+
+@media (max-width: 900px) {
+  .auth-layout {
+    grid-template-columns: minmax(0, 1fr);
+    column-gap: 0;
+    padding-top: 26px;
+  }
+
+  .auth-layout > section,
+  .auth-layout > noscript {
+    grid-column: 1;
+  }
+
+  /* 窄屏页头已经带着品牌，再重复一次只会把表单往下推。 */
+  .auth-brand {
+    display: none;
+  }
+}
+
+/* 12.1 登录页：邮箱登录方式切换 -------------------------------------------
+   只分流「验证码 / 密码」，GitHub 走独立入口常驻下方。外壳与选中高亮都放在
+   伪元素上（skewX 真变形 + 固定圆角），按钮文字始终水平。高亮与每一项等宽，
+   四边内缩统一 3px，避免斜边被误判成左右间隙不均（SHAPE_SCALING.md §2.4）。 */
+
+.auth-tabs {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  margin: 0 0 2px;
+}
+
+.auth-tabs::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: 1px solid var(--line);
+  border-radius: 13px 11px 12px 10px;
+  background: var(--surface);
+  transform: skewX(-4deg);
+  pointer-events: none;
+}
+
+.auth-tabs::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  z-index: 0;
+  width: calc(50% - 3px);
+  border-radius: 10px 9px 11px 8px;
+  background: var(--ink);
+  transform: translateX(0) skewX(-4deg);
+  transition: transform 0.22s ease;
+  pointer-events: none;
+}
+
+.auth-tabs[data-mode='password']::before {
+  transform: translateX(100%) skewX(-4deg);
+}
+
+.auth-tab {
+  position: relative;
+  z-index: 1;
+  flex: 1 1 0;
+  height: 42px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink-mute);
+  font-family: inherit;
+  font-size: 14px;
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.auth-tab:hover {
+  color: var(--ink);
+}
+
+.auth-tab[aria-selected='true'] {
+  color: var(--paper);
+}
+
+.auth-panel {
+  margin-top: 2px;
+}
+
+.auth-hint {
+  margin: 10px 0 0;
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.auth-hint--mute {
+  color: var(--ink-mute);
+  font-size: 13px;
+}
+
+/* 验证码发送后的状态行：常驻在邮箱行与验证码行之间，只改文案不替换元素，
+   高度预留一行，出现时不把下面的表单顶开。 */
+.auth-status {
+  min-height: 1.5em;
+  margin: 8px 0 0;
+  color: var(--ink-mute);
+  font-size: 13px;
+}
+
+/* 输入框与按钮同一行，但各占独立轮廓：按钮不再嵌进输入框的胶囊外壳里，
+   两者之间只靠 gap 分隔，层级上仍是并列的两个控件。 */
+.auth-row {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.auth-row .search-bar {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+
+/* 独立按钮沿用导航按钮的语言：四角曲率连续波动（15/11/13/9，相邻差 2–4px）
+   叠加盒子错切，与左侧输入框同为 -3deg 方向，但各占独立轮廓。形状交给
+   ::before，文字始终水平（design/NAV_BUTTON_LANGUAGE.md §1、§5）。 */
+.auth-row .btn,
+.auth-form-stack .btn {
+  position: relative;
+  isolation: isolate;
+  height: auto;
+  min-height: 38px;
+  border-color: transparent;
+  background: transparent;
+}
+
+/* 实心块在同尺寸下会比描边块显得更大（视觉膨胀）。外壳保持与字段同高
+   以对齐节奏，实心形状上下各内缩 3px，让深色块的视觉面积回落到与
+   56px 描边输入框相称的水平。 */
+.auth-row .btn::before,
+.auth-form-stack .btn::before {
+  content: '';
+  position: absolute;
+  inset: 3px 0;
+  z-index: -1;
+  border: 1px solid var(--ink);
+  border-radius: 15px 11px 13px 9px;
+  background: var(--ink);
+  transform: skewX(-3deg);
+  transition: background 0.15s ease, border-color 0.15s ease;
+  pointer-events: none;
+}
+
+.auth-row .btn:hover,
+.auth-form-stack .btn:hover {
+  border-color: transparent;
+}
+
+.auth-row .btn:hover::before,
+.auth-form-stack .btn:hover::before {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+/* 密码登录：620px 宽里把「邮箱 + 密码 + 按钮」挤在同一行，密码框会被压到
+   180px，窄屏更窄。改为上下两行字段，提交按钮靠右、宽度按文字自适应，
+   不拉通整列，与字段区拉开层级。 */
+.auth-form-stack {
+  display: flex;
+  flex-direction: column;
+}
+
+.auth-form-stack .search-bar {
+  margin: 10px 0 0;
+}
+
+.auth-form-stack .btn {
+  align-self: flex-end;
+  margin-top: 12px;
+  /* 高度与 56px 的邮箱 / 密码字段对齐，避免主按钮比字段矮一截，
+     与验证码登录按钮（行内拉伸同高）保持同一比例。 */
+  min-height: 56px;
+  padding: 0 22px;
+  font-size: 14px;
+}
+
+/* 登录表单只保留曲率语言：去掉 tabs、输入框、登录按钮上的 skewX。
+   错切在导航按钮上是让 5 个并排按钮互相区分，但表单是纵向堆叠的
+   大面积控件，斜边不承担区分功能，只会让整列看起来向右倒，与品牌
+   面板、GitHub 按钮的直边冲突。形状差异改由四角曲率承担，tabs 的
+   振幅同步拉到 5px 以上，保证去斜后仍可感知。 */
+body#top .auth-layout .search-bar::before,
+.auth-layout .auth-row .btn::before,
+.auth-layout .auth-form-stack .btn::before,
+.auth-layout .auth-tabs::after {
+  transform: none;
+}
+
+.auth-layout .auth-tabs::after {
+  border-radius: 14px 10px 13px 9px;
+}
+
+.auth-layout .auth-tabs::before {
+  border-radius: 12px 8px 10px 7px;
+  transform: translateX(0);
+}
+
+.auth-layout .auth-tabs[data-mode='password']::before {
+  transform: translateX(100%);
+}
+
 /* 13. 状态：加载 / 空 / 错误 --------------------------------------------- */
 
 .state {
@@ -1845,7 +2324,8 @@ body#top .btn {
   line-height: 1.7;
 }
 
-.state a {
+/* 只作用于正文里的行内链接；.btn 链接必须保留按钮自身的颜色与无下划线。 */
+.state a:not(.btn) {
   color: var(--accent-text);
   font-weight: 500;
   text-decoration: underline;
@@ -2014,15 +2494,131 @@ body#top .state:not(.state--error) .state-icon {
   line-height: 1.6;
 }
 
+/* 没有提示文字时不占位，避免首屏多出一行空白。 */
+.following-action-status:empty {
+  display: none;
+}
+
+/* 关注页无 hero，标题上边距比常规区块小。 */
+.following-page .section-title {
+  margin-top: 24px;
+}
+
 .following-action-status[data-tone='error'] {
   color: var(--bad-fg);
 }
 
+/* 隐藏清单（F-14，BlocksIsland）仍复用 .following-grid 的网格排布。 */
 .following-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
   gap: 14px;
   margin-top: 14px;
+}
+
+/* 关注列表：头像 + 昵称的单行横向轨道，溢出时用滚轮左右滑动。 */
+.following-rail {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+  margin-top: 14px;
+  padding: 4px 2px 8px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.follow-chip {
+  flex: 0 0 auto;
+}
+
+.follow-chip-link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  width: 76px;
+  padding: 6px 6px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.follow-chip-link:focus-visible {
+  border-radius: var(--radius-sm);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.follow-chip .monogram {
+  width: 44px;
+  height: 44px;
+  font-size: 19px;
+}
+
+/* 「全部」筛选 chip 没有头像，用同尺寸圆底 + 九宫格图标保持行内对齐。 */
+.follow-chip-all-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--paper-2);
+  color: var(--ink-soft);
+  transition: color 0.15s ease;
+}
+
+.follow-chip-all-icon svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+
+.follow-chip-link:hover .follow-chip-all-icon,
+.follow-chip-link.is-active .follow-chip-all-icon {
+  color: var(--accent-text);
+}
+
+/* 昵称最多两行，超出省略；卡片宽度固定，所有博主占位一致。 */
+.follow-chip-name {
+  display: -webkit-box;
+  width: 100%;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+  text-align: center;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  transition: color 0.15s ease;
+}
+
+.follow-chip-link:hover .follow-chip-name {
+  color: var(--accent-text);
+}
+
+/* 当前筛选中的博主：头像描边 + 昵称强调色。 */
+.follow-chip-link.is-active .monogram,
+.follow-chip-link.is-active .follow-chip-all-icon {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.follow-chip-link.is-active .follow-chip-name {
+  color: var(--accent-text);
+}
+
+.follow-chip-status {
+  flex: 0 0 auto;
+  color: var(--ink-mute);
+  font-size: 11px;
+  text-align: center;
+  white-space: nowrap;
 }
 
 .follow-item {

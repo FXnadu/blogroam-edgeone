@@ -26,7 +26,8 @@ import (
 
 var _ directory.Store = (*Repository)(nil)
 
-const blogCols = `b.id, b.name, b.site_url, b.status, b.description, b.icon_url, b.last_success_at, b.created_at`
+const blogCols = `b.id, b.no, b.name, b.site_url, b.status, b.description, b.icon_url,
+	b.blog_type, b.blog_tags, b.last_success_at, b.created_at`
 
 // ListBlogs 返回目录一页（last_success_at 倒序，无值排最后）。
 func (r *Repository) ListBlogs(ctx context.Context, q directory.ListQuery) ([]*directory.BlogCard, error) {
@@ -41,23 +42,28 @@ func (r *Repository) ListBlogs(ctx context.Context, q directory.ListQuery) ([]*d
 	sqlBuf := `SELECT ` + blogCols + `,
 	EXISTS(SELECT 1 FROM claims c WHERE c.blog_id = b.id AND c.status = 'claimed') AS claimed
 FROM blogs b`
-	args := make([]any, 0, 4)
+	args := make([]any, 0, 6)
+	conds := make([]string, 0, 3)
 	if q.Tag != "" {
 		// 派生 tag 精确过滤：与聚合窗口同口径（F-03 §6，tag 语义区别于 /search）。
 		since := r.clock.Now().Add(-time.Duration(r.blogTagWindowDays) * 24 * time.Hour).Unix()
-		sqlBuf += ` WHERE EXISTS (
+		conds = append(conds, `EXISTS (
 	SELECT 1 FROM articles a2
 	JOIN article_tags t2 ON t2.article_id = a2.id
-	WHERE a2.blog_id = b.id AND t2.tag = ? AND a2.published_at >= ?)`
+	WHERE a2.blog_id = b.id AND t2.tag = ? AND a2.published_at >= ?)`)
 		args = append(args, q.Tag, since)
 	}
+	if q.BlogType != "" {
+		// 博客自填类型精确过滤（迁移 0010）：与派生 tag 是不同数据源，可叠加。
+		conds = append(conds, `b.blog_type = ?`)
+		args = append(args, q.BlogType)
+	}
 	if at, id, ok := port.DecodeCursor(q.Cursor); ok {
-		joiner := " WHERE"
-		if q.Tag != "" {
-			joiner = " AND"
-		}
-		sqlBuf += joiner + ` (ifnull(b.last_success_at, 0) < ? OR (ifnull(b.last_success_at, 0) = ? AND b.id < ?))`
+		conds = append(conds, `(ifnull(b.last_success_at, 0) < ? OR (ifnull(b.last_success_at, 0) = ? AND b.id < ?))`)
 		args = append(args, at, at, id)
+	}
+	if len(conds) > 0 {
+		sqlBuf += ` WHERE ` + strings.Join(conds, ` AND `)
 	}
 	sqlBuf += ` ORDER BY ifnull(b.last_success_at, 0) DESC, b.id DESC LIMIT ?`
 	args = append(args, limit)
@@ -93,15 +99,24 @@ func (r *Repository) CountBlogs(ctx context.Context) (int, error) {
 
 // GetBlog 返回单个博客详情（不存在 → directory.ErrNotFound，E-03-01）。
 func (r *Repository) GetBlog(ctx context.Context, id model.BlogID) (*directory.BlogCard, error) {
+	return r.getBlog(ctx, `b.id = ?`, id)
+}
+
+// GetBlogByNo 按公开编号（类 QQ 号）取博客详情；不存在同样返回 ErrNotFound。
+func (r *Repository) GetBlogByNo(ctx context.Context, no int64) (*directory.BlogCard, error) {
+	return r.getBlog(ctx, `b.no = ?`, no)
+}
+
+func (r *Repository) getBlog(ctx context.Context, where string, arg any) (*directory.BlogCard, error) {
 	row := r.db.Read().QueryRowContext(ctx, `SELECT `+blogCols+`,
 	EXISTS(SELECT 1 FROM claims c WHERE c.blog_id = b.id AND c.status = 'claimed') AS claimed
-FROM blogs b WHERE b.id = ?`, id)
+FROM blogs b WHERE `+where, arg)
 	card, err := scanBlogCard(row)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, directory.ErrNotFound
 		}
-		return nil, fmt.Errorf("query blog %s: %w", id, err)
+		return nil, fmt.Errorf("query blog %v: %w", arg, err)
 	}
 	out := []*directory.BlogCard{card}
 	if _, err := r.attachDerivedTags(ctx, out); err != nil {
@@ -200,19 +215,53 @@ func (r *Repository) IconsOf(ctx context.Context, ids []model.BlogID) (map[model
 	return out, rows.Err()
 }
 
+// NosOf 批量取博客公开编号（卡片 blog_no 投影，避免 N+1）。
+func (r *Repository) NosOf(ctx context.Context, ids []model.BlogID) (map[model.BlogID]int64, error) {
+	out := make(map[model.BlogID]int64, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	placeholders := make([]string, len(ids))
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		placeholders[i] = "?"
+		args[i] = id
+	}
+	rows, err := r.db.Read().QueryContext(ctx,
+		`SELECT id, no FROM blogs WHERE no IS NOT NULL AND id IN (`+strings.Join(placeholders, ",")+`)`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query blog nos: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var (
+			id string
+			no int64
+		)
+		if err := rows.Scan(&id, &no); err != nil {
+			return nil, fmt.Errorf("scan blog no: %w", err)
+		}
+		out[model.BlogID(id)] = no
+	}
+	return out, rows.Err()
+}
+
 // scanBlogCard 扫描一行目录投影（兼容 *sql.Rows 与 *sql.Row）。
 func scanBlogCard(s scanner) (*directory.BlogCard, error) {
 	var (
 		b       model.Blog
+		no      sql.NullInt64
 		des     sql.NullString
 		icon    sql.NullString
 		lastOk  sql.NullInt64
 		created sql.NullInt64
 		claimed sql.NullInt64
 	)
-	if err := s.Scan(&b.ID, &b.Name, &b.SiteURL, &b.Status, &des, &icon, &lastOk, &created, &claimed); err != nil {
+	if err := s.Scan(&b.ID, &no, &b.Name, &b.SiteURL, &b.Status, &des, &icon,
+		&b.BlogType, &b.BlogTags, &lastOk, &created, &claimed); err != nil {
 		return nil, err
 	}
+	b.No = no.Int64
 	b.Description = des.String
 	b.IconURL = icon.String
 	b.LastSuccessAt = lastOk.Int64

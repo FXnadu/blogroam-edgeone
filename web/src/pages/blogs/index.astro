@@ -9,13 +9,16 @@ import BlogsIsland from '../../components/BlogsIsland.astro';
 >
   <header class="hero hero--compact hero--directory">
     <div class="hero-directory-main">
-      <h1>独立<em>博客</em></h1>
+      <h1>独立博客</h1>
     </div>
     <div class="hero-directory-aside">
       <p class="hero-stat">
         已收录
         <span class="hero-stat-num" id="blogs-total" aria-live="polite">—</span>
         个博客
+        <span class="hero-stat-sep" aria-hidden="true">·</span>
+        最近更新
+        <span class="hero-stat-when" id="blogs-updated">—</span>
       </p>
       <p class="hero-lede">
         RSS 稳定、持续更新、以原创为主的独立博客，也欢迎提交你的博客。

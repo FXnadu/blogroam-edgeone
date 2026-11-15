@@ -13,14 +13,37 @@
 :8080 {
 	# 静态前端（Astro 构建产物）直发；/api 反代到 Go
 	handle /api/* {
-		reverse_proxy 127.0.0.1:8090
+		# 与生产口径一致：显式覆盖 XFF，避免客户端伪造值影响 Go 侧限流分桶。
+		reverse_proxy 127.0.0.1:8090 {
+			header_up X-Forwarded-For {http.request.remote.host}
+			header_up X-Forwarded-Proto {http.request.scheme}
+		}
 	}
 	handle /healthz {
-		reverse_proxy 127.0.0.1:8090
+		reverse_proxy 127.0.0.1:8090 {
+			header_up X-Forwarded-For {http.request.remote.host}
+			header_up X-Forwarded-Proto {http.request.scheme}
+		}
 	}
+	# 博客详情页 /blogs/{id} 的 id 由运行时数据决定，静态构建无法枚举，
+	# 只有一份共享壳页 /blogs/detail（前端从地址栏解析 id），与 dev 的 Vite 改写同口径。
+	handle /blogs/* {
+		root * ../web/dist
+		try_files {path} {path}/index.html /blogs/detail/index.html
+		file_server
+	}
+
 	handle {
 		root * ../web/dist
-		try_files {path} /index.html
+		# 补 {path}/index.html：Astro 多页站的 /terms/ 实际是 terms/index.html。
+		# 不再兜底到 /index.html，未命中交给下面的 404 错误路由（避免 200 soft 404）。
+		try_files {path} {path}/index.html
+		file_server
+	}
+
+	handle_errors 404 {
+		root * ../web/dist
+		rewrite * /404.html
 		file_server
 	}
 }

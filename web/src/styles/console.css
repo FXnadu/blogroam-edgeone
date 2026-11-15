@@ -4,17 +4,49 @@
    与前台的隔离约定：
    - 前台布局引入 global.css + mobile.css；后台布局引入 global.css + 本文件，
      **不加载 mobile.css**，所以前台底栏、页脚门控、桌面页头隐藏规则一律不生效。
-   - 本文件所有类名以 console- / gate- 开头，前台没有任何元素使用；反过来，
+   - 本文件布局类名以 console- / gate- 开头，前台没有任何元素使用；反过来，
      后台也不使用 .site-header / .site-footer / .page / .appearance / .to-top
      等前台布局类名。两套布局互不干扰，改一边的布局不会碰到另一边。
+     唯一例外是 §7：islands 复用的通用控件类（.btn / .blog-card 等）必须
+     用 body.console-surface 前缀补形状，作用域严格限定后台，不影响前台。
    - global.css 只提供设计令牌（:root / --dk-*）与通用控件类（.btn / .state /
      .section-title / .blog-card，islands 依赖它们）。色值一律取令牌，不新增
      色相；深浅色、reduced-motion 自动继承。
+   - 形状语言按 design/NAV_BUTTON_LANGUAGE.md、blogroam-brand-design/
+     LOGO_DESIGN.md 与 SHAPE_SCALING.md 独立实现在**本文件**（§0 令牌 + §7 通用
+     控件对接层）：global.css 的形状规则由 body#top 门控，后台拿不到；这里
+     用同源参数补一层，前台样式一行不改。
+   - 后台是表单 / 审核密集的工作台，取「曲率波动 + 母形 A/B/C」克制档：
+     不做 skewX / rotateX 盒子变形。理由见 global.css §12.1（纵向堆叠的
+     大面积控件错切会让整列看起来向右倒）与 SHAPE_SCALING.md §2.4。
    ========================================================================== */
 
-/* 0. 基础：抹掉前台的纸面氛围光，后台是纯色工作台 ------------------------ */
+/* 0. 基础：抹掉前台的纸面氛围光，后台是纯色工作台 ------------------------
+   形状令牌只在后台 body 上定义一处，所有后台规则引用它们，避免参数散落。
+   数值与前台 global.css 的对应规则、design/NAV_BUTTON_LANGUAGE.md 的章节
+   一并标注；日后调参时两边要一起改（这是「只重做后台」方案已知代价）。 */
 body.console-surface {
   background-image: none;
+
+  /* 曲率波动组：[14, 11, 8, 12] 顺时针循环右移 4 态，四角全不同、
+     相邻差 2–4px、均值约 11px（NAV_BUTTON_LANGUAGE.md §2.2 / §2.3）。 */
+  --c-curve-1: 14px 11px 8px 12px;
+  --c-curve-2: 12px 14px 11px 8px;
+  --c-curve-3: 8px 12px 14px 11px;
+  --c-curve-4: 11px 8px 12px 14px;
+  /* 克制版没有形状维度，4 态轮换会让第 5 项与第 1 项同轮廓。用 §8 调参
+     指南给的 [15, 11, 7, 12] 作第 5 组，仍守住「四角全不同、相邻差
+     ≥2px、均值约 11px」三条底线，让二级 5 个锚点各有轮廓。 */
+  --c-curve-5: 15px 11px 7px 12px;
+
+  /* 大容器：面积大，振幅同步放大才看得见（global.css §7.1）。 */
+  --c-curve-card: 22px 14px 9px 19px;
+  /* 母形 A「40% 40% 35% 40%」及其小 / 中尺寸固定 px 近似（LOGO_DESIGN §2）；
+     输入框用波动圆角，不做盒子变形（global.css §11.1）。 */
+  --c-mother-a: 40% 40% 35% 40%;
+  --c-mother-a-sm: 9px 9px 8px 9px;
+  --c-mother-a-md: 15px 15px 13px 15px;
+  --c-field: 20px 16px 13px 18px;
 }
 
 /* 1. 页头 ------------------------------------------------------------------ */
@@ -47,20 +79,20 @@ body.console-surface {
   min-width: 0;
 }
 
+/* 与前台 Nav.astro 同一枚母形 A 标识（LOGO_DESIGN.md §6：各场景不出现
+   不同版本）。外框与 BR 路径都在 SVG 里，容器只负责等比尺寸与居中；
+   深色下 --ink / --paper 互换，标识自动反色。 */
 .console-mark {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: 0 0 auto;
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  background: var(--ink);
-  color: var(--paper);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  width: 30px;
+  height: 30px;
+}
+
+.console-mark svg {
+  display: block;
 }
 
 .console-title {
@@ -80,7 +112,8 @@ body.console-surface {
 .console-badge {
   padding: 2px 8px;
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-pill);
+  /* 母形 A 收角比例：语义标签不做曲率波动，只换掉胶囊。 */
+  border-radius: var(--c-mother-a-sm);
 }
 
 /* 会话区：未确认 / 非管理员时只显示「仅管理员」占位；granted 后占位
@@ -113,7 +146,7 @@ html[data-console-access='granted'] .console-scope {
 .console-logout {
   padding: 4px 12px;
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
+  border-radius: var(--c-mother-a-sm);
   background: transparent;
   color: var(--ink-mute);
   font-family: inherit;
@@ -145,54 +178,125 @@ html[data-console-mode='open'] .console-nav {
   display: block;
 }
 
+/* 间距微差 3 / 1 / 4 / 2 px（NAV_BUTTON_LANGUAGE.md §6）：一级只有两个
+   页面标签、二级五个功能锚点，两套共用同一节奏，不再机械等距。 */
 .console-pages ul,
 .console-sections ul {
   display: flex;
   align-items: stretch;
-  gap: 2px;
+  gap: 0;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.console-page-link {
-  display: block;
-  padding: 9px 13px 10px;
-  border-bottom: 2px solid transparent;
+.console-pages li,
+.console-sections li {
+  margin-right: 3px;
+}
+
+.console-pages li:nth-child(2),
+.console-sections li:nth-child(2) {
+  margin-right: 1px;
+}
+
+.console-sections li:nth-child(3) {
+  margin-right: 4px;
+}
+
+.console-sections li:nth-child(4) {
+  margin-right: 2px;
+}
+
+.console-pages li:last-child,
+.console-sections li:last-child {
+  margin-right: 0;
+}
+
+/* 背景形状交给 ::before：文字层不做任何 transform，始终水平
+   （NAV_BUTTON_LANGUAGE.md §5）。isolation + z-index:-1 保证背景落在文字下、
+   又不穿出到页头之后。克制版只取曲率 4 态轮换，不做 skewX / rotateX。 */
+.console-page-link,
+.console-section-link {
+  position: relative;
+  isolation: isolate;
+  display: inline-block;
   color: var(--ink-mute);
-  font-size: 13px;
   white-space: nowrap;
+  transition: color 0.18s ease;
+}
+
+.console-page-link {
+  padding: 9px 13px 10px;
+  font-size: 13px;
+}
+
+.console-section-link {
+  padding: 7px 13px;
+  font-size: 12.5px;
+}
+
+.console-page-link::before,
+.console-section-link::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: var(--c-curve-1);
+  background: transparent;
+  transition: background 0.18s ease;
+}
+
+.console-pages li:nth-child(4n+2) .console-page-link::before,
+.console-sections li:nth-child(4n+2) .console-section-link::before {
+  border-radius: var(--c-curve-2);
+}
+
+.console-sections li:nth-child(4n+3) .console-section-link::before {
+  border-radius: var(--c-curve-3);
+}
+
+.console-sections li:nth-child(4n+4) .console-section-link::before {
+  border-radius: var(--c-curve-4);
+}
+
+/* 当前二级正好 5 项（lib/console-nav.ts）；第 5 项换振幅，避免与第 1 项
+   同轮廓。若日后新增区块，第 6 项起继续按 4 态轮换即可。 */
+.console-sections li:nth-child(5) .console-section-link::before {
+  border-radius: var(--c-curve-5);
 }
 
 .console-page-link:hover {
   color: var(--ink);
 }
 
-.console-page-link[aria-current='page'] {
-  border-bottom-color: var(--accent);
+.console-section-link:hover {
   color: var(--accent-text);
+}
+
+.console-page-link:hover::before,
+.console-section-link:hover::before {
+  background: var(--paper-2);
+}
+
+/* 选中态由下划线改为与前台一致的「背景反色块」；aria-current 仍是唯一的
+   语义来源，键盘与读屏器的可访问性不变。 */
+.console-page-link[aria-current='page'] {
+  color: var(--paper);
   font-weight: 600;
+}
+
+.console-page-link[aria-current='page']::before {
+  background: var(--ink);
 }
 
 .console-sections {
   border-top: 1px solid var(--line);
 }
 
-.console-section-link {
-  display: block;
-  padding: 7px 13px;
-  color: var(--ink-mute);
-  font-size: 12.5px;
-  white-space: nowrap;
-}
-
-.console-section-link:hover {
-  color: var(--accent-text);
-}
-
 .console-pages a:focus-visible,
 .console-sections a:focus-visible {
-  border-radius: var(--radius-sm);
+  border-radius: var(--c-curve-1);
 }
 
 /* 2. 主内容骨架 ------------------------------------------------------------ */
@@ -274,7 +378,8 @@ html[data-console-access='unavailable'] [data-gate-state='unavailable'] {
 .gate-card {
   padding: 28px;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  /* 与后台卡片同一组放大曲率：说明卡不是弹窗，形状要和内容区同源。 */
+  border-radius: var(--c-curve-card);
   background: var(--surface);
   box-shadow: var(--shadow-sm);
 }
@@ -328,7 +433,7 @@ html[data-console-access='unavailable'] [data-gate-state='unavailable'] {
   min-height: 38px;
   padding: 0 16px;
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
+  border-radius: var(--c-mother-a-md);
   background: var(--surface);
   color: var(--ink);
   font-family: inherit;
@@ -393,7 +498,10 @@ html[data-console-access='unavailable'] [data-gate-state='unavailable'] {
   font-size: 12px;
 }
 
-/* 后台自己的外观三态控件：类名与前台 .appearance 完全分离。 */
+/* 后台自己的外观三态控件：类名与前台 .appearance 完全分离，但测量算法
+   共用 lib/theme.ts 里的同一份实现（SHAPE_SCALING.md §4）。
+   外壳取母形 A 的收角比例，选中态改为「高亮块跟随选中项滑动」；
+   克制版不加 skewX，斜边不再带来 §2.4 的左右间距差。 */
 .console-appearance {
   display: none;
   align-items: center;
@@ -407,17 +515,46 @@ html.js .console-appearance {
 }
 
 .console-appearance-options {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
-  gap: 2px;
-  padding: 2px;
+  gap: 4px;
+  padding: 3px;
   border: 1px solid var(--line);
-  border-radius: var(--radius-pill);
+  border-radius: 12px 12px 10.5px 12px;
+  background: var(--surface);
+}
+
+/* 高亮只消费 CSS 变量：位移与宽度都来自 theme.ts 的 getBoundingClientRect
+   测量。高亮与选项等宽等高，四边内缩统一等于容器 padding 3px，于是
+   首项左 / 末项右 / 高亮上下的间隙全部相等（SHAPE_SCALING.md §4.3）。 */
+.console-appearance-options::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 0;
+  z-index: 0;
+  width: var(--appearance-indicator-width, 0px);
+  border-radius: 10px 10px 9px 10px;
+  background: var(--ink);
+  transform: translateX(var(--appearance-indicator-x, 0px));
+  transition: transform 0.2s ease, width 0.2s ease;
+  pointer-events: none;
+}
+
+/* 首次渲染先无动画落位，避免高亮块从左侧滑入（theme.ts 加 is-ready）。 */
+.console-appearance-options:not(.is-ready)::before {
+  opacity: 0;
+  transition: none;
 }
 
 .console-appearance-choice {
+  position: relative;
+  z-index: 1;
   padding: 3px 10px;
   border: 0;
-  border-radius: var(--radius-pill);
+  border-radius: 10px 10px 9px 10px;
   background: transparent;
   color: var(--ink-mute);
   font-family: inherit;
@@ -425,15 +562,15 @@ html.js .console-appearance {
   line-height: 1.6;
   white-space: nowrap;
   cursor: pointer;
-  transition: color 0.15s ease, background 0.15s ease;
+  transition: color 0.15s ease;
 }
 
 .console-appearance-choice:hover {
   color: var(--ink);
 }
 
+/* 反色由高亮块提供：选项自己不再铺底色，否则两层深色叠在一起。 */
 .console-appearance-choice[aria-pressed='true'] {
-  background: var(--ink);
   color: var(--paper);
 }
 
@@ -497,4 +634,58 @@ html.js .console-appearance {
   color: var(--ink-mute);
   font-size: 13px;
   line-height: 1.7;
+}
+
+/* 7. 通用控件的后台形状层 --------------------------------------------------
+   AdminIsland / OpsIsland 用 innerHTML 注入 .blog-card / .btn / .search-bar /
+   .state 等节点，它们的基础样式来自 global.css，而 global.css 的形状规则
+   全部由 body#top 门控（前台 body id="top"，后台是 body.console-surface），
+   后台因此拿不到形状 —— 同一份类名在前后台长得不一样。这里按 §0 的同源
+   参数补一层，所有选择器都带 body.console-surface 前缀，前台零影响。
+
+   形状只在静止态确定：hover 只换描边 / 底色 / 字色，不改圆角。大容器与
+   小控件用不同振幅（global.css §7.1）；错误态保留圆形图标与语义色，
+   不参与形状语言。 */
+body.console-surface .blog-card,
+body.console-surface .state,
+body.console-surface .skeleton-row {
+  border-radius: var(--c-curve-card);
+}
+
+body.console-surface .btn {
+  border-radius: var(--c-mother-a-md);
+}
+
+body.console-surface .search-bar {
+  /* 不做 skewX：后台表单是纵向堆叠的大面积控件，只取四角波动。
+     原有描边、focus-within 阴影与输入框布局全部保留。 */
+  border-radius: var(--c-field);
+}
+
+/* 框内主按钮的波谷与外壳错开，避免又回到规整方块（global.css §11.1）。 */
+body.console-surface .search-bar .btn {
+  border-radius: 16px 12px 14px 10px;
+}
+
+body.console-surface .monogram {
+  border-radius: var(--c-mother-a);
+}
+
+/* 带站点图标时保持正圆，不把 favicon 裁成异形（global.css §9）。 */
+body.console-surface .monogram:has(img) {
+  border-radius: 50%;
+}
+
+body.console-surface .tag,
+body.console-surface .status,
+body.console-surface .badge-claimed {
+  border-radius: var(--c-mother-a-sm);
+}
+
+/* 空状态 / 中性提示图标用母形 C 等比遮罩（SHAPE_SCALING.md §2.1）；
+   --shape-c 是 global.css :root 的共享令牌，后台不复制第二份路径。 */
+body.console-surface .state:not(.state--error) .state-icon {
+  border-radius: 0;
+  -webkit-mask: var(--shape-c) center / contain no-repeat;
+  mask: var(--shape-c) center / contain no-repeat;
 }

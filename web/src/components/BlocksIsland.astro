@@ -12,7 +12,6 @@
   </div>
 
   <div id="blocks-auth" class="state" style="display: none;">
-    <span class="state-icon state-icon--dot"></span>
     <p>登录后才能查看和管理隐藏的博客。不登录也能照常浏览，首页不产生任何数据。</p>
     <a id="blocks-login" class="btn btn--primary" href="/login?redirect_to=%2Fblocks">去登录</a>
   </div>
@@ -46,7 +45,7 @@
 
 <script>
   import { fetchBlockList, unblockBlog, BlockError } from '../lib/blocks.ts';
-  import { avatarHtml } from '../lib/site.ts';
+  import { avatarHtml, blogPath, escapeHtml } from '../lib/site.ts';
   import { formatRelativeTime } from '../lib/date.ts';
   import type { BlockItem } from '../types';
 
@@ -68,16 +67,6 @@
     el.style.display = 'none';
   }
 
-  function escapeHtml(text: string) {
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
-  }
-
-  function escapeAttr(text: string) {
-    return escapeHtml(text).replace(/"/g, '&quot;');
-  }
-
   function setStatus(text: string, tone: 'normal' | 'error' = 'normal') {
     statusEl.textContent = text;
     if (tone === 'error') statusEl.dataset.tone = 'error';
@@ -85,8 +74,8 @@
   }
 
   function renderItem(item: BlockItem) {
-    const id = escapeAttr(item.blog_id);
-    const href = `/blogs/${encodeURIComponent(item.blog_id)}`;
+    const id = escapeHtml(item.blog_id);
+    const href = blogPath(item.blog_id, item.blog_no);
     return `
       <article class="follow-item" data-block-row="${id}">
         <div class="follow-item-top">

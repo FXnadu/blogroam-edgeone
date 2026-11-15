@@ -177,7 +177,13 @@ VALUES ('n1', 'u2', 'claim_result', 'c-owned', '{}', ?)`, now); err != nil {
 }
 
 func who(id, role string) *model.Principal {
-	return &model.Principal{ID: model.UserID(id), Role: model.Role(role)}
+	// 管理端 requireAdmin 同时校验 role 与会话入口；注入的测试身份按真实
+	// 签发形态补齐 scope，避免把「漏填 scope」误当成权限回归。
+	p := &model.Principal{ID: model.UserID(id), Role: model.Role(role), Scope: model.ScopeReader}
+	if role == "admin" {
+		p.Scope = model.ScopeConsole
+	}
+	return p
 }
 
 func doReq(h http.Handler, method, path, body string, p *model.Principal) *httptest.ResponseRecorder {
@@ -226,6 +232,32 @@ func TestWriteEndpointsRequireLogin(t *testing.T) {
 	skeleton := New(Deps{})
 	if rec := doReq(skeleton, http.MethodGet, "/api/v1/admin/stats", "", nil); rec.Code != http.StatusNotImplemented {
 		t.Errorf("skeleton status = %d, want 501", rec.Code)
+	}
+}
+
+// ---- 2026-11-15 入口隔离：role=admin 还要 scope=console ----
+// 前台 /login 签发的 reader 会话（含历史会话）即便角色是管理员，也拿不到
+// 任何管理端数据。展示层门控不是权限边界，这里才是。
+func TestAdminRequiresConsoleScope(t *testing.T) {
+	env := newTestEnv(t)
+	readerAdmin := who("admin1", "admin")
+	readerAdmin.Scope = model.ScopeReader
+	for _, c := range []struct{ method, path, body string }{
+		{http.MethodGet, "/api/v1/admin/stats", ""},
+		{http.MethodGet, "/api/v1/admin/queues?type=submission", ""},
+		{http.MethodPost, "/api/v1/admin/sources", `{}`},
+	} {
+		rec := doReq(env.handler, c.method, c.path, c.body, readerAdmin)
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("%s %s (reader admin) = %d, want 403", c.method, c.path, rec.Code)
+		}
+		if code := errCode(t, rec); code != "E-08-01" {
+			t.Errorf("%s %s code = %q, want E-08-01", c.method, c.path, code)
+		}
+	}
+	// 从后台入口签发的管理员会话仍正常放行（who 默认给 admin 补 console）。
+	if rec := doReq(env.handler, http.MethodGet, "/api/v1/admin/stats", "", who("admin1", "admin")); rec.Code != http.StatusOK {
+		t.Errorf("console admin stats = %d, want 200", rec.Code)
 	}
 }
 
@@ -451,10 +483,95 @@ func TestNotificationsAndClaimEndpoints(t *testing.T) {
 	if verified["status"] != "claimed" {
 		t.Fatalf("verify claim status = %v, want claimed（服务端抓取判定，不接受客户端声明）", verified["status"])
 	}
+	// 个人中心「我的博客」：claims JOIN blogs，只返回本人的 claimed 记录。
+	rec = doReq(env.handler, http.MethodGet, "/api/v1/claims/mine", "", who("u2", "blogger"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list my claims: status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var mine struct {
+		Items      []map[string]any `json:"items"`
+		NextCursor *string          `json:"next_cursor"`
+	}
+	_ = json.NewDecoder(rec.Body).Decode(&mine)
+	if len(mine.Items) != 1 || mine.Items[0]["blog_id"] != "b2" {
+		t.Fatalf("my claims 应只含本人的 b2: %+v", mine.Items)
+	}
+	if name, _ := mine.Items[0]["name"].(string); name == "" || mine.Items[0]["claimed_at"] == "" {
+		t.Fatalf("my claims 缺博客展示字段: %+v", mine.Items[0])
+	}
 	// 认领结果通知入队（both / user 收件人）。
 	var kinds int
 	_ = env.db.Read().QueryRow(`SELECT count(*) FROM notification_outbox WHERE kind='claim_result' AND channel='both'`).Scan(&kinds)
 	if kinds == 0 {
 		t.Fatal("认领结果未写入 notification_outbox")
+	}
+}
+
+// ---- 博客自填分类（迁移 0010）：文章 tag 仍拒绝，分类可写可读 ----
+func TestBlogClassificationEndpoints(t *testing.T) {
+	env := newTestEnv(t)
+	p := who("u1", "blogger")
+
+	// 文章 tag 出现即拒绝（F-2.5 / E-06-01），与自填分类是两回事。
+	rec := doReq(env.handler, http.MethodPost, "/api/v1/submissions",
+		`{"blog_name":"B","site_url":"https://x.invalid/","feed_url":"https://x.invalid/f.xml","tags":["Go"]}`, p)
+	if rec.Code != http.StatusBadRequest || errCode(t, rec) != "E-06-01" {
+		t.Fatalf("带 tags 提交 = %d / %s", rec.Code, rec.Body.String())
+	}
+
+	// 带自填分类提交 → 201；标签在服务端规范化（去空、去重）。
+	rec = doReq(env.handler, http.MethodPost, "/api/v1/submissions",
+		`{"blog_name":"我的博客","site_url":"https://x.invalid/","feed_url":"https://x.invalid/f.xml",
+		  "blog_type":"技术随笔","blog_tags":"Go, 前端、Go"}`, p)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("带分类提交 = %d / %s", rec.Code, rec.Body.String())
+	}
+	var created map[string]any
+	_ = json.NewDecoder(rec.Body).Decode(&created)
+	id, _ := created["id"].(string)
+	if id == "" {
+		t.Fatal("create 响应缺 id")
+	}
+
+	// 我的申请投影带出分类。
+	rec = doReq(env.handler, http.MethodGet, "/api/v1/submissions/mine", "", p)
+	var page struct {
+		Items []struct {
+			BlogType string   `json:"blog_type"`
+			BlogTags []string `json:"blog_tags"`
+		} `json:"items"`
+	}
+	_ = json.NewDecoder(rec.Body).Decode(&page)
+	if len(page.Items) != 1 || page.Items[0].BlogType != "技术随笔" ||
+		len(page.Items[0].BlogTags) != 2 || page.Items[0].BlogTags[0] != "Go" || page.Items[0].BlogTags[1] != "前端" {
+		t.Fatalf("分类投影 = %+v", page.Items)
+	}
+
+	// PATCH 携带 tags 仍被拒；blog_type / blog_tags 才是合法键。
+	rec = doReq(env.handler, http.MethodPatch, "/api/v1/submissions/"+id, `{"tags":["x"]}`, p)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("PATCH 带 tags = %d / %s", rec.Code, rec.Body.String())
+	}
+
+	// 后台加源：tags 拒绝（E-08-04），自填分类放行并落库。
+	admin := who("admin1", "admin")
+	rec = doReq(env.handler, http.MethodPost, "/api/v1/admin/sources",
+		`{"blog_name":"A","site_url":"https://a.invalid/","feed_url":"https://a.invalid/f.xml","tags":["x"]}`, admin)
+	if rec.Code != http.StatusBadRequest || errCode(t, rec) != "E-08-04" {
+		t.Fatalf("后台加源带 tags = %d / %s", rec.Code, rec.Body.String())
+	}
+	rec = doReq(env.handler, http.MethodPost, "/api/v1/admin/sources",
+		`{"blog_name":"A","site_url":"https://a.invalid/","feed_url":"https://a.invalid/f.xml",
+		  "blog_type":"生活记录","blog_tags":"摄影、旅行"}`, admin)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("后台加源带分类 = %d / %s", rec.Code, rec.Body.String())
+	}
+	var gotType, gotTags string
+	if err := env.db.Read().QueryRow(`SELECT blog_type, blog_tags FROM blogs WHERE name='A'`).
+		Scan(&gotType, &gotTags); err != nil {
+		t.Fatal(err)
+	}
+	if gotType != "生活记录" || gotTags != "摄影,旅行" {
+		t.Fatalf("后台加源分类落库 = %q / %q", gotType, gotTags)
 	}
 }

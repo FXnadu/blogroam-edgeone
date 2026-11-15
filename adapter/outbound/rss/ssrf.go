@@ -194,7 +194,11 @@ func (g *Guard) checkHost(host string) error {
 	if ip, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
 		return g.checkIP(ip)
 	}
-	ips, err := g.resolver.LookupNetIP(context.Background(), "ip", host)
+	// DNS 预解析必须自带超时：这里早于 Client 的 10s 请求预算，用
+	// context.Background() 会让一个不响应的 DNS 把 20 个抓取 worker 挂住。
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	ips, err := g.resolver.LookupNetIP(ctx, "ip", host)
 	if err != nil {
 		// DNS 失败是「源不可达」类故障（E-09-02），不是 SSRF 拒绝，
 		// 交由 F-07 按普通失败计数。

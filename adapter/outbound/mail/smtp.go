@@ -180,8 +180,21 @@ func renderMessage(m *model.OutboxMessage, ttl time.Duration) (subject, body str
 	}
 	switch m.Kind {
 	case model.OutboxKindMagicLink:
-		link, code := str("link"), str("code")
+		link, code, redirect := str("link"), str("code"), str("redirect_to")
 		switch {
+		case link != "" && strings.Contains(redirect, "/account/bind/email_change/"):
+			// F-04 v0.11 换绑：覆盖已有邮箱，文案必须与「补绑第二种身份」区分。
+			subject = "博客漫游 · 确认更换邮箱（" + strconv.Itoa(minutes) + " 分钟内有效）"
+			body = fmt.Sprintf(`你收到这封邮件，是因为有人在「博客漫游」账号设置里申请把这个账号的登录邮箱更换为当前地址。
+
+点击下方链接完成更换：
+
+%s
+
+· 链接 %d 分钟内有效，且只能使用一次；必须在与申请时相同的登录状态下点击
+· 若不是你本人操作，忽略这封邮件即可，原邮箱仍然有效
+
+—— 博客漫游 BlogRoam`, link, minutes)
 		case link != "":
 			// 绑定凭证（F-04 v0.5：链接仅剩「GitHub 账号绑定邮箱」场景）。
 			subject = "博客漫游 · 确认绑定邮箱（" + strconv.Itoa(minutes) + " 分钟内有效）"
@@ -195,6 +208,17 @@ func renderMessage(m *model.OutboxMessage, ttl time.Duration) (subject, body str
 · 若不是你本人操作，忽略这封邮件即可，不会有任何变更
 
 —— 博客漫游 BlogRoam`, link, minutes)
+		case code != "" && strings.HasSuffix(redirect, "change=email"):
+			// F-04 v0.11 换绑：无密码账号的旧身份证明，文案不写成「登录请求」。
+			subject = "博客漫游 · 更换邮箱验证码（" + strconv.Itoa(minutes) + " 分钟内有效）"
+			body = fmt.Sprintf(`你收到这封邮件，是因为有人在「博客漫游」账号设置里申请更换登录邮箱。
+
+验证码：%s
+
+· 验证码 %d 分钟内有效，且只能使用一次
+· 若不是你本人操作，忽略这封邮件即可，邮箱不会有任何变更
+
+—— 博客漫游 BlogRoam`, code, minutes)
 		case code != "":
 			// 登录凭证（v0.5 起验证码是唯一邮箱登录方式，邮件不含链接）。
 			subject = "博客漫游 · 登录验证码（" + strconv.Itoa(minutes) + " 分钟内有效）"

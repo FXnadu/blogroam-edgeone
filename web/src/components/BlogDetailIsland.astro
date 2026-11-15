@@ -7,7 +7,20 @@ const { id } = Astro.props;
 ---
 
 <div id="blog-detail-app" data-blog-id={id}>
-  <a href="/blogs" class="back-link"><span aria-hidden="true">←</span> 返回博客目录</a>
+  <a href="/blogs" class="back-link">
+    <svg
+      viewBox="0 0 24 24"
+      width="14"
+      height="14"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.7"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+      aria-hidden="true"
+      focusable="false"><path d="M19 12H5"></path><path d="m12 19-7-7 7-7"></path></svg>
+    返回博客目录
+  </a>
 
   <div id="blog-detail-loading" class="skeleton-list" aria-hidden="true">
     <div class="skeleton" style="height: 168px; border-radius: 18px;"></div>
@@ -47,13 +60,36 @@ const { id } = Astro.props;
     BlockError,
   } from '../lib/blocks.ts';
   import { formatRelativeTime } from '../lib/date.ts';
-  import { avatarHtml, hostOf } from '../lib/site.ts';
+  import { canonicalUrl } from '../lib/seo.ts';
+  import { avatarHtml, escapeHtml, hostOf, safeHttpUrl } from '../lib/site.ts';
   import type { Article, Blog, BlogDetailResponse, FollowStatus } from '../types';
 
   // 注意：不能用 define:vars 传参——那会把脚本降级为内联经典脚本，
   // 其中的 import 会直接语法报错，整个 island 静默失效。
   const appEl = document.getElementById('blog-detail-app') as HTMLElement;
-  const id = appEl.dataset.blogId ?? '';
+
+  // 详情页是共享壳页（/blogs/detail）：/blogs/{id} 由 dev 的 Vite 中间件与
+  // 生产 Caddy 的 try_files 改写到这里，地址栏仍保留原 URL，故 id 从 pathname 解析。
+  function blogIdFromPath(): string {
+    const match = window.location.pathname.match(/^\/blogs\/([^/]+)\/?$/);
+    if (!match) return '';
+    const segment = decodeURIComponent(match[1]);
+    return segment === 'detail' ? '' : segment;
+  }
+
+  // 地址栏里的参数可能是公开编号（/blogs/1001），也可能是旧链接里的内部 id；
+  // 拉取详情后统一替换成内部 id，关注 / 隐藏等写接口只认内部 id。
+  let id = appEl.dataset.blogId || blogIdFromPath();
+
+  // 壳页在构建期不知道 id，Layout 输出的 canonical / og:url 指向 /blogs/detail；
+  // 解析出真实 id 后校正回本页地址，避免各详情页被当成模板页的重复内容。
+  function correctCanonical(segment: string) {
+    const canonical = canonicalUrl(`/blogs/${encodeURIComponent(segment)}`);
+    document.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.setAttribute('href', canonical);
+    document.querySelector<HTMLMetaElement>('meta[property="og:url"]')?.setAttribute('content', canonical);
+  }
+
+  if (id) correctCanonical(id);
 
   const loadingEl = document.getElementById('blog-detail-loading') as HTMLElement;
   const errorEl = document.getElementById('blog-detail-error') as HTMLElement;
@@ -80,17 +116,29 @@ const { id } = Astro.props;
     el.style.display = 'none';
   }
 
-  function escapeHtml(text: string) {
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
-  }
-
   function renderBlogDetail(blog: Blog, claimed: boolean, tags: string[]) {
     const host = hostOf(blog.site_url);
+    // tags 是文章派生标签（F-03 §4）；blog.blog_type / blog_tags 是博主自填分类
+    // （迁移 0010）。两套数据分别成行、明确标注，不混成一组。
     const tagsHtml = tags
       .map((tag) => `<a class="tag tag--link" href="/search?tag=${encodeURIComponent(tag)}">${escapeHtml(tag)}</a>`)
       .join('');
+    const selfTags = blog.blog_tags || [];
+    const classificationHtml =
+      blog.blog_type || selfTags.length
+        ? `<div class="blog-profile-classification" aria-label="博客自填分类">
+            <span class="blog-profile-label">博客分类</span>
+            ${
+              blog.blog_type
+                ? `<a class="tag tag--link" href="/blogs?type=${encodeURIComponent(blog.blog_type)}">${escapeHtml(blog.blog_type)}</a>`
+                : ''
+            }
+            ${selfTags.map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`).join('')}
+          </div>`
+        : '';
+    const derivedTagsHtml = tagsHtml
+      ? `<div class="blog-profile-tags"><span class="blog-profile-label">文章标签</span>${tagsHtml}</div>`
+      : '';
 
     return `
       <article class="blog-profile">
@@ -103,8 +151,19 @@ const { id } = Astro.props;
               ${claimed ? '<span class="badge-claimed">已认领</span>' : ''}
             </div>
           </div>
-          <a class="btn blog-profile-cta" href="${escapeHtml(blog.site_url)}" target="_blank" rel="noopener noreferrer">
-            访问站点 <span aria-hidden="true">↗</span>
+          <a class="btn blog-profile-cta" href="${escapeHtml(safeHttpUrl(blog.site_url) || '#')}" target="_blank" rel="noopener noreferrer">
+            访问站点
+            <svg
+              viewBox="0 0 24 24"
+              width="13"
+              height="13"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.7"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+              focusable="false"><path d="M7 17 17 7"></path><path d="M9 7h8v8"></path></svg>
           </a>
           <div id="blog-follow" class="blog-follow" hidden></div>
         </div>
@@ -114,10 +173,12 @@ const { id } = Astro.props;
             : ''
         }
         <div class="blog-profile-meta">
+          ${blog.no ? `<span class="blog-profile-no">No. ${blog.no}</span>` : ''}
           ${host ? `<span class="blog-profile-host">${escapeHtml(host)}</span>` : ''}
           <span>${blog.last_success_at ? `最近抓取 ${formatRelativeTime(blog.last_success_at)}` : '尚未成功抓取'}</span>
         </div>
-        ${tagsHtml ? `<div class="blog-profile-tags">${tagsHtml}</div>` : ''}
+        ${classificationHtml}
+        ${derivedTagsHtml}
         <div id="blog-block" class="blog-block" hidden></div>
       </article>
     `;
@@ -126,7 +187,7 @@ const { id } = Astro.props;
   function renderArticle(article: Article) {
     return `
       <article class="entry">
-        <a href="${escapeHtml(article.url)}" target="_blank" rel="noopener noreferrer" class="entry-link">
+        <a href="${escapeHtml(safeHttpUrl(article.url) || '#')}" target="_blank" rel="noopener noreferrer" class="entry-link">
           <div class="entry-meta">
             ${article.author ? `<span class="entry-author">${escapeHtml(article.author)}</span>` : '<span class="entry-source">原文</span>'}
             <span class="entry-time" title="${escapeHtml(article.published_at)}">${formatRelativeTime(article.published_at)}</span>
@@ -231,7 +292,7 @@ const { id } = Astro.props;
       const items = await fetchBlockList();
       if (items === null) {
         const redirect = encodeURIComponent(window.location.pathname + window.location.search);
-        slot.innerHTML = `<a class="btn-link" href="/login?redirect_to=${redirect}">登录后隐藏这个博客</a>`;
+        slot.innerHTML = `<a class="btn-link" href="/login?redirect_to=${redirect}">不看该作者</a>`;
         return;
       }
       blocked = items.some((item) => item.blog_id === id);
@@ -280,8 +341,17 @@ const { id } = Astro.props;
   async function loadDetail() {
     show(loadingEl);
     hide(errorEl);
+    // 直接访问壳页 /blogs/detail 时没有 id，不必发一次注定 404 的请求。
+    if (!id) {
+      hide(loadingEl);
+      show(errorEl);
+      return;
+    }
     try {
       const data: BlogDetailResponse = await fetchBlog(id);
+      // 公开编号与内部 id 的统一落点：后续 API 与 canonical 都用真实值。
+      id = data.blog.id;
+      correctCanonical(String(data.blog.no ?? data.blog.id));
       blogStatus = data.blog.status;
       currentBlog = data.blog;
       contentEl.innerHTML = renderBlogDetail(data.blog, data.claimed, data.tags);

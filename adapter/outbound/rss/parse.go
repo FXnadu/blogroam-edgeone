@@ -154,7 +154,7 @@ func Parse(data []byte, opt ParseOptions) (*ParseResult, error) {
 			Title:       cleanTitle(feed.Title),
 			SiteURL:     strings.TrimSpace(feed.Link),
 			FeedURL:     strings.TrimSpace(feed.FeedLink),
-			IconURL:     feedIconURL(feed),
+			IconURL:     feedIconURL(feed, opt.Guard),
 			UpdatedAt:   feed.UpdatedParsed,
 		},
 		Items: make([]Item, 0, len(feed.Items)),
@@ -177,29 +177,43 @@ func Parse(data []byte, opt ParseOptions) (*ParseResult, error) {
 // feedIconURL 取 feed 级站点图标：RSS channel image / Atom logo 或 icon /
 // JSON Feed icon（gofeed 统一映射到 Feed.Image）。相对地址按站点首页解析；
 // 非 http(s) 一律丢弃（该地址会交给浏览器加载）。
-func feedIconURL(feed *gofeed.Feed) string {
+//
+// 该 URL 由**访客浏览器**加载而非服务端抓取，因此除了协议白名单，还必须
+// 过 checkedExternalURL：拒绝内网 IP 字面量（否则可被用来探测云元数据 /
+// 访客内网）与未编码的引号（否则会在 img src="${...}" 上越界注入属性）。
+func feedIconURL(feed *gofeed.Feed, guard *Guard) string {
 	if feed == nil || feed.Image == nil {
 		return ""
 	}
-	u, err := url.Parse(strings.TrimSpace(feed.Image.URL))
+	raw := strings.TrimSpace(feed.Image.URL)
+	// 先看原始字符串：url.URL.String() 会把 path 里的引号/空格百分号编码，
+	// 看似「变干净」了，但我们不想悄悄改写外部输入，一律直接丢弃。
+	if raw == "" || hasUnsafeURLChars(raw) {
+		return ""
+	}
+	u, err := url.Parse(raw)
 	if err != nil {
 		return ""
 	}
+	var abs string
 	if u.IsAbs() {
-		if u.Scheme == "http" || u.Scheme == "https" {
-			return u.String()
+		abs = u.String()
+	} else {
+		base := strings.TrimSpace(feed.Link)
+		if base == "" {
+			base = strings.TrimSpace(feed.FeedLink)
 		}
+		b, err := url.Parse(base)
+		if err != nil || b.Scheme == "" {
+			return ""
+		}
+		abs = b.ResolveReference(u).String()
+	}
+	checked, err := checkedExternalURL(abs, guard)
+	if err != nil {
 		return ""
 	}
-	base := strings.TrimSpace(feed.Link)
-	if base == "" {
-		base = strings.TrimSpace(feed.FeedLink)
-	}
-	b, err := url.Parse(base)
-	if err != nil || b.Scheme == "" {
-		return ""
-	}
-	return b.ResolveReference(u).String()
+	return checked
 }
 
 // mapItem 按 F-10 §5 的决策顺序映射单条条目。
@@ -221,7 +235,10 @@ func mapItem(
 	if strings.TrimSpace(rawURL) == "" {
 		return nil, drop(DropNoURL)
 	}
-	if err := validateItemURL(rawURL, opt.Guard); err != nil {
+	// 拿回校验过的原样 URL：既满足 E-10-12「展示用源原样」，又保证它
+	// 不含可越界注入 HTML 属性的字符（详见 checkedExternalURL）。
+	safeURL, err := checkedExternalURL(rawURL, opt.Guard)
+	if err != nil {
 		var b *BlockedError
 		if errors.As(err, &b) {
 			return nil, drop(DropIntranetURL)
@@ -236,7 +253,7 @@ func mapItem(
 	}
 
 	// 3. 计算 guid / normalized_url。
-	norm, err := NormalizeURL(rawURL)
+	norm, err := NormalizeURL(safeURL)
 	if err != nil {
 		return nil, drop(DropNormalizeURL)
 	}
@@ -246,7 +263,7 @@ func mapItem(
 
 	return &Item{
 		GUID:          strings.TrimSpace(it.GUID),
-		URL:           strings.TrimSpace(rawURL),
+		URL:           safeURL,
 		NormalizedURL: norm,
 		Title:         title,
 		Author:        itemAuthor(feed, it),

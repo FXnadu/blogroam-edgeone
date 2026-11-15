@@ -28,7 +28,7 @@ func (f *Fetcher) ResolveIcon(ctx context.Context, s *model.Source) (string, err
 		f.log.Warn("icon_homepage_fetch_failed", "feature", "F-01",
 			"source_id", s.ID.String(), "error_code", Reason(err))
 	} else if !res.NotModified {
-		if icon := iconLink(home, res.Body); icon != "" {
+		if icon := iconLink(home, res.Body, f.client.Guard()); icon != "" {
 			return icon, nil
 		}
 	}
@@ -57,8 +57,9 @@ func homepageFor(client *Client, s *model.Source) (*url.URL, error) {
 
 // iconLink 从首页 HTML 里挑图标地址。优先级：apple-touch-icon（通常为
 // 大尺寸正方形，最适合做头像）> icon / shortcut icon > mask-icon。
-// 返回绝对 http(s) 地址；没有可用声明时返回空串。
-func iconLink(base *url.URL, body []byte) string {
+// 返回绝对 http(s) 地址；没有可用声明时返回空串。图标由访客浏览器加载，
+// 故与 feed 声明的图标一致，也要过内网字面量与 HTML 危险字符校验。
+func iconLink(base *url.URL, body []byte, guard *Guard) string {
 	best, bestScore := "", 0
 	for _, tag := range linkTagRE.FindAllString(string(body), -1) {
 		attrs := linkAttrs(tag)
@@ -79,18 +80,18 @@ func iconLink(base *url.URL, body []byte) string {
 			}
 		}
 		href := strings.TrimSpace(attrs["href"])
-		if score == 0 || href == "" || score <= bestScore {
+		if score == 0 || href == "" || score <= bestScore || hasUnsafeURLChars(href) {
 			continue
 		}
 		ref, err := url.Parse(href)
 		if err != nil {
 			continue
 		}
-		abs := base.ResolveReference(ref)
-		if abs.Scheme != "http" && abs.Scheme != "https" {
-			continue // data: / javascript: 等一律丢弃
+		checked, err := checkedExternalURL(base.ResolveReference(ref).String(), guard)
+		if err != nil {
+			continue // data: / javascript: / 内网字面量 / 危险字符一律丢弃
 		}
-		best, bestScore = abs.String(), score
+		best, bestScore = checked, score
 	}
 	return best
 }

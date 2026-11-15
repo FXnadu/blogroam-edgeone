@@ -24,9 +24,16 @@ import {
 export interface Props {
   title: string;
   description?: string;
+  /**
+   * 错误页（404）专用覆盖。强制 noindex，且不输出 canonical 与 JSON-LD：
+   * 错误页不是站点内容，自指 canonical 会让搜索引擎把 /404 当作可收录页面。
+   * /404 不登记进 SITE_PAGES，避免污染 sitemap / llms 端点；私有页仍走
+   * isNoindexPath() 的既有判断，行为不变。
+   */
+  errorPage?: boolean;
 }
 
-const { title, description = SITE.description } = Astro.props;
+const { title, description = SITE.description, errorPage = false } = Astro.props;
 
 // 页面级元信息全部按实际路由计算：canonical 与站内链接一致（无尾斜杠），
 // 私有页自动 noindex，JSON-LD 按页面语义分型。详见 lib/seo.ts。
@@ -35,8 +42,8 @@ const isHomePage = pathname === '/';
 const pageDescription = metaDescription(description);
 const canonical = canonicalUrl(pathname);
 const ogImage = SITE_URL ? `${SITE_URL}${SITE.ogImage}` : SITE.ogImage;
-const noindex = isNoindexPath(pathname);
-const schemas = jsonLdFor(pathname, title, pageDescription);
+const noindex = errorPage || isNoindexPath(pathname);
+const schemas = errorPage ? [] : jsonLdFor(pathname, title, pageDescription);
 ---
 
 <!DOCTYPE html>
@@ -47,7 +54,7 @@ const schemas = jsonLdFor(pathname, title, pageDescription);
     <meta name="description" content={pageDescription} />
     <meta name="application-name" content={SITE.name} />
     {noindex && <meta name="robots" content="noindex, nofollow" />}
-    <link rel="canonical" href={canonical} />
+    {!errorPage && <link rel="canonical" href={canonical} />}
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content={SITE.name} />
     <meta property="og:locale" content={SITE.ogLocale} />

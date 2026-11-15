@@ -5,8 +5,11 @@ package httpapi
 // New(Deps{}) 与单测保持零行为变化。
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -94,6 +97,10 @@ func (s *server) securityClass(r *http.Request) (class string, limit int) {
 	strict := p == "/api/v1/search" ||
 		p == "/api/v1/auth/magic-link" ||
 		p == "/api/v1/auth/magic-link/verify-code" || // F-04 v0.4 验证码登录（X-01 §3 严格档）
+		p == "/api/v1/auth/password/login" || // F-04 v0.6 密码登录（严格档压制爆破）
+		p == "/api/v1/auth/password" || // F-04 v0.6 改密（防会话被盗后爆破旧密码）
+		p == "/api/v1/auth/email/change/code" || // F-04 v0.11 换绑：向旧邮箱发码
+		p == "/api/v1/auth/email/change" || // F-04 v0.11 换绑：校验旧密码 / 验证码
 		(strings.HasPrefix(p, "/api/v1/auth/") && strings.HasSuffix(p, "/verify")) ||
 		p == "/api/v1/submissions" || strings.HasPrefix(p, "/api/v1/submissions/")
 	switch {
@@ -147,18 +154,189 @@ func rateLimitErrorCode(path string) string {
 	return "E-90-03"
 }
 
-// clientIP 取反代链首个 X-Forwarded-For（Caddy 会写入真实客户端 IP），
-// 否则用 TCP 对端地址。仅用于限流分桶与哈希日志，不做身份判断。
+// ---- 认证猜测上限（按邮箱补齐「按 IP 速率限制」的盲区）----
+
+// IP 限流回答的是「多快」，不回答「一共能试几次」。6 位验证码只有 10^6
+// 种可能，且同一邮箱允许多条有效凭证并存，攻击者只要能换 IP（分布式、或
+// 伪造 X-Forwarded-For 直连后端端口）就能持续穷举。这里按邮箱再钉两道：
+//   - 申请次数：防止刷出一堆同时有效的码，把单次猜测的命中率放大 N 倍；
+//   - 失败次数：超过阈值即锁定到窗口结束，与前端 IP 完全无关。
+//
+// 计数与 rateLimiter 一样是进程内状态（单机单进程部署口径），重启会清零；
+// 但配合 clientIP 的可信代理判定与后端只监听 loopback，攻击者已无法靠
+// 换 IP 或绕开反代把猜测总量放大。
+const (
+	authAttemptWindow = 15 * time.Minute
+	authMaxApplies    = 5
+	authMaxFailures   = 5
+	authBodyLimit     = 64 << 10
+)
+
+type authAttempt struct {
+	windowStart time.Time
+	applies     int
+	failures    int
+	lockedUntil time.Time
+}
+
+type authAttemptLimiter struct {
+	mu      sync.Mutex
+	byEmail map[string]*authAttempt
+	now     func() time.Time
+}
+
+func newAuthAttemptLimiter() *authAttemptLimiter {
+	return &authAttemptLimiter{byEmail: make(map[string]*authAttempt), now: time.Now}
+}
+
+// state 在窗口滚动时清零计数；锁定独立计时，不因窗口滚动提前解除。
+func (l *authAttemptLimiter) state(email string) *authAttempt {
+	now := l.now()
+	a := l.byEmail[email]
+	if a == nil {
+		a = &authAttempt{windowStart: now}
+		l.byEmail[email] = a
+	}
+	if now.Sub(a.windowStart) >= authAttemptWindow {
+		a.windowStart, a.applies, a.failures = now, 0, 0
+	}
+	return a
+}
+
+func (l *authAttemptLimiter) allowApply(email string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	a := l.state(email)
+	if l.now().Before(a.lockedUntil) {
+		return false
+	}
+	a.applies++
+	return a.applies <= authMaxApplies
+}
+
+func (l *authAttemptLimiter) allowVerify(email string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return !l.now().Before(l.state(email).lockedUntil)
+}
+
+func (l *authAttemptLimiter) recordFailure(email string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := l.now()
+	a := l.state(email)
+	a.failures++
+	if a.failures >= authMaxFailures {
+		a.lockedUntil = now.Add(authAttemptWindow)
+	}
+}
+
+func (l *authAttemptLimiter) recordSuccess(email string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	a := l.state(email)
+	a.failures = 0
+	a.lockedUntil = time.Time{}
+}
+
+func normalizeAttemptEmail(v string) string {
+	return strings.ToLower(strings.TrimSpace(v))
+}
+
+// authAttemptGuard 只拦截三个认证端点；其余请求零开销透传。
+// body 需要读一次才能拿到 email，读完立刻放回，handler 行为不变。
+func (s *server) authAttemptGuard(next http.Handler) http.Handler {
+	lim := newAuthAttemptLimiter()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		isApply := r.Method == http.MethodPost && p == "/api/v1/auth/magic-link"
+		isVerify := r.Method == http.MethodPost &&
+			(p == "/api/v1/auth/magic-link/verify-code" || p == "/api/v1/auth/password/login")
+		if !isApply && !isVerify {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		body, err := io.ReadAll(io.LimitReader(r.Body, authBodyLimit+1))
+		if err != nil || len(body) > authBodyLimit {
+			// 413 暂沿用已登记的 E-90-03（X-03 §2），用 details.reason 区分，
+			// 不新造未登记编号。
+			writeError(w, r, http.StatusRequestEntityTooLarge, "E-90-03",
+				"请求体过大", map[string]any{"reason": "body_too_large"})
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		var req struct {
+			Email string `json:"email"`
+		}
+		_ = json.Unmarshal(body, &req)
+		email := normalizeAttemptEmail(req.Email)
+		if email == "" {
+			// 邮箱缺失 / 格式错误交给 handler 走统一错误口径，不提前泄露判定。
+			next.ServeHTTP(w, r)
+			return
+		}
+		if isApply {
+			if !lim.allowApply(email) {
+				s.rejectAuthAttempt(w, r, "apply_capped")
+				return
+			}
+		} else if !lim.allowVerify(email) {
+			s.rejectAuthAttempt(w, r, "verify_locked")
+			return
+		}
+
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rec, r)
+		if isVerify {
+			switch {
+			case rec.status >= 200 && rec.status < 300:
+				lim.recordSuccess(email)
+			case rec.status == http.StatusUnauthorized:
+				// 只把登录失败（401）算作猜错；403 是同源 / 权限拒绝，
+				// 不能计入猜测次数，否则正常用户会被误锁。
+				lim.recordFailure(email)
+			}
+		}
+	})
+}
+
+func (s *server) rejectAuthAttempt(w http.ResponseWriter, r *http.Request, reason string) {
+	w.Header().Set("Retry-After", "900")
+	logger().Warn("auth_attempt_capped", "feature", "X-04",
+		"reason", reason, "path", r.URL.Path, "request_id", requestIDOf(r))
+	message := "尝试次数过多，请稍后再试或重新申请验证码"
+	if reason == "apply_capped" {
+		message = "验证码申请过于频繁，请稍后再试"
+	}
+	writeError(w, r, http.StatusTooManyRequests, "E-90-03",
+		message, map[string]any{"class": "strict"})
+}
+
+// clientIP 只用于限流分桶与哈希日志，不做身份判断。
+//
+// 安全口径（X-04 S-04）：X-Forwarded-For 是**客户端可控**的请求头，直接取
+// 首值等于让攻击者每次换一个假 IP 就换一个限流桶。因此只有 TCP 对端确实
+// 是本机反代（loopback）时才采信该头，且取**最后一个**值——生产 Caddy 用
+// header_up 把它覆盖成单一真实客户端 IP，客户端伪造的前缀即使被透传也不会
+// 落在最后一位。直连后端端口时一律用 RemoteAddr，无法伪造。
+//
+// 若未来 Caddy 与 Go 不在同一台机器，需要显式配置可信代理网段再放宽这里，
+// 不要简单改回「无条件信任 XFF」。
 func clientIP(r *http.Request) string {
-	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-		if first := strings.TrimSpace(strings.Split(xff, ",")[0]); first != "" {
-			return first
+	remote := r.RemoteAddr
+	if host, _, err := net.SplitHostPort(remote); err == nil {
+		remote = host
+	}
+	if ip := net.ParseIP(remote); ip != nil && ip.IsLoopback() {
+		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+			parts := strings.Split(xff, ",")
+			if last := strings.TrimSpace(parts[len(parts)-1]); last != "" {
+				return last
+			}
 		}
 	}
-	if host, _, err := net.SplitHostPort(r.RemoteAddr); err == nil {
-		return host
-	}
-	return r.RemoteAddr
+	return remote
 }
 
 func ipFingerprint(ip string) string {

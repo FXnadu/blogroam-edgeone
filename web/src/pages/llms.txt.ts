@@ -67,7 +67,7 @@ export const GET: APIRoute = () => {
     '',
     `- **目标读者**: ${SITE_FACTS.audience.map((item) => item.replace(/。$/, '')).join('；')}。`,
     '- **博客详情页**: /blogs/{id} 展示单个已收录博客的资料与最近文章列表，id 由运行时 API 决定，不在静态索引中枚举',
-    '- **账号相关页面**: /login、/account、/me、/following、/blocks、/admin、/ops 需要登录或管理员权限，不面向公开检索；其中 /blocks 的个人隐藏设置不改变公共信息流',
+    '- **账号相关页面**: /login、/account、/me、/following、/blocks 需要登录，不面向公开检索；其中 /blocks 的个人隐藏设置不改变公共信息流',
     '',
     '---',
     '',

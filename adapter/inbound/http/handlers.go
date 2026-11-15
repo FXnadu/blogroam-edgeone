@@ -92,6 +92,7 @@ type cardJSON struct {
 	ID          string   `json:"id"`
 	Title       string   `json:"title"`
 	BlogID      string   `json:"blog_id"`
+	BlogNo      *int64   `json:"blog_no"`
 	BlogName    string   `json:"blog_name"`
 	BlogIconURL *string  `json:"blog_icon_url"`
 	Author      *string  `json:"author"`
@@ -102,7 +103,7 @@ type cardJSON struct {
 	DayGroup    string   `json:"day_group"`
 }
 
-func (s *server) cards(articles []*model.Article, names, icons map[model.BlogID]string) []cardJSON {
+func (s *server) cards(articles []*model.Article, names, icons map[model.BlogID]string, nos map[model.BlogID]int64) []cardJSON {
 	out := make([]cardJSON, 0, len(articles))
 	for _, a := range articles {
 		c := cardJSON{
@@ -114,6 +115,9 @@ func (s *server) cards(articles []*model.Article, names, icons map[model.BlogID]
 			URL:         a.URL, // 源原样值，不追加追踪参数（E-10-12）
 			Tags:        tagsJSON(a.Tags),
 			DayGroup:    time.Unix(a.PublishedAt, 0).In(cst).Format("2006-01-02"),
+		}
+		if no := nos[a.BlogID]; no > 0 {
+			c.BlogNo = &no
 		}
 		if icon := icons[a.BlogID]; icon != "" {
 			c.BlogIconURL = &icon
@@ -198,7 +202,12 @@ func (s *server) handleFeed(w http.ResponseWriter, r *http.Request) {
 		s.queryFailed(w, r, "E-01-07", err)
 		return
 	}
-	cards := s.cards(articles, names, icons)
+	nos, err := s.deps.Directory.NosOf(r.Context(), blogIDs(articles))
+	if err != nil {
+		s.queryFailed(w, r, "E-01-07", err)
+		return
+	}
+	cards := s.cards(articles, names, icons, nos)
 
 	// day_groups：本页覆盖的日期（倒序去重；F-01 §6 冻结形状）。
 	days := make([]string, 0, len(cards))
@@ -250,8 +259,13 @@ func (s *server) handleSearch(w http.ResponseWriter, r *http.Request) {
 		s.queryFailed(w, r, "E-02-07", err)
 		return
 	}
+	nos, err := s.deps.Directory.NosOf(r.Context(), blogIDs(res.Articles))
+	if err != nil {
+		s.queryFailed(w, r, "E-02-07", err)
+		return
+	}
 	writeJSON(w, r, http.StatusOK, map[string]any{
-		"items":        s.cards(res.Articles, names, icons),
+		"items":        s.cards(res.Articles, names, icons, nos),
 		"next_cursor":  nextCursor(res.Articles, sq.Limit),
 		"total_capped": res.Capped,
 	})
@@ -261,6 +275,7 @@ func (s *server) handleSearch(w http.ResponseWriter, r *http.Request) {
 
 type blogJSON struct {
 	ID            string   `json:"id"`
+	No            *int64   `json:"no"`
 	Name          string   `json:"name"`
 	SiteURL       string   `json:"site_url"`
 	IconURL       *string  `json:"icon_url"`
@@ -268,7 +283,9 @@ type blogJSON struct {
 	LastSuccessAt *string  `json:"last_success_at"`
 	Description   *string  `json:"description"`
 	Claimed       bool     `json:"claimed"`
-	Tags          []string `json:"tags"`
+	Tags          []string `json:"tags"`       // 文章派生 tag（F-03 §4，查询时聚合，不落库）
+	BlogType      string   `json:"blog_type"`  // 博客自填类型（迁移 0010）
+	BlogTags      []string `json:"blog_tags"`  // 博客自填标签（迁移 0010，与 tags 不同源）
 }
 
 func blogToJSON(c *directory.BlogCard) blogJSON {
@@ -279,6 +296,12 @@ func blogToJSON(c *directory.BlogCard) blogJSON {
 		Status:  string(c.Blog.Status),
 		Claimed: c.Claimed,
 		Tags:    tagsJSON(c.Tags),
+		BlogType: c.Blog.BlogType,
+		BlogTags: submission.BlogTagsOf(c.Blog.BlogTags),
+	}
+	if c.Blog.No > 0 {
+		no := c.Blog.No
+		b.No = &no
 	}
 	if c.Blog.LastSuccessAt != 0 {
 		t := time.Unix(c.Blog.LastSuccessAt, 0).In(cst).Format(time.RFC3339)
@@ -296,9 +319,10 @@ func blogToJSON(c *directory.BlogCard) blogJSON {
 func (s *server) handleBlogs(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	lq := directory.ListQuery{
-		Cursor: q.Get("cursor"),
-		Limit:  s.parseLimit(q.Get("limit")),
-		Tag:    strings.TrimSpace(q.Get("tag")),
+		Cursor:   q.Get("cursor"),
+		Limit:    s.parseLimit(q.Get("limit")),
+		Tag:      strings.TrimSpace(q.Get("tag")),
+		BlogType: strings.TrimSpace(q.Get("type")),
 	}
 	cards, err := s.deps.Directory.List(r.Context(), lq)
 	if err != nil {
@@ -329,9 +353,17 @@ func (s *server) handleBlogs(w http.ResponseWriter, r *http.Request) {
 
 // ---- GET /api/v1/blogs/{id}（T-3.4 / F-03）----
 
+// blogCardByParam 解析路径参数：纯数字按公开编号（类 QQ 号，/blogs/1001）查，
+// 其余按内部 id 查，兼容旧的 ULID 链接。
+func (s *server) blogCardByParam(r *http.Request, raw string) (*directory.BlogCard, error) {
+	if no, err := strconv.ParseInt(raw, 10, 64); err == nil && no > 0 {
+		return s.deps.Directory.GetByNo(r.Context(), no)
+	}
+	return s.deps.Directory.Get(r.Context(), model.BlogID(raw))
+}
+
 func (s *server) handleBlogDetail(w http.ResponseWriter, r *http.Request) {
-	id := model.BlogID(chi.URLParam(r, "id"))
-	card, err := s.deps.Directory.Get(r.Context(), id)
+	card, err := s.blogCardByParam(r, chi.URLParam(r, "id"))
 	if errors.Is(err, directory.ErrNotFound) {
 		writeError(w, r, http.StatusNotFound, "E-03-01", "博客不存在", nil)
 		return
@@ -350,9 +382,9 @@ func (s *server) handleBlogDetail(w http.ResponseWriter, r *http.Request) {
 // ---- GET /api/v1/blogs/{id}/articles（T-3.4 / F-03，卡片投影复用 F-01）----
 
 func (s *server) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
-	id := model.BlogID(chi.URLParam(r, "id"))
 	// 先确认博客存在（E-03-01 → 404）；offline 博客文章列表为空（E-03-02）。
-	if _, err := s.deps.Directory.Get(r.Context(), id); err != nil {
+	card, err := s.blogCardByParam(r, chi.URLParam(r, "id"))
+	if err != nil {
 		if errors.Is(err, directory.ErrNotFound) {
 			writeError(w, r, http.StatusNotFound, "E-03-01", "博客不存在", nil)
 			return
@@ -360,6 +392,7 @@ func (s *server) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 		s.queryFailed(w, r, "E-90-02", err)
 		return
 	}
+	id := card.Blog.ID
 	q := r.URL.Query()
 	lq := directory.ListQuery{
 		Cursor: q.Get("cursor"),
@@ -370,13 +403,17 @@ func (s *server) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 		s.queryFailed(w, r, "E-90-02", err)
 		return
 	}
-	names := map[model.BlogID]string{id: ""}
-	if name, err := s.deps.Directory.NamesOf(r.Context(), []model.BlogID{id}); err == nil {
-		names = name
+	names := map[model.BlogID]string{id: card.Blog.Name}
+	icons := map[model.BlogID]string{}
+	if card.Blog.IconURL != "" {
+		icons[id] = card.Blog.IconURL
 	}
-	icons, _ := s.deps.Directory.IconsOf(r.Context(), []model.BlogID{id})
+	nos := map[model.BlogID]int64{}
+	if card.Blog.No > 0 {
+		nos[id] = card.Blog.No
+	}
 	writeJSON(w, r, http.StatusOK, map[string]any{
-		"items":       s.cards(articles, names, icons),
+		"items":       s.cards(articles, names, icons, nos),
 		"next_cursor": nextCursor(articles, lq.Limit),
 	})
 }

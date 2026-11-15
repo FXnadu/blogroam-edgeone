@@ -103,8 +103,9 @@ const needsAccessCheck = access === 'admin';
                 如果你是要读文章的读者，请返回站点首页；如果你是站点管理员，请用管理员账号登录后重新打开本页。
               </p>
               <div class="gate-actions">
-                {/* 后台专属登录页：不复用前台 /login，登录落点固定 /admin
-                    （redirect_to 白名单不含 /ops），登录后回到这里再核验角色。 */}
+                {/* 后台专属登录页：不复用前台 /login，登录请求带 scope=console、
+                    落点固定 /admin（服务端 console 白名单只放行 /admin 与
+                    /admin/login，不含 /ops），登录后回到这里核验角色与会话入口。 */}
                 <a class="console-btn console-btn--primary" href="/admin/login">管理员登录</a>
                 <a class="console-btn" href="/">返回站点首页</a>
               </div>
@@ -116,14 +117,14 @@ const needsAccessCheck = access === 'admin';
               <span class="gate-kicker">管理后台 · 权限不足</span>
               <h1 class="gate-title">这个账号没有后台权限</h1>
               <p class="gate-text">
-                你当前以 <strong data-console-account>当前账号</strong> 登录，该账号的角色不是管理员（role≠admin）。后台仅向管理员开放，看到此提示是<strong>预期的访问限制，不是页面出错</strong>。
+                你当前以 <strong data-console-account>当前账号</strong> 登录，但该账号不是管理员，或当前会话不是从后台登录入口签发的。后台仅向管理员会话开放，看到此提示是<strong>预期的访问限制，不是页面出错</strong>。
               </p>
               <p class="gate-note">
                 如果认为账号权限设置有误，请联系站点维护者核对；普通账号仍可正常使用前台全部功能。
               </p>
               <div class="gate-actions">
                 <a class="console-btn console-btn--primary" href="/">返回站点首页</a>
-                <a class="console-btn" href="/account">账号设置</a>
+                <a class="console-btn" href="/account?tab=account">账号设置</a>
               </div>
             </div>
           </div>

@@ -50,6 +50,7 @@ var (
 // BlockedBlog 是隐藏清单的一条；清单只显示博客名与时间，不显示文章。
 type BlockedBlog struct {
 	BlogID    model.BlogID
+	No        int64 // 对外公开编号（迁移 0009）；0 = 未分配
 	Name      string
 	ChangedAt int64 // state_changed_at，unix 秒（X-02 §1.2）
 }

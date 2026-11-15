@@ -3,7 +3,8 @@ package sqlite
 // admin.go 给管理后台（F-08 / T-5.1）补的统计 / 异常源 / 加源 / 改资料查询。
 // 统计口径按 F-08 §4 写死（不受前台 30 天限制）：sources = status!=offline、
 // articles = 全量、abnormal = status=abnormal、claims = status=claimed。
-// 改资料只按白名单列 UPDATE，**绝不接受 tags**（E-08-04）。
+// 改资料只按白名单列 UPDATE，**绝不接受 tags（文章 tag）**（E-08-04）；
+// blog_type / blog_tags 是独立的博客自填分类，走同一白名单（迁移 0010）。
 
 import (
 	"context"
@@ -65,34 +66,51 @@ func (r *Repository) ListSourcesPaged(ctx context.Context, status, cursor string
 	return out, rows.Err()
 }
 
-// AddSource 手动加源（F-08 B-08-03，表单无 tag）。feed_url 唯一由 C-05
-// 索引兜底；重复由入口层先经 FeedTaken 判 E-08-03。
-func (r *Repository) AddSource(ctx context.Context, id, name, siteURL, feedURL, description string, now int64) error {
-	_, err := r.db.Write().ExecContext(ctx, `
-INSERT INTO blogs (id, name, site_url, feed_url, status, description, created_at)
-VALUES (?, ?, ?, ?, 'normal', ?, ?)`, id, name, siteURL, feedURL, nullIfEmpty(description), now)
+// AddSource 手动加源（F-08 B-08-03；表单无**文章 tag**，但可带博客自填分类）。
+// feed_url 唯一由 C-05 索引兜底；重复由入口层先经 FeedTaken 判 E-08-03。
+// 公开编号 no 在同一事务内分配（迁移 0009）。
+func (r *Repository) AddSource(ctx context.Context, id, name, siteURL, feedURL, description, blogType, blogTags string, now int64) error {
+	tx, err := r.db.Write().BeginTx(ctx, nil)
 	if err != nil {
+		return fmt.Errorf("begin admin add source %s: %w", id, err)
+	}
+	defer tx.Rollback() //nolint:errcheck // 提交后 Rollback 是 no-op
+
+	no, err := nextBlogNo(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `
+INSERT INTO blogs (id, no, name, site_url, feed_url, status, description, blog_type, blog_tags, created_at)
+VALUES (?, ?, ?, ?, ?, 'normal', ?, ?, ?, ?)`, id, no, name, siteURL, feedURL,
+		nullIfEmpty(description), blogType, blogTags, now); err != nil {
 		return fmt.Errorf("admin add source %s: %w", id, err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit admin add source %s: %w", id, err)
 	}
 	return nil
 }
 
-// patchColumns 是 PATCH 允许的列白名单（F-08 §6；**没有 tags**）。
+// patchColumns 是 PATCH 允许的列白名单（F-08 §6；**没有文章 tag**，
+// 但含博客自填分类两列）。
 var patchColumns = map[string]string{
 	"name":        "name",
 	"site_url":    "site_url",
 	"description": "description",
 	"feed_url":    "feed_url",
 	"status":      "status",
+	"blog_type":   "blog_type",
+	"blog_tags":   "blog_tags",
 }
 
 // PatchSource 按白名单短 UPDATE。返回 false 表示源不存在（E-07-07）。
-// 非法列（含 tags）直接忽略，绝不拼接进 SQL（防注入 / 防绕过 UI 写 tag）。
+// 非法列（含 tags）直接忽略，绝不拼接进 SQL（防注入 / 防绕过 UI 写文章 tag）。
 func (r *Repository) PatchSource(ctx context.Context, id string, patch map[string]any, now int64) (bool, error) {
 	set := make([]string, 0, len(patchColumns)+1)
 	args := make([]any, 0, len(patchColumns)+2)
 	// 固定顺序遍历，保证 SQL 可预测（map 迭代顺序随机不影响结果，但便于测试）。
-	for _, key := range []string{"name", "site_url", "description", "feed_url", "status"} {
+	for _, key := range []string{"name", "site_url", "description", "feed_url", "status", "blog_type", "blog_tags"} {
 		if v, ok := patch[key]; ok {
 			set = append(set, patchColumns[key]+" = ?")
 			args = append(args, v)

@@ -59,6 +59,35 @@ func (f *bindHTTPStore) PrincipalByToken(_ context.Context, hash string, now int
 	return nil, nil
 }
 
+// UpdateDisplayName 操作本 fake 自己的 users 行（PrincipalByToken 也读这里），
+// 避免继承的 authFakeStore.byEmail 与本 fake 的用户表脱节。
+func (f *bindHTTPStore) UpdateDisplayName(_ context.Context, userID model.UserID, displayName string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, u := range f.users {
+		if u.ID == userID {
+			u.DisplayName = displayName
+			return nil
+		}
+	}
+	return account.ErrBindForbidden
+}
+
+// 头像补位落在本 fake 自己的 users 表（GitHub 绑定的默认头像会用到）。
+func (f *bindHTTPStore) SetAvatarIfEmpty(_ context.Context, userID model.UserID, avatarURL string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, u := range f.users {
+		if u.ID == userID {
+			if u.AvatarURL == "" {
+				u.AvatarURL = avatarURL
+			}
+			return nil
+		}
+	}
+	return account.ErrBindForbidden
+}
+
 func (f *bindHTTPStore) BindEmail(_ context.Context, userID model.UserID, email string, _ int64) (*account.User, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -71,6 +100,26 @@ func (f *bindHTTPStore) BindEmail(_ context.Context, userID model.UserID, email 
 		}
 		if u.HasEmail {
 			return nil, account.ErrBindAlready
+		}
+		u.Email, u.HasEmail = email, true
+		cp := *u
+		return &cp, nil
+	}
+	return nil, account.ErrBindForbidden
+}
+
+// ChangeEmail：F-04 v0.11 换绑，覆盖本 fake 自己的 users 行（PrincipalByToken 读这里）。
+func (f *bindHTTPStore) ChangeEmail(_ context.Context, userID model.UserID, email string, _ int64) (*account.User, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, u := range f.users {
+		if u.ID != userID {
+			continue
+		}
+		for _, other := range f.users {
+			if other.ID != userID && other.Email == email {
+				return nil, account.ErrBindConflict
+			}
 		}
 		u.Email, u.HasEmail = email, true
 		cp := *u

@@ -3,7 +3,7 @@
 
 <div id="blogs-app">
   <div id="blogs-filter" class="search-filter" style="display: none;">
-    <span>正在按标签筛选：<strong id="blogs-filter-name"></strong></span>
+    <span><span id="blogs-filter-label">正在按文章标签筛选：</span><strong id="blogs-filter-name"></strong></span>
     <a href="/blogs" class="btn-link">清除筛选</a>
   </div>
 
@@ -33,23 +33,26 @@
 <script>
   import { fetchBlogs, statusText } from '../lib/api.ts';
   import { formatRelativeTime } from '../lib/date.ts';
-  import { avatarHtml, hostOf } from '../lib/site.ts';
+  import { avatarHtml, blogPath, escapeHtml, hostOf } from '../lib/site.ts';
   import type { BlogListItem, BlogsResponse } from '../types';
 
   const filterEl = document.getElementById('blogs-filter') as HTMLElement;
   const filterNameEl = document.getElementById('blogs-filter-name') as HTMLElement;
+  const filterLabelEl = document.getElementById('blogs-filter-label') as HTMLElement;
   const loadingEl = document.getElementById('blogs-loading') as HTMLElement;
   const emptyEl = document.getElementById('blogs-empty') as HTMLElement;
   const errorEl = document.getElementById('blogs-error') as HTMLElement;
   const listEl = document.getElementById('blogs-list') as HTMLElement;
   const moreEl = document.getElementById('blogs-more') as HTMLElement;
   const totalEl = document.getElementById('blogs-total');
+  const updatedEl = document.getElementById('blogs-updated');
   const loadMoreBtn = document.getElementById('blogs-load-more') as HTMLButtonElement;
   const retryBtn = document.getElementById('blogs-retry') as HTMLButtonElement;
 
   let nextCursor: string | null = null;
   let isLoading = false;
   let currentTag = '';
+  let currentType = '';
 
   function show(el: HTMLElement) {
     el.style.display = '';
@@ -59,22 +62,31 @@
     el.style.display = 'none';
   }
 
-  function escapeHtml(text: string) {
-    const div = document.createElement('div');
-    div.textContent = text;
-    return div.innerHTML;
-  }
-
   function renderBlog(blog: BlogListItem) {
     const host = hostOf(blog.site_url);
+    // 文章派生 tag（F-03 §4，查询时聚合）——放在卡片脚部，与自填分类分开。
     const tagsHtml = blog.tags
       .slice(0, 1)
       .map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`)
       .join('');
+    // 博客自填分类（迁移 0010）。整卡是 <a>，这里只能用 span，
+    // 可点击的类型筛选入口放在详情页（blog-profile-classification）。
+    const selfTags = blog.blog_tags || [];
+    const classificationHtml =
+      blog.blog_type || selfTags.length
+        ? `<div class="blog-classification" aria-label="博客自填分类">
+            <span class="blog-classification-label">分类</span>
+            ${blog.blog_type ? `<span class="tag">${escapeHtml(blog.blog_type)}</span>` : ''}
+            ${selfTags
+              .slice(0, 3)
+              .map((tag) => `<span class="tag">${escapeHtml(tag)}</span>`)
+              .join('')}
+          </div>`
+        : '';
 
     return `
       <article class="blog-card">
-        <a href="/blogs/${encodeURIComponent(blog.id)}" class="blog-link">
+        <a href="${escapeHtml(blogPath(blog.id, blog.no))}" class="blog-link">
           <div class="blog-top">
             ${avatarHtml(blog.name, blog.icon_url, 'monogram')}
             <div class="blog-heading">
@@ -91,6 +103,7 @@
               ? `<p class="blog-desc">${escapeHtml(blog.description)}</p>`
               : ''
           }
+          ${classificationHtml}
           <div class="blog-foot">
             <span>${blog.last_success_at ? `更新于 ${formatRelativeTime(blog.last_success_at)}` : '尚未抓取'}</span>
             ${tagsHtml}
@@ -108,10 +121,16 @@
     hide(errorEl);
 
     try {
-      const data: BlogsResponse = await fetchBlogs(nextCursor || undefined, currentTag, 30);
+      const data: BlogsResponse = await fetchBlogs(nextCursor || undefined, currentTag, 30, currentType);
       nextCursor = data.next_cursor;
       if (totalEl && typeof data.total === 'number') {
         totalEl.textContent = String(data.total);
+      }
+      // 目录按 last_success_at 倒序，首页第一条有值的就是最近一次抓取成功。
+      // 只在首次加载时写入，翻页返回的更旧数据不覆盖。
+      if (updatedEl && updatedEl.textContent === '—') {
+        const latest = data.items.find((blog) => blog.last_success_at)?.last_success_at;
+        updatedEl.textContent = latest ? formatRelativeTime(latest) : '暂无';
       }
 
       if (data.items.length === 0 && !listEl.innerHTML.trim()) {
@@ -140,10 +159,19 @@
   loadMoreBtn.addEventListener('click', loadBlogs);
   retryBtn.addEventListener('click', loadBlogs);
 
-  const tagParam = new URLSearchParams(window.location.search).get('tag');
-  if (tagParam) {
-    currentTag = tagParam;
-    filterNameEl.textContent = currentTag;
+  const query = new URLSearchParams(window.location.search);
+  const tagParam = query.get('tag');
+  const typeParam = query.get('type');
+  if (tagParam || typeParam) {
+    currentTag = tagParam || '';
+    currentType = typeParam || '';
+    filterNameEl.textContent = [typeParam, tagParam].filter(Boolean).join(' · ');
+    filterLabelEl.textContent =
+      typeParam && tagParam
+        ? '正在按博客类型与文章标签筛选：'
+        : typeParam
+          ? '正在按博客类型筛选：'
+          : '正在按文章标签筛选：';
     show(filterEl);
   }
 

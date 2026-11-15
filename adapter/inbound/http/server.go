@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"runtime/debug"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -48,14 +49,22 @@ func New(deps Deps) http.Handler {
 	r := chi.NewRouter()
 
 	r.Use(requestID)
+	r.Use(securityHeaders) // X-04：后端自身的安全头，不依赖反代是否配置
+	r.Use(limitRequestBody)
 	r.Use(slogRequest)
 	r.Use(recoverPanics)
-	r.Use(s.cacheMiddleware) // F-12 / T-3.6：Cache 为 nil 时零开销透传
 	// 安全基线（T-3.3 剩余 / X-04）：仅组合根显式启用时注册。
 	if s.deps.Security.Enabled {
 		r.Use(s.rateLimit)
 		r.Use(s.sameOrigin)
+		// 按邮箱的猜测次数上限：放在同源校验之后，避免把 CSRF 403 误计为猜错。
+		r.Use(s.authAttemptGuard)
 	}
+	// F-12 / T-3.6：Cache 为 nil 时零开销透传。必须排在限流 / 同源 / 猜测
+	// 上限**之后**：命中会直接 return，放在最前面等于给白名单 GET 开了一条
+	// 绕开限流的通道。仍排在 Authenticate 之前，保持公开读缓存命中零查库；
+	// 这也意味着白名单端点一律不得依赖 Principal（当前 5 个均无状态）。
+	r.Use(s.cacheMiddleware)
 	// 认证态注入 request context，受保护端点用 PrincipalFrom 读取。
 	if deps.Account != nil {
 		r.Use(Authenticate(deps.Account))
@@ -76,11 +85,17 @@ func New(deps Deps) http.Handler {
 	r.Post("/api/v1/auth/magic-link", s.handleMagicLink)
 	r.Get("/api/v1/auth/magic-link/verify", s.handleMagicLinkVerify)
 	r.Post("/api/v1/auth/magic-link/verify-code", s.handleMagicLinkVerifyCode) // F-04 v0.4
+	r.Post("/api/v1/auth/password/login", s.handlePasswordLogin)               // F-04 v0.6 密码登录
+	r.Post("/api/v1/auth/password", s.handlePasswordSet)                       // F-04 v0.6 设置/修改密码（需登录）
 	r.Post("/api/v1/auth/logout", s.handleLogout)
 	r.Get("/api/v1/auth/me", s.handleMe)
+	r.Patch("/api/v1/auth/me", s.handleUpdateMe) // F-04 v0.7：修改昵称（首字即头像）
 	// F-04 v0.2 登录态绑定：两个入口需登录；回调复用上方 callback / verify。
 	r.Get("/api/v1/auth/github/bind/start", s.handleGitHubBindStart)
 	r.Post("/api/v1/auth/email/bind", s.handleEmailBind)
+	// F-04 v0.11 换绑邮箱：先验旧身份，再向新邮箱发确认链接。
+	r.Post("/api/v1/auth/email/change/code", s.handleEmailChangeCode)
+	r.Post("/api/v1/auth/email/change", s.handleEmailChange)
 
 	// ---- T-4.x / T-5.1：认领 / 入驻 / 通知 / 改资料 / 管理端 ----
 	// 关键：新端点只在对应用例注入时注册。骨架 New(Deps{})（server_test.go /
@@ -90,6 +105,7 @@ func New(deps Deps) http.Handler {
 	if deps.Claims != nil {
 		r.Post("/api/v1/blogs/{id}/claims", s.handleCreateClaim) // X-01 §2 / F-05 §6
 		r.Post("/api/v1/claims", s.handleCreateClaim)            // 任务别名：blog_id 在请求体
+		r.Get("/api/v1/claims/mine", s.handleListMyClaims)       // 个人中心：本人已认领的博客
 		r.Get("/api/v1/claims/{id}", s.handleGetClaim)
 		r.Post("/api/v1/claims/{id}/verify", s.handleVerifyClaim) // 服务端抓取判定
 		r.Post("/api/v1/claims/{id}/abandon", s.handleAbandonClaim)
@@ -171,6 +187,35 @@ func requestID(next http.Handler) http.Handler {
 		id := idgen.New()
 		w.Header().Set("X-Request-Id", id)
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), requestIDKey{}, id)))
+	})
+}
+
+// securityHeaders 是后端自身的响应头基线（X-04）。生产反代（Caddy）会
+// 再下发一份更完整的头，但直连 HTTP_PORT / 本地 dev 代理同样要有基线——
+// 不能把安全性完全寄托在部署层配置上。注意：CSP 必须设在返回 HTML 的
+// 那一层（Caddy 静态站），JSON API 的 CSP 不会约束前端页面。
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		next.ServeHTTP(w, r)
+	})
+}
+
+// limitRequestBody 给所有 API 请求体设上限（X-04 S-05）。
+// 各 handler 的 json.NewDecoder(r.Body) 本身没有上限，2C2G 单机可以被几个
+// 并发超大 body 打满内存。MaxBytesReader 在读取超限时截断并返回错误，
+// handler 忽略解码错误后统一落到字段校验（400），内存不会被撑爆。
+// 认证端点另有 authAttemptGuard 的显式 413 响应。
+func limitRequestBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/v1/") {
+			r.Body = http.MaxBytesReader(w, r.Body, authBodyLimit)
+		}
+		next.ServeHTTP(w, r)
 	})
 }
 

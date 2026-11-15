@@ -2,8 +2,10 @@ package httpapi
 
 // submissions.go 实现 F-06 / T-4.1 / T-4.2 的入驻端点与审核决定。
 //
-// 关键约束：表单无 tag（需求 8 第 3 项）；通过即已认领由 submission.UseCase
-// 的 Approve 单事务保证；自动检查外呼由注入的 FeedChecker 承担，handler 不发网络。
+// 关键约束：表单**不含 tag（文章派生 tag）**，出现即拒绝（F-2.5 / F-10）；
+// 但含 blog_type / blog_tags 两个**博客自填分类**字段（迁移 0010，需求 v0.3），
+// 二者数据源不同、互不覆盖。通过即已认领由 submission.UseCase 的 Approve
+// 单事务保证；自动检查外呼由注入的 FeedChecker 承担，handler 不发网络。
 // decide 同时挂在 /admin/submissions/*（X-01 §2）与 /submissions/*（任务别名）。
 
 import (
@@ -16,9 +18,12 @@ import (
 )
 
 // decideRequest 是审核决定请求体（F-06 §6 / F-08 §6）；reason 在拒绝时必填。
+// BlogType / BlogTags 用指针区分「未提交」与「显式清空」，供管理员审核时修正分类。
 type decideRequest struct {
-	Approve bool   `json:"approve"`
-	Reason  string `json:"reason"`
+	Approve  bool    `json:"approve"`
+	Reason   string  `json:"reason"`
+	BlogType *string `json:"blog_type,omitempty"`
+	BlogTags *string `json:"blog_tags,omitempty"`
 }
 
 func (s *server) submissionError(w http.ResponseWriter, r *http.Request, err error) {
@@ -44,7 +49,7 @@ func (s *server) submissionError(w http.ResponseWriter, r *http.Request, err err
 	}
 }
 
-// formRequest 是入驻表单（**没有 tag**）。
+// formRequest 是入驻表单（**没有文章 tag**；有博客自填分类）。
 type formRequest struct {
 	BlogName    string `json:"blog_name"`
 	SiteURL     string `json:"site_url"`
@@ -52,13 +57,16 @@ type formRequest struct {
 	AuthorName  string `json:"author_name"`
 	Description string `json:"description"`
 	Contact     string `json:"contact"`
-	Tags        any    `json:"tags"` // 出现即拒绝（需求 8 第 3 项）
+	BlogType    string `json:"blog_type"`
+	BlogTags    string `json:"blog_tags"`
+	Tags        any    `json:"tags"` // 文章 tag 出现即拒绝（F-2.5），与自填分类不同
 }
 
 func formInput(b formRequest) submission.Input {
 	return submission.Input{
 		BlogName: b.BlogName, SiteURL: b.SiteURL, FeedURL: b.FeedURL,
 		AuthorName: b.AuthorName, Description: b.Description, Contact: b.Contact,
+		BlogType: b.BlogType, BlogTags: b.BlogTags,
 	}
 }
 
@@ -150,11 +158,11 @@ func (s *server) handlePatchSubmission(w http.ResponseWriter, r *http.Request) {
 	var raw map[string]any
 	decodeBody(r, &raw)
 	if _, has := raw["tags"]; has {
-		writeError(w, r, http.StatusBadRequest, "E-06-01", "表单不含 tag 字段", nil)
+		writeError(w, r, http.StatusBadRequest, "E-06-01", "文章 tag 由 feed 生成，不可写入；博客分类请用 blog_type / blog_tags", nil)
 		return
 	}
 	fields := map[string]string{}
-	for _, k := range []string{"blog_name", "site_url", "feed_url", "author_name", "description", "contact"} {
+	for _, k := range []string{"blog_name", "site_url", "feed_url", "author_name", "description", "contact", "blog_type", "blog_tags"} {
 		if v, ok := raw[k]; ok {
 			if s, ok := v.(string); ok {
 				fields[k] = s
@@ -203,8 +211,12 @@ func (s *server) handleDecideSubmission(w http.ResponseWriter, r *http.Request) 
 	}
 	var body decideRequest
 	decodeBody(r, &body)
-	x, err := s.deps.Submissions.Decide(r.Context(), chi.URLParam(r, "id"), p.ID.String(),
-		body.Approve, body.Reason)
+	var classification *submission.Classification
+	if body.BlogType != nil || body.BlogTags != nil {
+		classification = &submission.Classification{BlogType: body.BlogType, BlogTags: body.BlogTags}
+	}
+	x, err := s.deps.Submissions.DecideWithClassification(r.Context(), chi.URLParam(r, "id"), p.ID.String(),
+		body.Approve, body.Reason, classification)
 	if err != nil {
 		s.submissionError(w, r, err)
 		return

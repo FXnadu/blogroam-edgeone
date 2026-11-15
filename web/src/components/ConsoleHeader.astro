@@ -2,9 +2,10 @@
 /**
  * 管理后台页头（仅由 layouts/ConsoleLayout.astro 使用）
  * ---------------------------------------------------------------------------
- * 与前台 Nav.astro 完全独立：不 import 它、不复用它的类名、不加载它的
- * AccountIsland，也不提供任何进入前台首页的入口——左侧站点标识是纯文字
- * <span>，不是 <a href="/">。页头只承载后台功能标签与后台内部导航。
+ * 与前台 Nav.astro 完全独立：不 import 它、不复用它的布局类名、不加载它的
+ * AccountIsland，也不提供任何进入前台首页的入口——左侧站点标识是纯展示的
+ * <span>，不是 <a href="/">。标识本身与前台共用同一条母形 A 矢量路径
+ * （LOGO_DESIGN.md §6：各场景不出现不同版本），但组件与样式各自独立。
  *
  * 标签全部来自 lib/console-nav.ts 的 CONSOLE_PAGES：新增后台页面或功能区块
  * 只改那一个数组，本组件无需改动。未确认管理员身份时，console.css 会隐藏
@@ -32,8 +33,26 @@ const activePage = findConsolePage(pathname);
   <div class="console-header-inner">
     <div class="console-header-top">
       <div class="console-identity">
-        {/* 纯文字标识，不是链接：后台页头不提供点击进入前台首页的入口。 */}
-        <span class="console-mark" aria-hidden="true">BR</span>
+        {/* 与前台同一枚母形 A 标识（外框 + 6 条 BR 路径，LOGO_DESIGN.md §2/§3）。
+            仍是纯展示的 span，不是链接：后台页头不提供进入前台首页的入口。 */}
+        <span class="console-mark" aria-hidden="true">
+          <svg viewBox="0 0 30 30" width="30" height="30" fill="none" focusable="false">
+            <path d="M12 0H18C24.627 0 30 5.373 30 12V19.5C30 25.299 25.299 30 19.5 30H12C5.373 30 0 24.627 0 18V12C0 5.373 5.373 0 12 0Z" fill="var(--ink)"></path>
+            <g
+              transform="translate(5.5 5.5) scale(0.7916667)"
+              stroke="var(--paper)"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round">
+              <path d="M4.6 5v14"></path>
+              <path d="M4.6 5h3.2a2.7 2.8 0 0 1 0 5.6H4.6"></path>
+              <path d="M4.6 11h3.3a2.7 4 0 0 1 0 8H4.6"></path>
+              <path d="M13 5v14"></path>
+              <path d="M13 5h2.9a2.7 2.8 0 0 1 0 5.6H13"></path>
+              <path d="M17.4 11.3 19.4 19"></path>
+            </g>
+          </svg>
+        </span>
         <span class="console-title">博客漫游 · 管理后台</span>
         <span class="console-badge">内部工作台</span>
       </div>

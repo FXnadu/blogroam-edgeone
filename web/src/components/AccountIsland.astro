@@ -1,7 +1,8 @@
 ---
-// 头部账号态岛屿（UC-04-11）：CSR 调 /api/v1/auth/me 按登录态与 role 渲染。
+// 头部账号态岛屿（UC-04-11）：CSR 调 /api/v1/auth/me 按登录态渲染。
 // 静态外壳默认就渲染「登录」链接——禁用 JS 时也能看到、不报错、不留空白占位；
-// 脚本仅在能确认登录态时才把它替换为账号名 / 退出 / 后台入口。
+// 脚本仅在能确认登录态时才把它替换为账号名 / 退出。
+// 2026-11-15：面向读者的这一端不出现任何后台入口，role 不再参与本组件渲染。
 // 节点由 innerHTML 注入，复用 global.css 的全局类与 CSS 变量，不写组件 <style>。
 ---
 
@@ -11,29 +12,17 @@
 
 <script>
   import { me, logout } from '../lib/auth.ts';
-import { monogramOf } from '../lib/site.ts';
+import { avatarContentHtml, escapeHtml } from '../lib/site.ts';
 
   const slot = document.getElementById('account-slot') as HTMLElement | null;
 
-  /** 同时适用于文本与属性（含引号转义），避免注入到 title 时越界。 */
-  function escapeHtml(value: unknown): string {
-    return String(value ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  }
-
-  /** 已登录态：首字头像（= 账号页入口）+（role=admin 时）后台入口 + 退出按钮。 */
-  function renderSignedIn(name: string, role: string) {
+  /** 已登录态：头像（= 账号页入口）+ 退出按钮。前台不渲染后台入口。 */
+  function renderSignedIn(name: string, avatarUrl?: string) {
     if (!slot) return;
-    const adminLink = role === 'admin' ? `<a href="/admin" class="nav-link">后台</a>` : '';
     // F-04 v0.2：头像即 /account 入口，不额外占头部宽度；title / aria-label
     // 说明可点击。内联补 pointer 与无下划线，避免改动 global.css 的头像样式。
     slot.innerHTML = `
-      <a href="/account" class="account-avatar" title="账号设置：${escapeHtml(name)}，查看与绑定登录方式" aria-label="账号设置：查看与绑定登录方式" style="cursor: pointer; text-decoration: none;">${escapeHtml(monogramOf(name))}</a>
-      ${adminLink}
+      <a href="/account" class="account-avatar" title="个人中心：${escapeHtml(name)}，查看我的博客、关注与账号设置" aria-label="个人中心：查看我的博客、关注与账号设置" style="cursor: pointer; text-decoration: none;">${avatarContentHtml(name, avatarUrl)}</a>
       <button id="account-logout" type="button" class="btn" style="height: 30px; padding: 0 12px; font-size: 12.5px;">退出</button>
     `;
 
@@ -60,7 +49,7 @@ import { monogramOf } from '../lib/site.ts';
     try {
       const user = await me();
       if (user) {
-        renderSignedIn(user.display_name, user.role);
+        renderSignedIn(user.display_name, user.avatar_url);
       }
       // 未登录（401 → null）：保持静态「登录」链接，不做任何改动。
     } catch (err) {

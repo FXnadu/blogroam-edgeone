@@ -1,96 +1,243 @@
 ---
 import Layout from '../layouts/Layout.astro';
 import AccountBindIsland from '../components/AccountBindIsland.astro';
+import FollowingIsland from '../components/FollowingIsland.astro';
+import MyBlogsIsland from '../components/MyBlogsIsland.astro';
+
+// 个人中心：同一页面三个 Tab——我的博客 / 我的关注 / 账号设置。
+// 关注与账号设置直接复用既有岛屿，不复制一份实现。
+// URL 用 ?tab= 记录当前 Tab（blogs / following / account），刷新与分享可还原。
+const tabs = [
+  { id: 'blogs', label: '我的博客' },
+  { id: 'following', label: '我的关注' },
+  { id: 'account', label: '账号设置' },
+];
 ---
 
 <Layout
-  title="账号设置 | 博客漫游"
-  description="把 GitHub 与邮箱绑定到同一个账号；绑定由你主动完成，本站不会根据邮箱自动合并账号。"
+  title="个人中心 | 博客漫游"
+  description="个人中心：我的博客与收录状态、我的关注，以及账号登录方式与密码设置。"
 >
   <header class="hero hero--compact">
-    <h1>账号，<em>你说了算</em>。</h1>
-    <p class="hero-lede">
-      本站没有注册，首次登录即自动建好账号。这里可以把 GitHub 和邮箱<strong>绑定到同一个账号</strong>，之后用任一种方式登录都进同一个账号。
-    </p>
+    <h1>个人中心</h1>
   </header>
 
-  <div style="max-width: 620px;">
-    <!-- 静态说明：不依赖 JS，禁用脚本时也能看懂绑定规则与安全前提。 -->
-    <section class="signin-note" aria-labelledby="account-note-title">
-      <p class="signin-note-kicker">关于登录方式</p>
-      <h2 id="account-note-title" class="signin-note-title">绑定后，两种方式进同一个账号</h2>
-      <ul class="signin-note-list">
-        <li>
-          <strong>绑定由你主动完成。</strong>需要先登录，再验证第二种方式；本站不会根据邮箱悄悄把两个账号合并。
-        </li>
-        <li>
-          <strong>邮箱链接要在当前浏览器点开。</strong>绑定会核对「发起绑定的会话」和「点链接的会话」是不是同一个，换浏览器或退出登录后点开会被拒绝。
-        </li>
-        <li>
-          <strong>一个登录方式只能属于一个账号。</strong>如果它已经绑在别的账号上，这里会明确提示，不会覆盖或抢走那个账号。
-        </li>
-      </ul>
-      <p class="signin-note-foot">
-        已经用两种方式分别建过账号？目前<strong>暂不自动合并历史账号</strong>，避免认领记录、入驻申请等数据被误并；如需处理请联系站点管理员。
-      </p>
-    </section>
-
-    <AccountBindIsland />
+  <div class="pc-tabs" role="tablist" aria-label="个人中心">
+    {tabs.map((tab) => (
+      <button
+        class="pc-tab"
+        type="button"
+        role="tab"
+        id={`pc-tab-${tab.id}`}
+        data-pc-tab={tab.id}
+        aria-controls={`pc-panel-${tab.id}`}
+        aria-selected={tab.id === 'blogs' ? 'true' : 'false'}
+      >
+        {tab.label}
+      </button>
+    ))}
   </div>
 
+  <section
+    class="pc-panel"
+    id="pc-panel-blogs"
+    role="tabpanel"
+    aria-labelledby="pc-tab-blogs"
+    data-pc-panel="blogs"
+  >
+    <MyBlogsIsland />
+  </section>
+
+  <section
+    class="pc-panel pc-panel--following"
+    id="pc-panel-following"
+    role="tabpanel"
+    aria-labelledby="pc-tab-following"
+    data-pc-panel="following"
+    hidden
+  >
+    <div class="following-page">
+      <FollowingIsland />
+    </div>
+  </section>
+
+  <section
+    class="pc-panel"
+    id="pc-panel-account"
+    role="tabpanel"
+    aria-labelledby="pc-tab-account"
+    data-pc-panel="account"
+    hidden
+  >
+    <div class="account-panel">
+      <AccountBindIsland />
+    </div>
+  </section>
+
   <noscript>
+    <style>
+      /* 没有 JS 时 Tab 无法切换：隐藏 Tab 栏，把三块内容按顺序全部展开。 */
+      .pc-tabs { display: none !important; }
+      .pc-panel[hidden] { display: block !important; }
+    </style>
     <div class="state state--error" style="margin-top: 24px;">
       <span class="state-icon">!</span>
-      <p>查看账号状态与发起绑定需要启用 JavaScript；上面的规则说明不受影响。</p>
+      <p>查看我的博客、关注列表与账号状态需要启用 JavaScript。</p>
     </div>
   </noscript>
 </Layout>
 
 <style>
-  /* 页面专属版式（对齐 about.astro 约定：新页面样式不进 global.css）。
-     signin-note 原定义随 global.css v2 配色重写移除（login.astro 已不再使用），
-     本页仍需要，故在 scoped style 内用现行令牌重建。 */
-  .signin-note {
-    margin-top: 28px;
-    padding: 22px 24px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius);
-    background: var(--surface);
-    box-shadow: var(--shadow-sm);
+  .pc-tabs {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    gap: 8px;
+    max-width: 560px;
+    margin: 0 0 22px;
   }
-  .signin-note-kicker {
-    margin: 0 0 6px;
-    font-size: 12px;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--ink-mute);
-  }
-  .signin-note-title {
-    margin: 0 0 14px;
-    font-size: 17px;
-    color: var(--ink);
-  }
-  .signin-note-list {
-    margin: 0;
-    padding-left: 1.2em;
-    display: grid;
-    gap: 10px;
+
+  /* 轮廓语言与登录页 auth-tabs 一致：真变形交给 ::before，文字始终水平。 */
+  .pc-tab {
+    position: relative;
+    isolation: isolate;
+    flex: 1 1 0;
+    height: 40px;
+    padding: 0 12px;
+    border: 0;
+    background: none;
+    font-family: inherit;
     font-size: 14px;
-    line-height: 1.75;
-    color: var(--ink-soft);
+    color: var(--ink-mute);
+    cursor: pointer;
+    transition: color 0.15s ease;
   }
-  .signin-note-list strong {
+
+  .pc-tab::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background: var(--surface-2);
+    border: 1px solid var(--line);
+    border-radius: 13px 11px 12px 10px;
+    transform: skewX(-3deg);
+    transition: background 0.15s ease, border-color 0.15s ease;
+  }
+
+  .pc-tab:nth-child(2)::before {
+    border-radius: 11px 13px 10px 12px;
+    transform: skewX(3deg);
+  }
+
+  .pc-tab:nth-child(3)::before {
+    border-radius: 12px 10px 13px 11px;
+  }
+
+  .pc-tab:hover {
     color: var(--ink);
   }
-  .signin-note-foot {
-    margin: 16px 0 0;
-    padding-top: 14px;
-    border-top: 1px dashed var(--line-strong);
-    font-size: 13px;
-    line-height: 1.7;
-    color: var(--ink-mute);
+
+  .pc-tab[aria-selected='true'] {
+    color: var(--paper);
   }
-  .signin-note-foot strong {
-    color: var(--ink-soft);
+
+  .pc-tab[aria-selected='true']::before {
+    background: var(--ink);
+    border-color: var(--ink);
+  }
+
+  .pc-tab:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .pc-panel[hidden] {
+    display: none;
+  }
+
+  /* 关注 Tab 里没有 hero，标题上边距压小一点，避免首屏空白。 */
+  .pc-panel--following .following-page {
+    padding-top: 2px;
+  }
+
+  .account-panel {
+    max-width: 680px;
+  }
+
+  @media (max-width: 560px) {
+    .pc-tab {
+      height: 38px;
+      padding: 0 6px;
+      font-size: 13.5px;
+    }
   }
 </style>
+
+<script>
+  // Tab 切换：默认按 ?tab= 还原；绑定回跳带 bind 参数时直接落在账号设置。
+  // 切换只改 aria-selected / hidden，并同步 URL（replaceState 不污染返回栈）。
+  const VALID = ['blogs', 'following', 'account'] as const;
+  type TabID = (typeof VALID)[number];
+
+  const tablist = document.querySelector<HTMLElement>('.pc-tabs');
+  const tabEls = Array.from(
+    document.querySelectorAll<HTMLButtonElement>('[data-pc-tab]')
+  );
+  const panelEls = Array.from(
+    document.querySelectorAll<HTMLElement>('[data-pc-panel]')
+  );
+
+  function isTabID(value: string | null): value is TabID {
+    return value !== null && (VALID as readonly string[]).includes(value);
+  }
+
+  function initialTab(): TabID {
+    const params = new URLSearchParams(window.location.search);
+    const requested = params.get('tab');
+    if (isTabID(requested)) return requested;
+    if (params.has('bind') || params.get('ok') === '1') return 'account';
+    return 'blogs';
+  }
+
+  function activate(id: TabID, updateUrl = true) {
+    for (const tab of tabEls) {
+      tab.setAttribute('aria-selected', tab.dataset.pcTab === id ? 'true' : 'false');
+      tab.tabIndex = tab.dataset.pcTab === id ? 0 : -1;
+    }
+    for (const panel of panelEls) {
+      panel.hidden = panel.dataset.pcPanel !== id;
+    }
+    if (!updateUrl) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', id);
+    window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+  }
+
+  tablist?.addEventListener('click', (event) => {
+    const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-pc-tab]');
+    if (!btn) return;
+    const id = btn.dataset.pcTab;
+    if (isTabID(id ?? null)) activate(id as TabID);
+  });
+
+  // 方向键在 Tab 之间移动，Home / End 跳到首尾（WAI-ARIA tabs 惯例）。
+  tablist?.addEventListener('keydown', (event) => {
+    const current = tabEls.findIndex((tab) => tab.getAttribute('aria-selected') === 'true');
+    if (current < 0) return;
+    let next = current;
+    if (event.key === 'ArrowRight') next = (current + 1) % tabEls.length;
+    else if (event.key === 'ArrowLeft') next = (current - 1 + tabEls.length) % tabEls.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = tabEls.length - 1;
+    else return;
+    event.preventDefault();
+    const id = tabEls[next].dataset.pcTab;
+    if (isTabID(id ?? null)) {
+      activate(id as TabID);
+      tabEls[next].focus();
+    }
+  });
+
+  activate(initialTab());
+</script>

@@ -73,12 +73,12 @@ const goals: OpsGoal[] = [
     <h2 class="section-title">当前可观测数据 · GET /api/v1/admin/stats</h2>
     {/* console-page-lede：后台布局的区块说明类（console.css §2），不再借前台 hero 类名。 */}
     <p class="console-page-lede">
-      以下四项是 F-08 §4 定义的基础统计（全量口径），需 <code>role=admin</code> 会话才能读取；它们只是站内当前数值，不代表任何运营目标达标。取不到时明确标注「上线后跟踪」，不填估算值。
+      以下四项是 F-08 §4 定义的基础统计（全量口径），需 <code>role=admin</code> 且从后台入口签发（<code>scope=console</code>）的会话才能读取；它们只是站内当前数值，不代表任何运营目标达标。取不到时明确标注「上线后跟踪」，不填估算值。
     </p>
 
     <div id="ops-stats-note" class="state" style="padding: 30px 24px;">
       <span class="state-icon state-icon--dot"></span>
-      <p id="ops-stats-msg">实时统计需 JavaScript 与管理员（role=admin）会话才能读取；未取到前这四项标注「上线后跟踪」，不填任何估算值。</p>
+      <p id="ops-stats-msg">实时统计需 JavaScript 与后台入口签发的管理员会话（role=admin / scope=console）才能读取；未取到前这四项标注「上线后跟踪」，不填任何估算值。</p>
     </div>
     <div id="ops-stats" class="blog-grid" style="display: none; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));"></div>
 
@@ -121,6 +121,7 @@ const goals: OpsGoal[] = [
 
 <script>
   import { me } from '../lib/auth.ts';
+  import { escapeHtml } from '../lib/site.ts';
   import { getStats, AdminError } from '../lib/admin.ts';
   import { resolveConsoleAccess } from '../lib/console-access.ts';
   import type { AdminStats } from '../lib/admin.ts';
@@ -128,15 +129,6 @@ const goals: OpsGoal[] = [
   const noteEl = document.getElementById('ops-stats-note') as HTMLElement | null;
   const msgEl = document.getElementById('ops-stats-msg') as HTMLElement | null;
   const statsEl = document.getElementById('ops-stats') as HTMLElement | null;
-
-  function escapeHtml(value: unknown): string {
-    return String(value ?? '')
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  }
 
   /** 用明确文案替代空表；未取到数字时一律说明「上线后跟踪」。 */
   function showNote(text: string, kind: 'info' | 'error' = 'info') {
@@ -190,8 +182,8 @@ const goals: OpsGoal[] = [
       showNote('尚未登录：GET /api/v1/admin/stats 需要管理员会话。请使用管理员账号登录后查看实时统计；在此之前这四项标注「上线后跟踪」。');
       return;
     }
-    if (user.role !== 'admin') {
-      showNote(`当前账号 ${user.display_name}（role=${user.role}）不是管理员，无权读取统计；这四项标注「上线后跟踪」。请使用管理员账号登录。`);
+    if (user.role !== 'admin' || user.scope !== 'console') {
+      showNote(`当前账号 ${user.display_name} 不是从后台入口签发的管理员会话，无权读取统计；这四项标注「上线后跟踪」。请使用管理员账号在后台登录。`);
       return;
     }
 

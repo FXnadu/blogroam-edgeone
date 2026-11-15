@@ -46,6 +46,10 @@ func (s *server) cacheMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		// 白名单端点目前都是无状态公开读，但显式声明 Vary，避免任何中间缓存
+		// 把带会话 cookie 的响应发给别的用户。若将来有人往白名单里加用户态
+		// 字段，必须同步调整 cacheKey 与本中间件的位置，否则会串号。
+		w.Header().Set("Vary", "Cookie")
 		key := cacheKey(r)
 		if body, ok := s.deps.Cache.Get(key); ok {
 			logger().Info("http_cache_hit", "request_id", requestIDOf(r),
@@ -75,7 +79,7 @@ func (s *server) cacheMiddleware(next http.Handler) http.Handler {
 func cacheKey(r *http.Request) string {
 	q := r.URL.Query()
 	parts := make([]string, 0, 4)
-	for _, name := range []string{"cursor", "limit", "q", "tag"} { // 字典序 = 排序
+	for _, name := range []string{"cursor", "limit", "q", "tag", "type"} { // 字典序 = 排序
 		if v := strings.TrimSpace(q.Get(name)); v != "" {
 			parts = append(parts, name+"="+v)
 		}
@@ -83,7 +87,8 @@ func cacheKey(r *http.Request) string {
 	return r.Method + " " + r.URL.Path + "?" + strings.Join(parts, "&")
 }
 
-// cacheTags 登记失效标签：path:<类> + day:<今天> + tag:<原样 tag>（如有）。
+// cacheTags 登记失效标签：path:<类> + day:<今天> + tag:<原样 tag>（如有）
+// + type:<博客自填类型>（如有，迁移 0010）。
 func cacheTags(r *http.Request) []string {
 	class := "blogs"
 	switch {
@@ -95,6 +100,9 @@ func cacheTags(r *http.Request) []string {
 	tags := []string{"path:" + class, "day:" + time.Now().In(cst).Format("2006-01-02")}
 	if tag := strings.TrimSpace(r.URL.Query().Get("tag")); tag != "" {
 		tags = append(tags, "tag:"+tag)
+	}
+	if typ := strings.TrimSpace(r.URL.Query().Get("type")); typ != "" {
+		tags = append(tags, "type:"+typ)
 	}
 	return tags
 }

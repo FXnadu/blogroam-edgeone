@@ -36,6 +36,17 @@ async function mockFetch<T>(path: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+/** 带 HTTP 状态码的接口错误，供调用方区分限流（429）等可预期失败。 */
+export class ApiError extends Error {
+  status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
 // apiFetch 是唯一出口：真实走 /api/v1/*（契约 X-01 v1.0），mock 走
 // web/public/mock/*.json（与 testdata/api/v1/ 同源的共享样例）。
 async function apiFetch<T>(path: string): Promise<T> {
@@ -54,7 +65,7 @@ async function apiFetch<T>(path: string): Promise<T> {
     } catch {
       // 非 JSON 错误体，保留默认文案
     }
-    throw new Error(message);
+    throw new ApiError(message, res.status);
   }
   return res.json() as Promise<T>;
 }
@@ -80,10 +91,17 @@ export async function searchArticles(
   return apiFetch<SearchResponse>(`/api/v1/search?${params.toString()}`);
 }
 
-export async function fetchBlogs(cursor: string | null = null, tag: string = '', limit: number = 30): Promise<BlogsResponse> {
+/** tag = 文章派生标签；blogType = 博客自填类型（两套数据源，可叠加，F-2.5 v0.3）。 */
+export async function fetchBlogs(
+  cursor: string | null = null,
+  tag: string = '',
+  limit: number = 30,
+  blogType: string = ''
+): Promise<BlogsResponse> {
   const params = new URLSearchParams();
   if (cursor) params.set('cursor', cursor);
   if (tag) params.set('tag', tag);
+  if (blogType) params.set('type', blogType);
   params.set('limit', String(limit));
   return apiFetch<BlogsResponse>(`/api/v1/blogs?${params.toString()}`);
 }

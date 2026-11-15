@@ -29,9 +29,6 @@ const clauses = [
 >
   <header class="hero hero--compact">
     <h1>隐私<em>政策</em></h1>
-    <p class="hero-lede">
-      这一页说清楚：我们保存你的哪些信息、为什么保存、哪些会被公开、留多久，以及你想删掉的时候可以怎么办。本站没有广告脚本，也不做访问统计——所以这份文档比同类站点的短一些。
-    </p>
     <p class="legal-meta">
       <span>最后更新 {lastUpdated}</span>
       <span aria-hidden="true">·</span>
@@ -94,7 +91,8 @@ const clauses = [
       <ol class="legal-list">
         <li>GitHub 用户 ID——一串数字，稳定且不随你改用户名变化，用来认出「还是同一个人」。</li>
         <li>邮箱地址——来自 GitHub 验证过的邮箱，或你自己在登录时填的地址；存库前统一转成小写。</li>
-        <li>显示名——取自 GitHub 昵称。</li>
+        <li>显示名——取自 GitHub 昵称，或你自己在账号页设置的名字。</li>
+        <li>头像链接——只在绑定 GitHub 时由 GitHub 公开资料带回，本站不提供手动填写入口。只保存这个 URL，不下载、不转存图片文件；没有头像或图片加载失败时用显示名首字。</li>
         <li>账号角色与状态、创建时间、最近一次登录时间。</li>
       </ol>
       <p class="legal-body"><strong>你提交的内容</strong></p>
@@ -121,7 +119,7 @@ const clauses = [
       </ol>
       <div class="legal-note">
         <p>
-          明确不收集：密码（本站没有）、GitHub 访问令牌（用完即弃）、头像（本站不提供头像上传，卡片上的图标是博客自己的站点图标）、手机号、身份证件、地理位置、通讯录。
+          明确不收集：密码明文（只存单向哈希）、GitHub 访问令牌（用完即弃）、头像图片文件（只存你填写的图片链接，图片由该地址的托管方提供）、手机号、身份证件、地理位置、通讯录。
         </p>
       </div>
     </section>

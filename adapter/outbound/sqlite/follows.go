@@ -106,7 +106,7 @@ func (r *Repository) ListFollowing(ctx context.Context, userID model.UserID, q f
 
 	sqlBuf := `
 SELECT f.state_changed_at,
-       b.id, b.name, b.site_url, b.status, b.description, b.icon_url,
+       b.id, b.no, b.name, b.site_url, b.status, b.description, b.icon_url,
        b.last_success_at, b.created_at,
        a.id, a.title, a.url, a.published_at
 FROM user_blog_states f
@@ -138,6 +138,7 @@ WHERE f.user_id = ? AND f.state = 'following'`
 		var (
 			followedAt int64
 			b          model.Blog
+			no         sql.NullInt64
 			desc       sql.NullString
 			icon       sql.NullString
 			lastOK     sql.NullInt64
@@ -147,10 +148,11 @@ WHERE f.user_id = ? AND f.state = 'following'`
 			url        sql.NullString
 			published  sql.NullInt64
 		)
-		if err := rows.Scan(&followedAt, &b.ID, &b.Name, &b.SiteURL, &b.Status,
+		if err := rows.Scan(&followedAt, &b.ID, &no, &b.Name, &b.SiteURL, &b.Status,
 			&desc, &icon, &lastOK, &created, &articleID, &title, &url, &published); err != nil {
 			return nil, fmt.Errorf("scan following row: %w", err)
 		}
+		b.No = no.Int64
 		b.Description = desc.String
 		b.IconURL = icon.String
 		b.LastSuccessAt = lastOK.Int64
@@ -173,7 +175,7 @@ WHERE f.user_id = ? AND f.state = 'following'`
 }
 
 // FollowingArticles 返回关注更新流一页：只含当前用户关注的博客，
-// 按发布时间倒序、复合 cursor 翻页，排除 offline 源。
+// 按发布时间倒序、复合 cursor 翻页，排除 offline 源；q.BlogID 非空时只看该博客。
 func (r *Repository) FollowingArticles(ctx context.Context, userID model.UserID, q follow.PageQuery) ([]*model.Article, error) {
 	limit := clampPageLimit(q.Limit)
 
@@ -184,6 +186,10 @@ JOIN blogs b ON b.id = a.blog_id
 WHERE b.status != 'offline'`
 	args := make([]any, 0, 5)
 	args = append(args, userID)
+	if q.BlogID != "" {
+		sqlBuf += ` AND a.blog_id = ?`
+		args = append(args, q.BlogID)
+	}
 	if at, id, ok := port.DecodeCursor(q.Cursor); ok {
 		sqlBuf += ` AND (a.published_at < ? OR (a.published_at = ? AND a.id < ?))`
 		args = append(args, at, at, id)

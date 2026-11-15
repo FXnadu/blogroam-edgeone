@@ -25,6 +25,10 @@ type Config struct {
 	DBPath string
 	// LogLevel slog 日志级别（X-05：LOG_LEVEL；取值见 X-03 §3）。
 	LogLevel string
+	// HTTPHost serve 监听主机（X-05：HTTP_HOST）。默认只绑本机回环，
+	// 由同机 Caddy 反代对外，避免绕过反代直连后端端口导致 XFF 伪造 /
+	// 安全响应头与 HTTPS 全部失效。跨机反代时才显式设为 0.0.0.0。
+	HTTPHost string
 	// HTTPPort serve 监听端口（X-05：HTTP_PORT；Caddy 反代目标）。
 	HTTPPort string
 	// MigrationsDir 版本化迁移脚本目录（X-05：MIGRATIONS_DIR；X-02 §5）。
@@ -148,6 +152,7 @@ func (c *Config) SmtpConfigured() bool {
 const (
 	DefaultDBPath        = "data/blogroam.db"
 	DefaultLogLevel      = "info"
+	DefaultHTTPHost      = "127.0.0.1"
 	DefaultHTTPPort      = "8090"
 	DefaultMigrationsDir = "migrations"
 
@@ -278,6 +283,7 @@ func Load() (*Config, error) {
 	return &Config{
 		DBPath:        get("DB_PATH", DefaultDBPath),
 		LogLevel:      get("LOG_LEVEL", DefaultLogLevel),
+		HTTPHost:      get("HTTP_HOST", DefaultHTTPHost),
 		HTTPPort:      get("HTTP_PORT", DefaultHTTPPort),
 		MigrationsDir: get("MIGRATIONS_DIR", DefaultMigrationsDir),
 

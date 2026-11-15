@@ -94,6 +94,22 @@ func authError(err error) (status int, code, message string) {
 		return http.StatusConflict, "E-04-16", "该登录方式已属于另一个账号，无法绑定"
 	case errors.Is(err, account.ErrBindAlready):
 		return http.StatusConflict, "E-04-17", "当前账号已绑定该登录方式，无需重复绑定"
+	// F-04 v0.6 密码登录：统一 401 文案防枚举；弱密码 400；改密旧密码错 403。
+	case errors.Is(err, account.ErrPasswordLogin):
+		return http.StatusUnauthorized, "E-04-18", "邮箱或密码不正确"
+	case errors.Is(err, account.ErrPasswordWeak):
+		return http.StatusBadRequest, "E-04-19", "密码长度需在 8 到 72 字节之间"
+	case errors.Is(err, account.ErrPasswordWrong):
+		return http.StatusForbidden, "E-04-20", "当前密码不正确；忘记密码可先用邮箱验证码登录，再到账号设置重设"
+	// F-04 v0.7 账号资料：昵称空 / 超 40 字符 / 含控制字符。
+	case errors.Is(err, account.ErrDisplayNameInvalid):
+		return http.StatusBadRequest, "E-04-21", "昵称需为 1 到 40 个字符"
+	// 2026-11-15 入口隔离：管理员不能在前台登录 / 普通账号不能从后台登录。
+	// 前台错误文案刻意不提「后台」，读者端对后台零提及。
+	case errors.Is(err, account.ErrReaderScopeForbidden):
+		return http.StatusForbidden, "E-04-22", "该账号不支持在此登录"
+	case errors.Is(err, account.ErrConsoleScopeForbidden):
+		return http.StatusForbidden, "E-04-23", "该账号没有后台权限，请改用管理员账号登录"
 	default:
 		return http.StatusInternalServerError, "E-90-02", "服务内部错误，请稍后重试"
 	}
@@ -167,7 +183,10 @@ func (s *server) handleGitHubStart(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	authURL, err := uc.GitHubStart(r.Context(), r.URL.Query().Get("redirect_to"))
+	q := r.URL.Query()
+	// scope 只接受 reader / console，非法或缺失由用例层收敛为 reader。
+	// 后台登录页显式带 scope=console，并把落点固定在 /admin。
+	authURL, err := uc.GitHubStartFor(r.Context(), q.Get("redirect_to"), model.SessionScope(q.Get("scope")))
 	if err != nil {
 		s.writeAuthError(w, r, err)
 		return
@@ -213,10 +232,11 @@ func (s *server) handleMagicLink(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Email      string `json:"email"`
 		RedirectTo string `json:"redirect_to"`
+		Scope      string `json:"scope"`
 	}
 	// 非法 / 空 body 统一落到邮箱格式校验（E-04-05），不泄露解析细节。
 	_ = json.NewDecoder(r.Body).Decode(&req)
-	if err := uc.RequestMagicLink(r.Context(), req.Email, req.RedirectTo); err != nil {
+	if err := uc.RequestMagicLinkFor(r.Context(), req.Email, req.RedirectTo, model.SessionScope(req.Scope)); err != nil {
 		s.writeAuthError(w, r, err)
 		return
 	}
@@ -276,6 +296,63 @@ func (s *server) handleMagicLinkVerifyCode(w http.ResponseWriter, r *http.Reques
 	})
 }
 
+// ---- POST /api/v1/auth/password/login（F-04 v0.6）----
+
+// handlePasswordLogin 是「邮箱 + 密码」登录入口（XHR，成功 200 JSON + Set-Cookie，
+// 跳转由前端执行；与 verify-code 同形态）。失败一律 401 E-04-18 统一文案。
+func (s *server) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
+	uc, ok := s.authUC(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Email      string `json:"email"`
+		Password   string `json:"password"`
+		RedirectTo string `json:"redirect_to"`
+		Scope      string `json:"scope"`
+	}
+	// 非法 / 空 body 统一落到邮箱格式校验（E-04-05），不泄露解析细节。
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	res, err := uc.LoginPasswordFor(r.Context(), req.Email, req.Password, req.RedirectTo, model.SessionScope(req.Scope))
+	if err != nil {
+		s.writeAuthError(w, r, err)
+		return
+	}
+	s.setSessionCookie(w, uc, res)
+	r = r.WithContext(WithPrincipal(r.Context(), res.Principal))
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"ok":          true,
+		"redirect_to": res.RedirectTo,
+	})
+}
+
+// ---- POST /api/v1/auth/password（F-04 v0.6，需登录）----
+
+// handlePasswordSet 是设置 / 修改密码入口：首次设置不需要旧密码（登录会话
+// 即证明）；修改必须校验旧密码（防会话被盗后静默换密）。成功 200 {"ok":true}。
+func (s *server) handlePasswordSet(w http.ResponseWriter, r *http.Request) {
+	uc, ok := s.authUC(w, r)
+	if !ok {
+		return
+	}
+	p, err := s.currentPrincipal(r, uc)
+	if err != nil {
+		s.writeAuthError(w, r, account.ErrBindForbidden)
+		return
+	}
+	var req struct {
+		CurrentPassword string `json:"current_password"`
+		NewPassword     string `json:"new_password"`
+	}
+	// 非法 / 空 body 统一落到新密码强度校验（E-04-19），不泄露解析细节。
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	if err := uc.SetPassword(r.Context(), p.ID.String(), req.CurrentPassword, req.NewPassword); err != nil {
+		s.writeAuthError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})
+}
+
 // ---- GET /api/v1/auth/me ----
 
 func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
@@ -292,11 +369,47 @@ func (s *server) handleMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"id":           p.ID.String(),
 		"display_name": p.DisplayName,
-		"role":         string(p.Role),
+		// F-04 v0.9：头像外链；空串由前端回落昵称首字。本站不存图片文件。
+		"avatar_url": p.AvatarURL,
+		"role":       string(p.Role),
+		// 会话签发入口（reader / console）：后台门控据此判定，role 不再是唯一依据。
+		"scope": string(account.NormalizeScope(p.Scope)),
 		// F-04 v0.2：账号页据此决定展示哪种绑定入口；仅返回本人信息。
 		"email":      p.Email,
 		"has_github": p.HasGitHub,
 		"has_email":  p.HasEmail,
+		// F-04 v0.6：账号页据此决定展示「设置 / 修改密码」入口。
+		"has_password": p.HasPassword,
+	})
+}
+
+// ---- PATCH /api/v1/auth/me（F-04 v0.7，需登录）----
+
+// handleUpdateMe 修改当前账号昵称。昵称首字是头像的兜底显示（有 GitHub 头像时
+// 仍显示 GitHub 头像，v0.10 起不再接受用户手动填写头像），改完直接回传新值。
+func (s *server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
+	uc, ok := s.authUC(w, r)
+	if !ok {
+		return
+	}
+	p, err := s.currentPrincipal(r, uc)
+	if err != nil {
+		s.writeAuthError(w, r, account.ErrBindForbidden)
+		return
+	}
+	var req struct {
+		DisplayName string `json:"display_name"`
+	}
+	// 非法 / 空 body 统一落到昵称校验（E-04-21），不泄露解析细节。
+	_ = json.NewDecoder(r.Body).Decode(&req)
+	name, err := uc.UpdateDisplayName(r.Context(), p.ID.String(), req.DisplayName)
+	if err != nil {
+		s.writeAuthError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"ok":           true,
+		"display_name": name,
 	})
 }
 
