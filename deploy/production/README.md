@@ -97,7 +97,7 @@ curl -sS https://blogroam.sumora.cn/no-such-page | grep -q '这个地址没有�
 curl -sS -o /dev/null -w '%{http_code}\n' https://blogroam.sumora.cn/terms/            # 200（多页目录未被误判）
 journalctl -u blogfeed-serve -n 50 --no-pager   # 无 panic / 无 config.Load 报错
 systemctl list-timers blogfeed-crawl.timer blogfeed-backup.timer
-sudo -u blogroam /usr/local/bin/blogfeed migrate status
+sudo -u blogroam /usr/local/bin/blogfeed migrate status      # 库落后于二进制时列出待应用迁移并以 1 退出（X-05 §6）
 sudo -u blogroam bash /opt/blogroam/deploy/backup.sh          # 生成快照
 sudo -u blogroam bash /opt/blogroam/deploy/restore-check.sh <快照路径>
 ```

@@ -230,3 +230,23 @@ func (db *DB) CurrentVersion(ctx context.Context) (int, error) {
 func (db *DB) AppliedMigrations(ctx context.Context) (map[int]string, error) {
 	return db.applied(ctx)
 }
+
+// PendingMigrations 返回目录里存在、库里还没有的迁移（版本 → 名称），
+// 与 AppliedMigrations 对称。
+func (db *DB) PendingMigrations(ctx context.Context, dir string) (map[int]string, error) {
+	migrations, err := LoadMigrations(dir)
+	if err != nil {
+		return nil, err
+	}
+	applied, err := db.applied(ctx)
+	if err != nil {
+		return nil, err
+	}
+	pending := map[int]string{}
+	for _, m := range migrations {
+		if _, ok := applied[m.Version]; !ok {
+			pending[m.Version] = m.Name
+		}
+	}
+	return pending, nil
+}

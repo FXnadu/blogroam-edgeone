@@ -177,7 +177,7 @@ func handlePlaceholder(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeError(w, r, http.StatusNotImplemented, "E-90-01",
-		"端点尚未实现：契约见 X-01 v1.5，本响应为骨架占位",
+		"端点尚未实现：契约见 X-01，本响应为骨架占位",
 		map[string]any{"task": task, "contract": "docs/横切/X-01-API契约.md"})
 }
 

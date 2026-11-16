@@ -21,6 +21,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +35,9 @@ type Migrator interface {
 	MigrateDown(ctx context.Context, dir string, toVersion int) ([]int, error)
 	CurrentVersion(ctx context.Context) (int, error)
 	AppliedMigrations(ctx context.Context) (map[int]string, error)
+	// PendingMigrations 返回 dir 中尚未应用的迁移（版本 → 名称），用于揭示
+	// 「库落后于代码」；只列已应用版本会让落后的库看起来一切正常。
+	PendingMigrations(ctx context.Context, dir string) (map[int]string, error)
 	// Backup 生成 WAL 一致性快照（VACUUM INTO；X-05 §4）。
 	Backup(ctx context.Context, target string) error
 }
@@ -182,20 +186,51 @@ func runMigrate(ctx context.Context, args []string, d Deps) error {
 		if err != nil {
 			return err
 		}
+		pending, err := d.DB.PendingMigrations(ctx, d.MigrationsDir)
+		if err != nil {
+			return err
+		}
 		cur, err := d.DB.CurrentVersion(ctx)
 		if err != nil {
 			return err
 		}
-		for v := 1; v <= cur; v++ {
+		for _, v := range sortedVersions(applied) {
 			fmt.Printf("  %04d  %s\n", v, applied[v])
 		}
 		fmt.Printf("当前版本：%d（目录 %s）\n", cur, d.MigrationsDir)
-		return nil
+		if len(pending) == 0 {
+			fmt.Println("已与迁移目录一致。")
+			return nil
+		}
+		fmt.Printf("\n待应用（目录比库新 %d 条）：\n", len(pending))
+		for _, v := range sortedVersions(pending) {
+			fmt.Printf("  %04d  %s\n", v, pending[v])
+		}
+		return fmt.Errorf("库落后于代码：%s 未应用，先跑 blogfeed migrate up", versionList(pending))
 
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		return fmt.Errorf("migrate 需要 up | down [to] | status")
 	}
+}
+
+// sortedVersions 把版本 → 名称映射的键升序排出，供 status 稳定输出。
+func sortedVersions(m map[int]string) []int {
+	versions := make([]int, 0, len(m))
+	for v := range m {
+		versions = append(versions, v)
+	}
+	sort.Ints(versions)
+	return versions
+}
+
+// versionList 形如 0016、0017，用于点出待应用版本。
+func versionList(m map[int]string) string {
+	parts := make([]string, 0, len(m))
+	for _, v := range sortedVersions(m) {
+		parts = append(parts, fmt.Sprintf("%04d", v))
+	}
+	return strings.Join(parts, "、")
 }
 
 // runAddSource 手动加源（F-8.1：不含**文章 tag**；CLI 不提供博客自填分类入参，

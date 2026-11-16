@@ -58,7 +58,7 @@ func Authenticate(uc *account.UseCase) func(http.Handler) http.Handler {
 func (s *server) authUC(w http.ResponseWriter, r *http.Request) (*account.UseCase, bool) {
 	if s.deps.Account == nil {
 		writeError(w, r, http.StatusNotImplemented, "E-90-01",
-			"端点尚未实现：契约见 X-01 v1.0，本响应为骨架占位",
+			"端点尚未实现：契约见 X-01，本响应为骨架占位",
 			map[string]any{"task": "T-2.1", "contract": "docs/横切/X-01-API契约.md"})
 		return nil, false
 	}

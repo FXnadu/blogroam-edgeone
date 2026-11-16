@@ -77,15 +77,16 @@ func newTestEnv(t *testing.T, verify func(string) (bool, error)) *testEnv {
 	disc := fakeDiscoverer{verify: verify}
 	uc := health.New(repo, nil, nil, disc, 5, clk)
 	d := Deps{
-		Logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
-		DB:       db,
-		Sources:  repo,
-		Guard:    fakeGuard{},
-		NewID:    func() string { return "new-id" },
-		Now:      clk.Now,
-		Health:   uc,
-		Verifier: disc,
-		Admin:    repo,
+		MigrationsDir: dir,
+		Logger:        slog.New(slog.NewTextHandler(io.Discard, nil)),
+		DB:            db,
+		Sources:       repo,
+		Guard:         fakeGuard{},
+		NewID:         func() string { return "new-id" },
+		Now:           clk.Now,
+		Health:        uc,
+		Verifier:      disc,
+		Admin:         repo,
 	}
 	return &testEnv{db: db, repo: repo, deps: d}
 }
@@ -105,6 +106,47 @@ func captureStdout(t *testing.T, fn func() error) (string, error) {
 	out, _ := io.ReadAll(r)
 	_ = r.Close()
 	return string(out), runErr
+}
+
+// ---- migrate status：库落后于目录必须报出来 ----
+// 曾经只按 1..当前版本 打印已应用迁移，开发机停在 0015 而代码已到 0017 时
+// status 仍显示「一切正常」，据此判断分类行为会读到老 schema。
+
+func TestMigrateStatusRevealsPending(t *testing.T) {
+	ctx := context.Background()
+	env := newTestEnv(t, nil)
+	dir := env.deps.MigrationsDir
+	status := func() (string, error) {
+		return captureStdout(t, func() error { return Run(ctx, []string{"migrate", "status"}, env.deps) })
+	}
+
+	out, err := status()
+	if err != nil || !strings.Contains(out, "已与迁移目录一致") {
+		t.Fatalf("全应用时应报一致且 0 退出：err=%v\n%s", err, out)
+	}
+
+	if _, err := env.db.MigrateDown(ctx, dir, 15); err != nil {
+		t.Fatalf("migrate down 15: %v", err)
+	}
+	out, err = status()
+	if err == nil {
+		t.Fatalf("有迁移待应用时 status 必须非零退出：\n%s", out)
+	}
+	for _, want := range []string{"待应用", "0016", "merge_blog_classification", "0017", "hot_path_indexes"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("status 输出缺 %q：\n%s", want, out)
+		}
+	}
+	if !strings.Contains(err.Error(), "库落后于代码") {
+		t.Errorf("错误应点出落后的版本，实际：%v", err)
+	}
+
+	if _, err := env.db.MigrateUp(ctx, dir); err != nil {
+		t.Fatalf("migrate up: %v", err)
+	}
+	if out, err = status(); err != nil || !strings.Contains(out, "已与迁移目录一致") {
+		t.Fatalf("补齐后应回到一致：err=%v\n%s", err, out)
+	}
 }
 
 func mustSaveSource(t *testing.T, env *testEnv, s *model.Source) {
