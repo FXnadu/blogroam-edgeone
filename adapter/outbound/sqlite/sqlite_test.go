@@ -225,12 +225,12 @@ func TestMigrateDownAndUpAgain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("migrate down: %v", err)
 	}
-	// 全量回滚应包含 [17 16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1]。
-	if len(ran) != 17 || ran[0] != 17 || ran[1] != 16 || ran[2] != 15 || ran[3] != 14 ||
-		ran[4] != 13 || ran[5] != 12 || ran[6] != 11 || ran[7] != 10 || ran[8] != 9 ||
-		ran[9] != 8 || ran[10] != 7 || ran[11] != 6 || ran[12] != 5 || ran[13] != 4 ||
-		ran[14] != 3 || ran[15] != 2 || ran[16] != 1 {
-		t.Fatalf("down rolled back %v, want [17 16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1]", ran)
+	// 全量回滚应包含 [18 17 16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1]。
+	if len(ran) != 18 || ran[0] != 18 || ran[1] != 17 || ran[2] != 16 || ran[3] != 15 ||
+		ran[4] != 14 || ran[5] != 13 || ran[6] != 12 || ran[7] != 11 || ran[8] != 10 ||
+		ran[9] != 9 || ran[10] != 8 || ran[11] != 7 || ran[12] != 6 || ran[13] != 5 ||
+		ran[14] != 4 || ran[15] != 3 || ran[16] != 2 || ran[17] != 1 {
+		t.Fatalf("down rolled back %v, want [18 17 16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1]", ran)
 	}
 	var n int
 	_ = db.Read().QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='articles'").Scan(&n)
@@ -256,10 +256,10 @@ func TestMigration0016MergesBlogTypeIntoTags(t *testing.T) {
 	ctx := context.Background()
 	dir := filepath.Join("..", "..", "..", "migrations")
 
-	// 回到 0015（0017 索引与 0016 合并一并回滚），准备包含旧主类型的真实存量数据。
+	// 回到 0015（0018 归属、0017 索引与 0016 合并一并回滚），准备包含旧主类型的真实存量数据。
 	rolled, err := db.MigrateDown(ctx, dir, 15)
-	if err != nil || len(rolled) != 2 || rolled[0] != 17 || rolled[1] != 16 {
-		t.Fatalf("down 0016 = %v / %v", rolled, err)
+	if err != nil || len(rolled) != 3 || rolled[0] != 18 || rolled[1] != 17 || rolled[2] != 16 {
+		t.Fatalf("down 0018..0016 = %v / %v", rolled, err)
 	}
 	seedUser(t, db, "u1")
 	blogCases := []struct {
@@ -300,8 +300,8 @@ func TestMigration0016MergesBlogTypeIntoTags(t *testing.T) {
 	}
 
 	applied, err := db.MigrateUp(ctx, dir)
-	if err != nil || len(applied) != 2 || applied[0] != 16 || applied[1] != 17 {
-		t.Fatalf("up 0016..0017 = %v / %v", applied, err)
+	if err != nil || len(applied) != 3 || applied[0] != 16 || applied[1] != 17 || applied[2] != 18 {
+		t.Fatalf("up 0016..0018 = %v / %v", applied, err)
 	}
 	assertBlogTags := func() {
 		t.Helper()
@@ -346,8 +346,8 @@ func TestMigration0016MergesBlogTypeIntoTags(t *testing.T) {
 	}
 	assertBlogTags()
 	var version int
-	if err := db.Read().QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&version); err != nil || version != 17 {
-		t.Fatalf("最终迁移版本 = %d / %v, want 17", version, err)
+	if err := db.Read().QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&version); err != nil || version != 18 {
+		t.Fatalf("最终迁移版本 = %d / %v, want 18", version, err)
 	}
 }
 

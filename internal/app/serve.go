@@ -138,7 +138,7 @@ func RunServe() error {
 	claimStore := sqlite.NewClaimStore(db)
 	submissionStore := sqlite.NewSubmissionStore(db)
 	claimUC := claim.New(claimStore, probe, notifyUC, idgen.New, clk)
-	submissionUC := submission.New(submissionStore, probe, notifyUC, idgen.New, clk)
+	submissionUC := submission.New(submissionStore, probe, probe, notifyUC, idgen.New, clk)
 	healthUC := health.New(repo, notifyUC, bus, probe, cfg.SourceFailureThreshold, clk)
 	// F-13 / F-14：关注与隐藏共用同一张 user_blog_states（C-16），因此两个
 	// 用例注入同一个 repo；写操作在仓储层收敛到同一对 SetState / ClearState。
@@ -387,8 +387,9 @@ func runAuthPurgeLoop(ctx context.Context, store *sqlite.AccountStore,
 // ---- serve 唯一的 feed 外呼适配器（T-4.1 / T-4.3 / T-4.5 / T-5.1）----------
 
 // feedProbe 同时满足 health.FeedDiscoverer / submission.FeedChecker /
-// claim.ChallengeVerifier，全部复用组合根注入的同一个 *rss.Client（不另建
-// http.Client）。核心用例只依赖窄端口、不发网络；外呼策略集中在这里。
+// submission.ChallengeVerifier / claim.ChallengeVerifier，全部复用组合根注入的
+// 同一个 *rss.Client（不另建 http.Client）。核心用例只依赖窄端口、不发网络；
+// 外呼策略集中在这里。
 type feedProbe struct {
 	client *rss.Client
 	repo   *sqlite.Repository
@@ -520,18 +521,39 @@ func (p *feedProbe) VerifyChallenge(ctx context.Context, blogID, method, challen
 	if !found {
 		return false, fmt.Errorf("claim: 目标博客 %s 不存在", blogID)
 	}
+	return p.verifyOwnershipAt(ctx, src.SiteURL, src.FeedURL, method, challenge)
+}
+
+// VerifyOwnership 是入驻侧的归属校验入口（F-06 §7）：申请通过前博客还不存在，
+// 没有 source 行可解析，只能按 submissions 里的 site_url / feed_url 直接判定。
+// 判定口径与认领完全一致，两条链路共用 verifyOwnershipAt。
+func (p *feedProbe) VerifyOwnership(ctx context.Context, siteURL, feedURL, method, challenge string) (bool, error) {
+	return p.verifyOwnershipAt(ctx, siteURL, feedURL, method, challenge)
+}
+
+// verifyOwnershipAt 按方式抓取并比对 challenge。目标地址一律先过 SSRF 白名单：
+// 认领侧的源虽在加源时校验过，入驻侧的 URL 却可能被 PATCH 改写（Patch 不跑
+// 自动检查），不在这里拦就等于给服务端开了一条可控外呼。
+func (p *feedProbe) verifyOwnershipAt(ctx context.Context, siteURL, feedURL, method, challenge string) (bool, error) {
 	if strings.TrimSpace(challenge) == "" {
 		return false, nil
 	}
+	target := strings.TrimSpace(feedURL)
+	if method == "meta_tag" {
+		target = strings.TrimSpace(siteURL)
+	}
+	if _, err := p.client.Guard().CheckRawURL(target); err != nil {
+		return false, err
+	}
 	switch method {
 	case "meta_tag":
-		res, err := p.client.Fetch(ctx, src.SiteURL, rss.Validators{})
+		res, err := p.client.Fetch(ctx, target, rss.Validators{})
 		if err != nil {
 			return false, err
 		}
 		return !res.NotModified && strings.Contains(string(res.Body), challenge), nil
 	default: // rss_challenge（认领默认方式）
-		res, err := p.client.Fetch(ctx, src.FeedURL, rss.Validators{})
+		res, err := p.client.Fetch(ctx, target, rss.Validators{})
 		if err != nil {
 			return false, err
 		}

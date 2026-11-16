@@ -8,8 +8,6 @@ package claim
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -152,13 +150,8 @@ func CanOperateBlog(claimed bool, owner string, p *model.Principal) bool {
 }
 
 // NewChallenge 生成一次性随机验证码（C-10：crypto/rand，解除后重新生成）。
-func NewChallenge() string {
-	var b [16]byte
-	if _, err := rand.Read(b[:]); err != nil {
-		panic("claim: crypto/rand unavailable: " + err.Error())
-	}
-	return "BR-" + hex.EncodeToString(b[:])
-}
+// 格式与入驻归属验证共用 model 的单一定义，避免两条链路各自漂移。
+func NewChallenge() string { return model.NewChallengeToken() }
 
 // UseCase 是认领用例（组合根装配）。
 type UseCase struct {

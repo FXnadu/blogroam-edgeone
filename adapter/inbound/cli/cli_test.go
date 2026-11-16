@@ -132,7 +132,8 @@ func TestMigrateStatusRevealsPending(t *testing.T) {
 	if err == nil {
 		t.Fatalf("有迁移待应用时 status 必须非零退出：\n%s", out)
 	}
-	for _, want := range []string{"待应用", "0016", "merge_blog_classification", "0017", "hot_path_indexes"} {
+	for _, want := range []string{"待应用", "0016", "merge_blog_classification", "0017", "hot_path_indexes",
+		"0018", "submission_ownership"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("status 输出缺 %q：\n%s", want, out)
 		}
@@ -467,7 +468,7 @@ func TestVerifyBackupOK(t *testing.T) {
 		"== verify-backup",
 		"PRAGMA integrity_check = ok",
 		"PRAGMA foreign_key_check = 0 处异常",
-		"schema_migrations.MAX(version) = 17", // 0017：四条热路径补按键索引
+		"schema_migrations.MAX(version) = 18", // 0018：入驻归属验证（submissions 重建表）
 		"blogs", "articles", "users", "sessions",
 		"行数=",
 		"数据读回样例",

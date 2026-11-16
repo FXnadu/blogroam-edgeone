@@ -158,13 +158,26 @@ type submissionJSON struct {
 	AutoCheckResult json.RawMessage `json:"auto_check_result,omitempty"`
 	RejectReason    string          `json:"reject_reason,omitempty"`
 	CreatedAt       string          `json:"created_at"`
+	// 归属验证（F-06 v0.5）：方式与时间是审核判据，对管理员始终可见。
+	OwnershipMethod     string `json:"ownership_method,omitempty"`
+	OwnershipVerifiedAt string `json:"ownership_verified_at,omitempty"`
+	// Challenge 是一次性归属凭证，**仅本人可见**（C-10 / X-04 S-02），
+	// 管理员队列与审核详情不下发；reveal 由调用方按访问者身份决定。
+	Challenge string `json:"challenge,omitempty"`
 }
 
-func submissionToJSON(x *submission.Submission) submissionJSON {
+func submissionToJSON(x *submission.Submission, reveal bool) submissionJSON {
 	j := submissionJSON{
 		ID: x.ID, BlogName: x.BlogName, SiteURL: x.SiteURL, FeedURL: x.FeedURL, IconURL: x.IconURL,
 		BlogTags: submission.BlogTagsOf(x.BlogTags),
 		Status:   string(x.Status), RejectReason: x.RejectReason, CreatedAt: iso(x.CreatedAt),
+		OwnershipMethod: x.ChallengeMethod,
+	}
+	if x.OwnershipVerifiedAt > 0 {
+		j.OwnershipVerifiedAt = iso(x.OwnershipVerifiedAt)
+	}
+	if reveal {
+		j.Challenge = x.Challenge
 	}
 	if x.AutoCheckResult != "" {
 		j.AutoCheckResult = json.RawMessage(x.AutoCheckResult)
@@ -269,7 +282,7 @@ func (s *server) handleAdminQueues(w http.ResponseWriter, r *http.Request) {
 		}
 		out := make([]submissionJSON, 0, len(items))
 		for _, x := range items {
-			out = append(out, submissionToJSON(x))
+			out = append(out, submissionToJSON(x, false)) // 管理员不下发归属凭证
 		}
 		var next *string
 		if len(items) > 0 {

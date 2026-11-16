@@ -47,6 +47,11 @@ func (v *fakeVerifier) VerifyChallenge(_ context.Context, _, _, _ string) (bool,
 	return v.hit, v.err
 }
 
+// VerifyOwnership 让同一个 fake 同时满足认领与入驻两条链路的归属校验端口。
+func (v *fakeVerifier) VerifyOwnership(_ context.Context, _, _, _, _ string) (bool, error) {
+	return v.hit, v.err
+}
+
 type fakeFeedChecker struct {
 	res port.FeedCheckResult
 	err error
@@ -66,6 +71,7 @@ func (d *fakeDiscoverer) VerifyFeed(_ context.Context, _ string) (bool, error) {
 }
 
 var _ claim.ChallengeVerifier = (*fakeVerifier)(nil)
+var _ submission.ChallengeVerifier = (*fakeVerifier)(nil)
 var _ submission.FeedChecker = (*fakeFeedChecker)(nil)
 var _ health.FeedDiscoverer = (*fakeDiscoverer)(nil)
 
@@ -80,9 +86,10 @@ type testEnv struct {
 }
 
 func passingCheck() port.FeedCheckResult {
+	// NormalizedFeed 留空 = 检查器不改写 feed 地址：站点与 Feed 因此始终同域，
+	// 不会被 F-06 v0.5 的「同主域名」校验判成 E-06-12。
 	return port.FeedCheckResult{
 		SiteReachable: true, FeedParseable: true, ArticleCount: 3,
-		NormalizedFeed: "https://new.invalid/feed.xml",
 	}
 }
 
@@ -129,9 +136,12 @@ VALUES ('c-owned', 'b1', 'u1', 'rss_challenge', 'BR-owned', 'claimed', ?)`, now)
 		t.Fatalf("seed owner claim: %v", err)
 	}
 	// 待审入驻 / 待人工兜底认领 / 一条属于 u2 的站内通知。
+	// 待审行按 F-06 v0.5 必须已验归属（pending_review 只从 pending_ownership 迁入）。
 	if _, err := db.Write().Exec(`
-INSERT INTO submissions (id, user_id, blog_name, site_url, feed_url, status, created_at)
-VALUES ('s-pending', 'u2', '待审博客', 'https://x.invalid/', 'https://x.invalid/feed.xml', 'pending_review', ?)`, now); err != nil {
+INSERT INTO submissions (id, user_id, blog_name, site_url, feed_url, status, created_at,
+	challenge_method, challenge, ownership_verified_at)
+VALUES ('s-pending', 'u2', '待审博客', 'https://x.invalid/', 'https://x.invalid/feed.xml', 'pending_review', ?,
+	'rss_challenge', 'BR-seeded-s-pending', ?)`, now, now); err != nil {
 		t.Fatalf("seed submission: %v", err)
 	}
 	if _, err := db.Write().Exec(`
@@ -151,7 +161,7 @@ VALUES ('n1', 'u2', 'claim_result', 'c-owned', '{}', ?)`, now); err != nil {
 
 	notifyUC := notify.New(sqlite.NewOutboxStore(db, t4Clock), sqlite.NewNotificationStore(db), t4Clock)
 	claimUC := claim.New(sqlite.NewClaimStore(db), verifier, notifyUC, idgen.New, t4Clock)
-	subUC := submission.New(sqlite.NewSubmissionStore(db), checker, notifyUC, idgen.New, t4Clock)
+	subUC := submission.New(sqlite.NewSubmissionStore(db), checker, verifier, notifyUC, idgen.New, t4Clock)
 	healthUC := health.New(repo, notifyUC, nil, disc, 5, t4Clock)
 	// F-13：关注上限设为 2，便于覆盖「第三个关注被上限拒绝」的 HTTP 映射，
 	// 同时允许一个用户关注两个博客以验证合并更新流。
@@ -443,7 +453,8 @@ func TestNotificationsAndClaimEndpoints(t *testing.T) {
 		t.Fatalf("mark read: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 
-	// 入驻提交：201 + status=pending_review + auto_check_result。
+	// 入驻提交：201 + status=pending_ownership + auto_check_result。
+	// F-06 v0.5：自动检查通过只到「待验证归属」，验过才进人工队列。
 	rec = doReq(env.handler, http.MethodPost, "/api/v1/submissions",
 		`{"blog_name":"我的博客","site_url":"https://new.invalid/","feed_url":"https://new.invalid/feed.xml"}`,
 		who("u1", "blogger"))
@@ -452,8 +463,8 @@ func TestNotificationsAndClaimEndpoints(t *testing.T) {
 	}
 	var created map[string]any
 	_ = json.NewDecoder(rec.Body).Decode(&created)
-	if created["status"] != "pending_review" {
-		t.Fatalf("create submission status = %v, want pending_review", created["status"])
+	if created["status"] != "pending_ownership" {
+		t.Fatalf("create submission status = %v, want pending_ownership", created["status"])
 	}
 	if _, ok := created["auto_check_result"]; !ok {
 		t.Fatal("create submission 缺 auto_check_result")

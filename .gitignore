@@ -77,3 +77,5 @@ desktop.ini
 # 截图与一次性建库验证的临时库目录
 /.screenshots/
 /tmp_verifydb/
+# 迁移 0018 的一次性建库验证目录（migrations 副本 + t.db）
+/tmp_mig18/

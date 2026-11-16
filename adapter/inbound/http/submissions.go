@@ -11,6 +11,7 @@ package httpapi
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -43,6 +44,16 @@ func (s *server) submissionError(w http.ResponseWriter, r *http.Request, err err
 		writeError(w, r, http.StatusBadRequest, "E-06-07", "请填写拒绝原因", nil)
 	case errors.Is(err, submission.ErrAlreadyDecided):
 		writeError(w, r, http.StatusConflict, "E-06-07", "该申请已处理", nil)
+	case errors.Is(err, submission.ErrDomainMismatch):
+		writeError(w, r, http.StatusBadRequest, "E-06-12",
+			"站点与 Feed 地址不属于同一域名，请改成同域 Feed 后再提交", nil)
+	case errors.Is(err, submission.ErrOwnershipUnverified):
+		writeError(w, r, http.StatusConflict, "E-06-13",
+			"该申请尚未完成归属验证，不能通过审核", nil)
+	case errors.Is(err, submission.ErrOwnershipFetchFailed):
+		writeError(w, r, http.StatusBadRequest, "E-06-14", "归属验证抓取失败，请稍后重试", nil)
+	case errors.Is(err, submission.ErrInvalidMethod):
+		writeError(w, r, http.StatusBadRequest, "E-06-01", "归属验证方式非法", nil)
 	default:
 		s.queryFailed(w, r, "E-90-02", err)
 	}
@@ -115,7 +126,7 @@ func (s *server) handleListMineSubmissions(w http.ResponseWriter, r *http.Reques
 	}
 	out := make([]submissionJSON, 0, len(items))
 	for _, x := range items {
-		out = append(out, submissionToJSON(x))
+		out = append(out, submissionToJSON(x, true)) // ListMine 按 user_id 过滤，必是本人
 	}
 	var next *string
 	if len(items) > 0 {
@@ -140,7 +151,73 @@ func (s *server) handleGetSubmission(w http.ResponseWriter, r *http.Request) {
 		s.submissionError(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, submissionToJSON(x))
+	writeJSON(w, r, http.StatusOK, submissionToJSON(x, x.UserID == p.ID.String()))
+}
+
+// ---- POST /api/v1/submissions/{id}/ownership（发起归属验证，签发一次性凭证）----
+
+// ownershipRequest 只带验证方式；**不接受客户端声明的验证结果**（F-06 §7）。
+type ownershipRequest struct {
+	Method string `json:"method"`
+}
+
+func (s *server) handleIssueSubmissionOwnership(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireLogin(w, r)
+	if !ok {
+		return
+	}
+	if s.deps.Submissions == nil {
+		s.queryFailed(w, r, "E-90-02", errors.New("submission useCase 未装配"))
+		return
+	}
+	var body ownershipRequest
+	decodeBody(r, &body)
+	method := strings.TrimSpace(body.Method)
+	if method == "" {
+		method = submission.MethodRSSChallenge // 与 F-05 同默认
+	}
+	x, err := s.deps.Submissions.IssueOwnership(r.Context(), p, chi.URLParam(r, "id"), method)
+	if err != nil {
+		s.submissionError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"id": x.ID, "status": string(x.Status),
+		"ownership_method": x.ChallengeMethod, "challenge": x.Challenge,
+		"instructions": "方式一：发布一篇标题含验证码的 RSS 文章；方式二：在首页 <head> 加入值为该验证码的 meta 标签。放置完成后调用校验接口。",
+	})
+}
+
+// ---- POST /api/v1/submissions/{id}/ownership/verify（服务端抓取判定）----
+
+func (s *server) handleVerifySubmissionOwnership(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireLogin(w, r)
+	if !ok {
+		return
+	}
+	if s.deps.Submissions == nil {
+		s.queryFailed(w, r, "E-90-02", errors.New("submission useCase 未装配"))
+		return
+	}
+	// 不读请求体：是否命中完全由服务端 ChallengeVerifier 现场抓取判定。
+	id := chi.URLParam(r, "id")
+	x, verified, err := s.deps.Submissions.VerifyOwnership(r.Context(), p, id)
+	if err != nil {
+		s.submissionError(w, r, err)
+		return
+	}
+	var verifiedAt *string
+	if x.OwnershipVerifiedAt > 0 {
+		v := iso(x.OwnershipVerifiedAt)
+		verifiedAt = &v
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"id":                    x.ID,
+		"status":                string(x.Status),
+		"verified":              verified,
+		"ownership_method":      x.ChallengeMethod,
+		"ownership_verified_at": verifiedAt,
+	})
 }
 
 // ---- PATCH /api/v1/submissions/{id}（修改草稿 / 被拒申请）----
@@ -173,7 +250,8 @@ func (s *server) handlePatchSubmission(w http.ResponseWriter, r *http.Request) {
 		s.submissionError(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, submissionToJSON(x))
+	// ownedEditable 只放行本人，凭证可回给申请人。
+	writeJSON(w, r, http.StatusOK, submissionToJSON(x, true))
 }
 
 // ---- POST /api/v1/submissions/{id}/resubmit（修改后重提）----

@@ -120,8 +120,10 @@ func New(deps Deps) http.Handler {
 		r.Get("/api/v1/submissions/{id}", s.handleGetSubmission)
 		r.Patch("/api/v1/submissions/{id}", s.handlePatchSubmission)
 		r.Post("/api/v1/submissions/{id}/resubmit", s.handleResubmitSubmission)
-		r.Post("/api/v1/submissions/{id}/decide", s.handleDecideSubmission)       // 任务别名
-		r.Post("/api/v1/admin/submissions/{id}/decide", s.handleDecideSubmission) // X-01 §2
+		r.Post("/api/v1/submissions/{id}/ownership", s.handleIssueSubmissionOwnership)         // F-06 v0.5 发起归属验证
+		r.Post("/api/v1/submissions/{id}/ownership/verify", s.handleVerifySubmissionOwnership) // 服务端抓取判定
+		r.Post("/api/v1/submissions/{id}/decide", s.handleDecideSubmission)                    // 任务别名
+		r.Post("/api/v1/admin/submissions/{id}/decide", s.handleDecideSubmission)              // X-01 §2
 	}
 	if deps.Notify != nil {
 		r.Get("/api/v1/notifications", s.handleListNotifications)
