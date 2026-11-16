@@ -11,9 +11,9 @@
 
 ## 文档地图
 
-- 总纲（根目录）：[需求](需求文档v0.2.md) · [技术选型](技术选型v0.2.md) ·
-  [项目结构设计](项目结构设计v0.2.md) · [开发任务拆分](开发任务拆分v0.2.md) ·
-  [协作分工与排期](协作分工与任务切割v0.2.md)
+- 总纲（`docs/总纲/`）：[需求](docs/总纲/需求文档v0.2.md) · [技术选型](docs/总纲/技术选型v0.2.md) ·
+  [项目结构设计](docs/总纲/项目结构设计v0.2.md) · [开发任务拆分](docs/总纲/开发任务拆分v0.2.md) ·
+  [协作分工与排期](docs/总纲/协作分工与任务切割v0.2.md) · [进度看板](docs/总纲/开发进度计划.md)
 - 详细规格：`docs/`（一个功能一份 F-xx，横切契约 X-xx，验收清单）——入口见
   [docs/README.md](docs/README.md)
 - **已冻结契约**：API 契约 [X-01](docs/横切/X-01-API契约.md) v1.5（T-0.2 冻结 / F-13、F-14 增补）·
@@ -50,6 +50,10 @@ go run ./cmd/serve                     # 也可单独构建三个独立二进制
 
 ## 目录结构（结构设计 §4）
 
+**根目录只有三类东西，看目录名就能判断该不该进发布包。**
+
+### 1. 项目代码——部署要用到的全部
+
 ```
 cmd/            4 个 main 薄壳：serve / crawl / admin / blogfeed（统一入口，生产 unit 用）
 internal/app/   ★ 唯一装配层：RunServe / RunCrawl / RunAdmin，可 import 一切
@@ -58,12 +62,54 @@ core/           核心：model / port / event / usecase/*（零框架依赖、�
                 account / notify / follow（F-13）/ relation（F-14）/ cocreation（空占位）
 adapter/        inbound（http / cli / timer / crawlround）+ outbound（sqlite / rss / oauth / mail / memory / clock）
 platform/       横切：config（X-05 键）、log（X-03 slog）、idgen（ULID）
-migrations/     schema 版本化 0001~0006（0001 = X-02 冻结基线；0005 F-13、0006 F-14）
-testdata/api/   共享契约样例（11 份 fixtures，后端接口测试与前端 mock 同源）
-docs/           功能 F-01~F-14 / 横切 X-01~X-05 / 验收清单
+migrations/     schema 版本化 0001~0017（0001 = X-02 冻结基线；0017 = 四条热路径索引）
 web/            前端：Astro 静态外壳 + 岛屿 CSR，运行时走 /api/v1/*（不参与 Go 依赖图）
 deploy/         本地联调与历史版；**生产唯一口径 deploy/production/**（见 production/README.md）
+go.mod go.sum   依赖清单
 ```
+
+`testdata/api/v1/` 归进这一类：它虽名为 testdata，但被 `adapter/inbound/http` 的
+生产代码按路径读取，是后端接口测试与前端 mock 的**同源契约 fixtures**，不能挪走。
+
+### 2. 测试代码——就地放着，不单独建目录
+
+Go 的 `*_test.go` 必须和被测源码同目录同包，本仓库大量白盒测试
+（`package claim` 等）直接访问未导出符号，拆出去 `go test`、覆盖率、`go vet` 全废。
+所以测试文件不集中摆放，按包散在源码目录里；跑法见下节「合入前校验」。
+
+### 3. 文档与设计资产——不参与构建，一个字节都不进发布包
+
+```
+docs/
+├── 总纲/       6 份定稿总纲（需求 / 选型 / 结构 / 任务拆分 / 分工 / 进度看板）
+├── 功能/       F-01~F-14 一功能一份
+├── 横切/       X-01~X-06 全站契约（接口 / 数据 / 错误码 / 安全 / 部署 / 前端呈现）
+├── 验收/       发布验收清单、上线检查单、恢复演练记录、v1.1 迭代清单
+├── 设计/       设计语言文档 + brand/ 子目录（LOGO、三种母形矢量与字体母版）
+└── _模板/      新建文档模板
+```
+
+另有**已被 `.gitignore` 挡住、只在本地磁盘上的缓存与运行数据**，不属于仓库内容，
+也永远不需要部署：`.tools/`（Go 工具链与模块缓存）、`.npm-cache/`、`data/`（SQLite 库与
+WAL）、`web/node_modules/`、`web/dist/`、`dist-release/`、`drafts/`、`debug.log`、
+`.env.local`、IDE 本地产物 `.trae/` `.workbuddy/` `.screenshots/` `tmp_verifydb/`。
+
+### 部署到底带哪些文件
+
+不用手工挑——跑 `bash deploy/production/build-release.sh`，它产出的 `dist-release/`
+就是完整发布包，脚本末尾会自检产物完整性（缺 `blogfeed` 或 `web/index.html` 直接失败退出）。
+
+```
+dist-release/
+├── blogfeed              CGO_ENABLED=0 单二进制（cmd/blogfeed，按子命令分发）
+├── web/                  Astro 构建产物（17 页静态站 + 岛屿 JS）
+├── migrations/           0001~0017 up/down
+├── deploy/production/    Caddyfile、systemd unit、check-config.sh、运维 py 脚本
+└── deploy/*.sh           release.sh / rollback.sh / backup.sh / restore-check.sh
+```
+
+服务器侧再单独准备 `.env`（键名见 `deploy/production/env.example`，值不进 Git）。
+安装与首次上线步骤见 [deploy/production/README.md](deploy/production/README.md)。
 
 依赖铁律：`core/**` 只 import 标准库与 core 内部；`core/usecase/*` 各能力包互不 import；
 adapter 可 import core/platform；装配只在 `internal/app`，`cmd/**` 只做分发。机器校验见下。

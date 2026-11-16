@@ -1594,7 +1594,7 @@ body#top .monogram:has(img) {
 /* 10. 博客详情 ----------------------------------------------------------- */
 
 /* 返回目录：小尺寸导航控件也走「曲率 × 形状」语言，边框与底色交给
-   ::before，文字始终水平（design/NAV_BUTTON_LANGUAGE.md §5）。
+   ::before，文字始终水平（docs/设计/NAV_BUTTON_LANGUAGE.md §5）。
    曲率 13/10/8/11 与下方主按钮错开一组，避免两个控件轮廓重复。 */
 .back-link {
   position: relative;
@@ -1887,7 +1887,7 @@ body#top .blog-profile-cta:focus-visible::before {
    沿用导航按钮的设计语言：四角曲率连续波动 + 盒子轻微错切，不规则感
    来自两者的叠加。边框与底色交给 ::before，输入框与按钮不参与变换，
    文字始终水平；四边内边距保持一致，不让斜边被误判成左右间隙不均
-   （见 blogroam-brand-design/SHAPE_SCALING.md §2.4）。 */
+   （见 docs/设计/brand/SHAPE_SCALING.md §2.4）。 */
 body#top .search-bar,
 body#top .search-bar:focus-within {
   border-color: transparent;
@@ -2526,7 +2526,7 @@ body#top .btn {
 }
 
 /* 登录主按钮的边框与底色交给 ::before，文字保持水平；具体曲率与盒子
-   形状在下方按控件分别指定（design/NAV_BUTTON_LANGUAGE.md §1、§5）。 */
+   形状在下方按控件分别指定（docs/设计/NAV_BUTTON_LANGUAGE.md §1、§5）。 */
 #login-form .btn,
 .auth-row .btn,
 .auth-form-stack .btn {

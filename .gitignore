@@ -70,3 +70,10 @@ desktop.ini
 /.tools/
 .tools/
 .npm-cache/
+
+# ---------- 本地发布与验证的临时目录 ----------
+# build-release.sh 的产物目录，内容由源码重新构建得出，不入库
+/dist-release/
+# 截图与一次性建库验证的临时库目录
+/.screenshots/
+/tmp_verifydb/

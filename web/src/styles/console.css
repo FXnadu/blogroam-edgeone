@@ -13,7 +13,7 @@
    - global.css 只提供设计令牌（:root / --dk-*）与通用控件类（.btn / .state /
      .section-title / .blog-card，islands 依赖它们）。色值一律取令牌，不新增
      色相；深浅色、reduced-motion 自动继承。
-   - 形状语言按 design/NAV_BUTTON_LANGUAGE.md、blogroam-brand-design/
+   - 形状语言按 docs/设计/NAV_BUTTON_LANGUAGE.md、docs/设计/brand/
      LOGO_DESIGN.md 与 SHAPE_SCALING.md 独立实现在**本文件**（§0 令牌 + §7 通用
      控件对接层）：global.css 的形状规则由 body#top 门控，后台拿不到；这里
      用同源参数补一层，前台样式一行不改。
@@ -24,7 +24,7 @@
 
 /* 0. 基础：抹掉前台的纸面氛围光，后台是纯色工作台 ------------------------
    形状令牌只在后台 body 上定义一处，所有后台规则引用它们，避免参数散落。
-   数值与前台 global.css 的对应规则、design/NAV_BUTTON_LANGUAGE.md 的章节
+   数值与前台 global.css 的对应规则、docs/设计/NAV_BUTTON_LANGUAGE.md 的章节
    一并标注；日后调参时两边要一起改（这是「只重做后台」方案已知代价）。 */
 body.console-surface {
   background-image: none;

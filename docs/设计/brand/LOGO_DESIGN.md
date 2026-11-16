@@ -71,8 +71,8 @@
 
 - 页头标识：`web/src/components/Nav.astro`
 - 标签页图标：`web/public/favicon.svg`
-- 主标识矢量母版：`blogroam-brand-design/assets/blogroam-mark-master.svg`
-- 三种母形矢量母版：`blogroam-brand-design/assets/blogroam-shape-mothers.svg`
+- 主标识矢量母版：`assets/blogroam-mark-master.svg`
+- 三种母形矢量母版：`assets/blogroam-shape-mothers.svg`
 - 回顶按钮结构：`web/src/layouts/Layout.astro`
 - 外框与动效样式：`web/src/styles/global.css`
 
