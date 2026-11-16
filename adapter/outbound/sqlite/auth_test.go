@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"fmt"
 	"testing"
 
+	"blogroam/core/model"
 	"blogroam/core/usecase/account"
 )
 
@@ -399,5 +401,161 @@ func TestDeleteAccountDataArchivesBlogsRevokesClaims(t *testing.T) {
 	}
 	if role != "blogger" || status != "disabled" {
 		t.Fatalf("user should be disabled blogger, got role=%q status=%q", role, status)
+	}
+}
+
+// X-02 §7：到期凭证与终态会话的保留期清理（TTL 从逻辑判定补成真实删除）。
+//
+// 这个测试同时钉住两个方向的错误：
+//   - 「行永不删」：magic_links / oauth_states / sessions 会随注册年限单调增长，
+//     按邮箱回看候选凭证行越来越慢；
+//   - 「删得太狠」：已消费 / 已过期的行正是 E-04-08 重放与 E-04-09 过期的判定
+//     依据，cutoff 之前的 grace 窗口（默认 AUTH_RETENTION_DAYS = 7 天）必须留住
+//     它们，只更老的才删。
+func TestAccountStorePurgeExpired(t *testing.T) {
+	ctx := context.Background()
+	db, _ := openTestDB(t)
+	store := NewAccountStore(db)
+	seedUser(t, db, "u1")
+	now := clk.t.Unix()
+	cutoff := now - 7*24*3600
+
+	// 四种会话：活跃、过期早已超 grace、撤销很久但本身未过期、撤销仍在 grace 内。
+	liveSession := testHash("sess-live")
+	expiredSession := testHash("sess-expired-old")
+	revokedOldSession := testHash("sess-revoked-old")
+	revokedNewSession := testHash("sess-revoked-new")
+	sessions := []struct {
+		hash      string
+		createdAt int64
+		expiresAt int64
+		scope     model.SessionScope
+		revokedAt int64 // ≤0 表示不撤销
+	}{
+		{liveSession, now - 86400, now + 86400, model.ScopeConsole, 0},
+		{expiredSession, cutoff - 2*86400, cutoff - 86400, model.ScopeReader, 0},
+		{revokedOldSession, cutoff - 86400, now + 3*86400, model.ScopeConsole, cutoff - 1},
+		{revokedNewSession, now - 2*86400, now + 3*86400, model.ScopeReader, now - 86400},
+	}
+	for _, s := range sessions {
+		if err := store.CreateSession(ctx, &account.Session{
+			UserID: "u1", TokenHash: s.hash, CreatedAt: s.createdAt,
+			ExpiresAt: s.expiresAt, Scope: s.scope,
+		}); err != nil {
+			t.Fatalf("CreateSession %s: %v", s.hash, err)
+		}
+		if s.revokedAt > 0 {
+			// RevokeSession 以 now 同时作为 revoked_at 落库，故把「撤销时刻」当 now 传入。
+			ok, err := store.RevokeSession(ctx, s.hash, s.revokedAt)
+			if err != nil || !ok {
+				t.Fatalf("RevokeSession %s: ok=%v err=%v", s.hash, ok, err)
+			}
+		}
+	}
+
+	// 验证码：刚用过（grace 内）、用过且早于 cutoff、过期但未超 cutoff、过期已久。
+	usedRecently := testHash("ml-used-new")
+	usedLongAgo := testHash("ml-used-old")
+	expiredRecent := testHash("ml-expired-new")
+	expiredLongAgo := testHash("ml-expired-old")
+	magics := []struct {
+		hash      string
+		createdAt int64
+		consumeAt int64 // ≤0 表示不消费
+	}{
+		{usedRecently, now - 2*86400, now - 2*86400 + 60},
+		{usedLongAgo, cutoff - 2*86400, cutoff - 86400},
+		{expiredRecent, now - 3600, 0},
+		{expiredLongAgo, cutoff - 86400, 0},
+	}
+	for _, m := range magics {
+		createdAt, expiresAt := m.createdAt, m.createdAt+900
+		if m.consumeAt > 0 {
+			expiresAt = m.consumeAt + 900
+		}
+		if err := store.CreateMagicLink(ctx, &account.MagicLink{
+			Email: "u1@example.com", TokenHash: m.hash,
+			CreatedAt: createdAt, ExpiresAt: expiresAt, Scope: model.ScopeReader,
+		}); err != nil {
+			t.Fatalf("CreateMagicLink %s: %v", m.hash, err)
+		}
+		if m.consumeAt > 0 {
+			if _, res, err := store.ConsumeMagicLink(ctx, m.hash, m.consumeAt); err != nil || res != account.ConsumeOK {
+				t.Fatalf("consume %s: res=%v err=%v", m.hash, res, err)
+			}
+		}
+	}
+
+	stateActive := testHash("os-active")
+	stateExpiredLongAgo := testHash("os-expired-old")
+	for _, s := range []struct {
+		hash      string
+		createdAt int64
+	}{
+		{stateActive, now},
+		{stateExpiredLongAgo, cutoff - 86400},
+	} {
+		if err := store.CreateOAuthState(ctx, &account.OAuthState{
+			StateHash: s.hash, CreatedAt: s.createdAt, ExpiresAt: s.createdAt + 600, Scope: "reader",
+		}); err != nil {
+			t.Fatalf("CreateOAuthState %s: %v", s.hash, err)
+		}
+	}
+
+	rows, err := store.PurgeExpired(ctx, cutoff)
+	if err != nil {
+		t.Fatalf("PurgeExpired: %v", err)
+	}
+	if rows.Sessions != 2 || rows.MagicLinks != 2 || rows.OAuthStates != 1 {
+		t.Fatalf("purged rows = %+v, want sessions=2 magic=2 states=1", rows)
+	}
+
+	has := func(table, col, hash string) bool {
+		t.Helper()
+		var n int
+		q := fmt.Sprintf(`SELECT COUNT(*) FROM %s WHERE %s = ?`, table, col)
+		if err := db.Read().QueryRow(q, hash).Scan(&n); err != nil {
+			t.Fatalf("count %s.%s: %v", table, col, err)
+		}
+		return n > 0
+	}
+	for _, tc := range []struct {
+		table, col, hash string
+		want             bool
+	}{
+		{"sessions", "token_hash", liveSession, true},
+		{"sessions", "token_hash", expiredSession, false},
+		{"sessions", "token_hash", revokedOldSession, false},
+		{"sessions", "token_hash", revokedNewSession, true},
+		{"magic_links", "token_hash", usedRecently, true},
+		{"magic_links", "token_hash", usedLongAgo, false},
+		{"magic_links", "token_hash", expiredRecent, true},
+		{"magic_links", "token_hash", expiredLongAgo, false},
+		{"oauth_states", "state_hash", stateActive, true},
+		{"oauth_states", "state_hash", stateExpiredLongAgo, false},
+	} {
+		if got := has(tc.table, tc.col, tc.hash); got != tc.want {
+			t.Errorf("%s %s: row present = %v, want %v", tc.table, tc.hash, got, tc.want)
+		}
+	}
+
+	// grace 窗口留下的行，语义仍要能区分「用过」「过期」，不能塌成「不存在」。
+	if _, res, err := store.ConsumeMagicLink(ctx, usedRecently, now); err != nil || res != account.ConsumeReplayed {
+		t.Errorf("recently used link: res=%v err=%v, want Replayed (E-04-08)", res, err)
+	}
+	if _, res, err := store.ConsumeMagicLink(ctx, expiredRecent, now); err != nil || res != account.ConsumeExpired {
+		t.Errorf("recently expired link: res=%v err=%v, want Expired (E-04-09)", res, err)
+	}
+	if _, res, err := store.ConsumeMagicLink(ctx, usedLongAgo, now); err != nil || res != account.ConsumeNotFound {
+		t.Errorf("purged link: res=%v err=%v, want NotFound", res, err)
+	}
+
+	// 幂等：再跑一轮不应删到仍在 grace 内的行。
+	again, err := store.PurgeExpired(ctx, cutoff)
+	if err != nil {
+		t.Fatalf("PurgeExpired again: %v", err)
+	}
+	if again.Sessions+again.MagicLinks+again.OAuthStates != 0 {
+		t.Errorf("second purge deleted %+v, want nothing", again)
 	}
 }

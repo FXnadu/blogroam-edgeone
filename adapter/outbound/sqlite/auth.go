@@ -637,6 +637,54 @@ UPDATE sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL`,
 	return n == 1, nil
 }
 
+// ---- 到期凭证 / 会话清理（X-02 §7）-----------------------------------------
+
+// ExpiredAuthRows 是一轮清理在各张表上删除的行数（serve 侧留痕用）。
+type ExpiredAuthRows struct {
+	Sessions    int64
+	MagicLinks  int64
+	OAuthStates int64
+}
+
+// PurgeExpired 删除「已不可能再被使用」的会话与一次性凭证行。判定只看终态
+// 时间、不看内容，cutoff 由调用方按 AUTH_RETENTION_DAYS 算好传入：
+//   - sessions：expires_at 早于 cutoff，或 revoked_at 早于 cutoff（退出 / 注销撤销）；
+//   - magic_links / oauth_states：expires_at 早于 cutoff（已消费的行同样带
+//     expires_at，因此一并覆盖，不需要另看 used_at / consumed_at）。
+//
+// 此前 TTL 只是逻辑判定（PrincipalByToken 与 Consume* 各自比较 now），行本身并
+// 不随之消失，三张表因此只增不删——这一步把「短 TTL」补成真实的保留期。
+// cutoff 刻意留一段 grace 而非取 now：ConsumeMagicLinkByCode 要回看已消费的旧行，
+// 才能把「链接用过」与「链接不存在」分成 E-04-08 / E-04-09。验证码 TTL 只有
+// 15 分钟，7 天窗口内这层区分完全保留；超期后点开的旧链接落到「无效」，用户侧
+// 同样是重新申请，语义不再分叉。
+func (s *AccountStore) PurgeExpired(ctx context.Context, cutoff int64) (ExpiredAuthRows, error) {
+	del := func(query string, args ...any) (int64, error) {
+		res, err := s.db.Write().ExecContext(ctx, query, args...)
+		if err != nil {
+			return 0, err
+		}
+		return res.RowsAffected()
+	}
+
+	var out ExpiredAuthRows
+	var err error
+	if out.Sessions, err = del(`
+DELETE FROM sessions WHERE expires_at < ? OR (revoked_at IS NOT NULL AND revoked_at < ?)`,
+		cutoff, cutoff); err != nil {
+		return out, fmt.Errorf("purge expired sessions: %w", err)
+	}
+	if out.MagicLinks, err = del(
+		`DELETE FROM magic_links WHERE expires_at < ?`, cutoff); err != nil {
+		return out, fmt.Errorf("purge expired magic links: %w", err)
+	}
+	if out.OAuthStates, err = del(
+		`DELETE FROM oauth_states WHERE expires_at < ?`, cutoff); err != nil {
+		return out, fmt.Errorf("purge expired oauth states: %w", err)
+	}
+	return out, nil
+}
+
 // ---- 账号注销（F-04 v0.12 / UC-04-18）----
 
 // closedEmailPlaceholder 生成占位邮箱：RFC 2606 保留域不可投递，既满足

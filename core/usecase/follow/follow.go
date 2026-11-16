@@ -79,7 +79,8 @@ type Store interface {
 	FollowerCount(ctx context.Context, blogID model.BlogID) (int, error)
 	// ListFollowing 返回关注列表一页（按关注时间倒序）。
 	ListFollowing(ctx context.Context, userID model.UserID, q PageQuery) ([]*FollowedBlog, error)
-	// FollowingArticles 返回关注更新流一页（按发布时间倒序，排除已下架源）。
+	// FollowingArticles 返回关注更新流一页（按发布时间倒序，排除已下架源与
+	// 归档博客——迁移 0014 的「不进入信息流」同样约束关注流）。
 	FollowingArticles(ctx context.Context, userID model.UserID, q PageQuery) ([]*model.Article, error)
 }
 

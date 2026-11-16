@@ -35,8 +35,8 @@ func (uc *UseCase) RequestEmailChangeCode(ctx context.Context, actorID, currentE
 		return ErrInvalidEmail
 	}
 	// 复用登录验证码的同一套一次性凭证：同 TTL、同用后即焚、同严格限流。
-	// redirect 带上 change=email 标记，仅用于邮件文案区分用途；登录时会被
-	// sanitizeRedirect 丢弃 query，落点仍是 /account。
+	// redirect 带上 change=email 标记，仅用于邮件文案区分用途；真正签发会话时
+	// 落点由账号角色决定（/ 或 /admin），不会使用这里的 query。
 	return uc.issueMagicLink(ctx, email, accountPath+"?change=email", model.ScopeReader)
 }
 

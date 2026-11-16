@@ -114,7 +114,7 @@ done                                                                            
 | T-3.5 前端 | ✅ Astro 外壳 + 岛屿 CSR；`api.ts` 已接真实 `/api/v1/*`（mock 需 PUBLIC_USE_MOCK=1 显式开启） |
 | T-3.6 API 响应缓存 | ✅ LRU（2000 条 / 32MB）+ 45s TTL；`X-Cache: hit/miss`；四态日志 `cache=hit\|miss\|expired\|invalidated`（F-12 §9）；serve 轮询 crawl_runs 失效 |
 | T-4.x 认领与入驻 | ✅ 入驻三项自动检查 / 审核流（通过即认领）/ `SingleOwnerPolicy` / 服务端验证码判定 / 定期复查解除 / feed 自改 / 通知入队 / 博主面板改资料 |
-| T-5.1 管理员后台 | ✅ `/admin/*` 全组 `role=admin` 鉴权、统计四口径、审核队列、异常源处理；前端 `/admin` 已对齐真实接口（**2026-11-15 补注**：鉴权已升级为 `role=admin && scope=console`，后台登录页改为 `/admin/login`，前台零后台入口；见 `docs/横切/X-04 S-11`） |
+| T-5.1 管理员后台 | ✅ `/admin/*` 全组 `role=admin` 鉴权、统计四口径、审核队列、异常源处理；前端 `/admin` 已对齐真实接口（**2026-11-15 补注**：鉴权升级为 `role=admin && scope=console` 双校验，前台零后台入口。**2026-11-16 订正**：登录入口收敛为唯一 `/login`，原 `/admin/login` 已删除、不保留跳转别名；管理员登录后由服务端按角色签发 `scope=console` 会话直接落 `/admin`，双校验一字未改；见 `docs/横切/X-01 §2` / `X-04 S-11`） |
 | T-5.2 备份 | ✅ `admin backup`（VACUUM INTO）+ 每日 timer + 保留 7 天；**本地恢复演练已完成并留痕**（`docs/验收/恢复演练记录.md`），生产环境演练待做 |
 | T-5.5 运维 CLI | ✅ migrate / add-source / backup / verify-backup / verify-source / retry / list-abnormal / edit / set-role 九个子命令 |
 | T-7.1 关注后端 | ✅ `follows` 表（0005）+ `follow` 用例 / 仓储 + 5 个 `/api/v1/following*` 端点（幂等、上限、下架边界、用户隔离）；`FOLLOW_MAX_COUNT` |
@@ -126,7 +126,7 @@ done                                                                            
 
 > **口径校正（2026-11-15）**：上表是 2026-11-14 的历史快照，版本号与计数已落后于实现：
 > X-01 现为 **v1.5**、X-02 现为 **v1.3**（F-13 / F-14 增补），共享 fixtures **11 份**，
-> 迁移已到 **0006**（`migrate status` 版本 6），前端构建 **17 页**（含 `/following` / `/blocks`）。
+> 迁移已到 **0006**（`migrate status` 版本 6），前端构建 **17 页**（含 `/following` / `/blocks`；2026-11-16 `/ops` 并入 `/admin` 后为 18 页，含跳转别名）。
 > 后续进展以《开发进度计划.md》与 `docs/README.md` 为准；上表不回改，保留当日验收留痕。
 
 **验收记录（2026-11-14）**：`go build / vet / test ./...` 全绿；`go list -deps ./core/...`

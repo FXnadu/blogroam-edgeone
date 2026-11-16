@@ -330,9 +330,7 @@ type addSourceRequest struct {
 	BlogName    string `json:"blog_name"`
 	SiteURL     string `json:"site_url"`
 	FeedURL     string `json:"feed_url"`
-	AuthorName  string `json:"author_name"`
 	Description string `json:"description"`
-	Contact     string `json:"contact"`
 	BlogTags    string `json:"blog_tags"`
 	Tags        any    `json:"tags"` // 文章 tag 出现即拒绝（E-08-04）
 }
@@ -363,6 +361,16 @@ func (s *server) handleAdminAddSource(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "E-08-02", "请填写有效的博客名称 / 站点 / Feed 地址", nil)
 		return
 	}
+	// 名称与简介沿用 X-01 §3 的公开资料上限，和入驻申请保持同一口径。
+	if len([]rune(body.BlogName)) > 100 {
+		writeError(w, r, http.StatusBadRequest, "E-08-02", "博客名称最多 100 字", nil)
+		return
+	}
+	description := strings.TrimSpace(body.Description)
+	if len([]rune(description)) > 500 {
+		writeError(w, r, http.StatusBadRequest, "E-08-02", "博客简介最多 500 字", nil)
+		return
+	}
 	// 加源与入驻共用同一套自动检查（F-08 §4 / E-08-02）。
 	if s.deps.FeedCheck != nil {
 		res, err := s.deps.FeedCheck.Check(r.Context(), body.SiteURL, body.FeedURL)
@@ -385,7 +393,7 @@ func (s *server) handleAdminAddSource(w http.ResponseWriter, r *http.Request) {
 	}
 	id := idgen.New()
 	if err := s.deps.Admin.AddSource(r.Context(), id, body.BlogName, body.SiteURL,
-		body.FeedURL, strings.TrimSpace(body.Description), blogTags, s.nowUnix()); err != nil {
+		body.FeedURL, description, blogTags, s.nowUnix()); err != nil {
 		writeError(w, r, http.StatusConflict, "E-08-03", "该 Feed 已收录", nil)
 		return
 	}

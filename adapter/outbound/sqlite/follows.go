@@ -175,7 +175,11 @@ WHERE f.user_id = ? AND f.state = 'following'`
 }
 
 // FollowingArticles 返回关注更新流一页：只含当前用户关注的博客，
-// 按发布时间倒序、复合 cursor 翻页，排除 offline 源；q.BlogID 非空时只看该博客。
+// 按发布时间倒序、复合 cursor 翻页，排除 offline 源与已归档博客；
+// q.BlogID 非空时只看该博客。
+// 归档过滤不可省：注销归档只写 blogs.archived_at、不改 status（F-04 v0.12 /
+// 迁移 0014），归档博客的 status 仍是 normal，故 `!= 'offline'` 挡不住它。
+// 与 Feed / searchWhere 同口径——「不进入信息流与搜索」也含关注流。
 func (r *Repository) FollowingArticles(ctx context.Context, userID model.UserID, q follow.PageQuery) ([]*model.Article, error) {
 	limit := clampPageLimit(q.Limit)
 
@@ -183,7 +187,7 @@ func (r *Repository) FollowingArticles(ctx context.Context, userID model.UserID,
 FROM articles a
 JOIN user_blog_states f ON f.blog_id = a.blog_id AND f.user_id = ? AND f.state = 'following'
 JOIN blogs b ON b.id = a.blog_id
-WHERE b.status != 'offline'`
+WHERE b.status != 'offline' AND b.archived_at IS NULL`
 	args := make([]any, 0, 5)
 	args = append(args, userID)
 	if q.BlogID != "" {

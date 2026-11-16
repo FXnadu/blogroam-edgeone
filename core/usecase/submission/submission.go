@@ -142,8 +142,8 @@ type Store interface {
 	SetRejected(ctx context.Context, id, reason, reviewer string, now int64) (bool, error)
 }
 
-// Notifier 只写入队（notify.UseCase 结构性满足）；失败只记日志、不拖垮业务。
-type Notifier interface {
+// NoticeWriter 只写入队（notify.UseCase 结构性满足）；失败只记日志、不拖垮业务。
+type NoticeWriter interface {
 	Notify(ctx context.Context, kind model.OutboxKind, refID, recipient, payload string, channel model.OutboxChannel) error
 }
 
@@ -151,13 +151,13 @@ type Notifier interface {
 type UseCase struct {
 	store   Store
 	checker FeedChecker
-	notices Notifier
+	notices NoticeWriter
 	newID   func() string
 	clock   port.Clock
 }
 
 // New 构造；checker / notices / newID 为 nil 时按能力降级（单测友好）。
-func New(store Store, checker FeedChecker, notices Notifier, newID func() string, clock port.Clock) *UseCase {
+func New(store Store, checker FeedChecker, notices NoticeWriter, newID func() string, clock port.Clock) *UseCase {
 	if newID == nil {
 		newID = func() string { return "sub-" + randomHex(12) }
 	}

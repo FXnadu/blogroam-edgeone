@@ -142,7 +142,7 @@ sudo -u blogroam bash /opt/blogroam/deploy/restore-check.sh <快照路径>
 
 **已实测（2026-11-15）**：生产 Caddyfile 经 Caddy v2.11.9 `fmt` / `validate` 通过，
 环境变量切到 `blogroam.com` 也通过；`check-config.sh` 正向 1 例 + 负向 2 例；
-用真实发布包 + 生产等价 Caddy 配置起本机反代，17 页静态站各页 title 正确、
+用真实发布包 + 生产等价 Caddy 配置起本机反代，17 页静态站各页 title 正确（当时基线；2026-11-16 `/ops` 并入 `/admin` 后构建为 18 页，含跳转别名）、
 `/healthz` 与 `/api/v1/feed`、`/api/v1/blogs` 均 200、`/mock/*` 404、安全响应头齐备、
 canonical 与 sitemap 均为 `https://blogroam.sumora.cn`、法务页邮箱为注入值、
 管理端「加载更多」进入产物。发布脚本 `SCRIPT_EXIT=0`，占位邮箱 0 处。
@@ -248,7 +248,8 @@ CLI、无需停服；前置条件是服务器上有 `python3`，Debian / Ubuntu 
   等于永久无法重新建号，而身份数据一点没删。
 - 执行期间应用仍在跑，`BEGIN IMMEDIATE` 会短暂占用写锁，避开抓取整点；执行后
   无需重启服务。
-- 注销 `role=admin` 的账号前，确认还有其它管理员能从 `/admin/login` 进后台。
+- 注销 `role=admin` 的账号前，确认还有其它管理员账号（注销后用 `/login` 登录即可进
+  后台——2026-11-16 起登录入口只有一个，管理员登录后服务端直接把他带回 `/admin`）。
 - 快照命名 `pre-close-account-<id 前 8 位>-<UTC 时间>.db`，落在 `data/backups/`，
   与每日快照同属 7 天口径；回信里要如实说明历史快照的残留窗口。
 - `/privacy` 与 `/terms` 的注销段落、登录方式描述必须与本脚本保持一致；改脚本的

@@ -5,13 +5,10 @@ import AdminIsland from '../components/AdminIsland.astro';
 
 <ConsoleLayout
   title="管理后台 | 博客漫游"
-  description="管理员专用的收录、入驻与认领审核、异常源处置后台；仅管理员可见。"
+  description="管理员专用的收录、入驻与认领审核、异常源处置与运营跟踪后台；仅管理员可见。"
 >
   <header class="console-page-head">
     <h1 class="console-page-title">管理<em>后台</em>。</h1>
-    <p class="console-page-lede">
-      收录、入驻与认领审核、异常源处置。仅管理员可见，所有操作即时生效；文章标签由 Feed 生成，不在此处维护；博客标签可在审核与来源编辑时修正。
-    </p>
   </header>
 
   {/* 无权限 / 无 JS / 身份核验中的说明页由 ConsoleLayout 统一给出，

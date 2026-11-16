@@ -1,7 +1,8 @@
 package sqlite
 
 // follows_test.go 覆盖 F-13 / 迁移 0006 三态表上的关注侧语义：幂等关注、
-// 关注列表（含每博客最新一篇）、更新流排序与 offline 排除、复合 cursor、外键。
+// 关注列表（含每博客最新一篇）、更新流排序与 offline / 归档排除、复合 cursor、
+// 外键。
 // 0006 起关注与隐藏共用 user_blog_states，所有种子行都要显式写
 // state='following'，否则关注侧查询会按 F-14 §4 的口径把它们排除。
 // 使用真实 SQLite + 仓库 migrations（openTestDB 见 sqlite_test.go），不发网络。
@@ -222,5 +223,51 @@ func TestFollowStoreFollowingArticlesOrderAndOffline(t *testing.T) {
 	u2Feed, err := repo.FollowingArticles(ctx, "u2", follow.PageQuery{Limit: 10})
 	if err != nil || len(u2Feed) != 1 || u2Feed[0].URL != "https://b4/5" {
 		t.Fatalf("u2 feed = %+v / %v, want only b4/5", u2Feed, err)
+	}
+}
+
+// 归档博客不得出现在关注更新流（F-04 v0.12 / UC-04-18）。
+// 归档只写 blogs.archived_at、不改 status（迁移 0014），归档行的 status
+// 仍是 normal，所以 `status != 'offline'` 挡不住它——这条是回归护栏。
+func TestFollowStoreFollowingArticlesExcludesArchived(t *testing.T) {
+	db, repo := openTestDB(t)
+	ctx := context.Background()
+	seedUser(t, db, "u1")
+	for _, id := range []model.SourceID{"b1", "b2"} {
+		if err := repo.Save(ctx, mustSource(id, model.BlogStatusNormal)); err != nil {
+			t.Fatalf("seed %s: %v", id, err)
+		}
+		if _, err := repo.Follow(ctx, "u1", model.BlogID(id)); err != nil {
+			t.Fatalf("follow %s: %v", id, err)
+		}
+	}
+	base := clk.t.Unix()
+	if _, err := repo.UpsertBatch(ctx, []*model.Article{
+		mustArticle("b1", "g1", "https://b1/1", base-100),
+		mustArticle("b2", "g2", "https://b2/2", base),
+	}); err != nil {
+		t.Fatalf("seed articles: %v", err)
+	}
+
+	// b2 归档：与 DeleteAccountData 的写法一致，只置 archived_at。
+	if _, err := db.Write().ExecContext(ctx,
+		`UPDATE blogs SET archived_at = ? WHERE id = 'b2'`, base); err != nil {
+		t.Fatalf("archive b2: %v", err)
+	}
+	var status string
+	if err := db.Read().QueryRowContext(ctx,
+		`SELECT status FROM blogs WHERE id = 'b2'`).Scan(&status); err != nil {
+		t.Fatalf("load b2 status: %v", err)
+	}
+	if status != string(model.BlogStatusNormal) {
+		t.Fatalf("b2 status = %s, want normal（归档不改 status 是本用例的前提）", status)
+	}
+
+	page, err := repo.FollowingArticles(ctx, "u1", follow.PageQuery{Limit: 10})
+	if err != nil {
+		t.Fatalf("following articles: %v", err)
+	}
+	if len(page) != 1 || page[0].URL != "https://b1/1" {
+		t.Fatalf("page = %+v, want only b1/1（归档博客须排除）", page)
 	}
 }

@@ -2,14 +2,15 @@
  * 管理端 API 封装（F-08 / X-01 / X-03）
  * ---------------------------------------------------------------------------
  * - 全部 /api/v1/admin/* 端点走同源 cookie 会话，服务端 requireAdmin
- *   同时校验 role=admin 与 scope=console（2026-11-15 入口隔离）；
+ *   同时校验 role=admin 与 scope=console（2026-11-16 单一登录入口：管理员
+ *   从 /login 登录后由服务端按角色签发 console 会话）；
  *   fetch 统一带 credentials: 'same-origin'。
  * - 写操作的 CSRF 由 X-01 §1「同源 + cookie 属性」在服务端校验，
  *   不依赖自定义 header 透传，因此这里只保证同源 + JSON 头。
  * - 错误体遵循 X-03：{ error: { code, message, request_id } }，
  *   统一解析并抛出携带 HTTP 状态与 message 的 AdminError。
  * - 路径 / 方法 / 字段全部对齐 X-01 v1.0 §2 的冻结端点表；后端（T-5.1）
- *   已接线，所有端点都要求管理员 + 后台入口会话（不满足返回 403 E-08-01）。
+ *   已接线，所有端点都要求管理员 + console 会话（不满足返回 403 E-08-01）。
  */
 
 const BASE = '/api/v1/admin';
@@ -70,15 +71,13 @@ export interface Paginated<T> {
 /**
  * 手动加源：字段白名单，**没有文章 tags**（后端 E-08-04 会直接拒绝），
  * 但有博客自填标签 blog_tags。
- * description / author_name / contact 为后端接受的可选纯文本字段。
+ * 只保留前台会展示的资料：名称、站点、Feed（抓取入口）、标签、简介。
  */
 export interface AddSourceBody {
   blog_name: string;
   site_url: string;
   feed_url: string;
   description?: string;
-  author_name?: string;
-  contact?: string;
   blog_tags?: string;
 }
 

@@ -89,7 +89,7 @@ node static-preview/server.js
 本地未注入时 canonical / OG / sitemap / llms 里的链接降级为相对路径，仍可检查结构。
 
 **页面元信息**：`Layout.astro` 按实际路由输出 canonical、description、OG/Twitter、
-JSON-LD 与私有页 `noindex`（登录、账号、关注、我的、隐藏清单、后台、运营看板）。首页与博客
+JSON-LD 与私有页 `noindex`（登录、账号、关注、我的、隐藏清单、后台）。首页与博客
 详情页是纯 CSR 岛屿，各补一条视觉不占位的静态 h1 兜底；脚本可用时详情页会移除
 兜底节点，避免与岛屿渲染的真实 h1 重复。
 

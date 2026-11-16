@@ -528,10 +528,10 @@ html.js .theme-toggle:hover {
   background: color-mix(in oklab, var(--paper-2) 45%, transparent);
 }
 
-/* 两列：左侧刊头与一句要点，右侧三组站内导航；窄屏在 mobile.css 折成单列。 */
+/* 两列：左侧品牌与三条要点，右侧三组站内导航；窄屏在 mobile.css 折成单列。 */
 .footer-inner {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
   gap: 32px clamp(32px, 5vw, 72px);
   max-width: var(--maxw);
   margin: 0 auto;
@@ -543,20 +543,42 @@ html.js .theme-toggle:hover {
   min-width: 0;
 }
 
-/* 左栏内容比右栏导航矮，让品牌块在栏内垂直居中，上下空白变成有意的留白。 */
+/* 左栏只有一枚词标，撑不满右栏导航的高度。让品牌块在栏内垂直居中、
+   并把标记与词标放大成「刊头」，上下空白变成有意的留白。 */
 .footer-about {
   display: grid;
   align-content: center;
-  gap: 16px;
 }
 
-/* 词标单独成块：英文刊名在上、中文标语在下，不再配图形标记。 */
 .footer-brand {
-  display: grid;
-  justify-items: start;
-  gap: 6px;
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
   color: var(--ink);
   transition: color 0.15s ease;
+}
+
+/* 与页头同一枚标记，尺寸放大到 46px，与词标同高。 */
+.footer-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 46px;
+  height: 46px;
+  border-radius: 40% 40% 35% 40%;
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.footer-mark svg {
+  display: block;
+  width: 23px;
+  height: 23px;
+}
+
+.footer-brand-text {
+  display: grid;
+  gap: 6px;
 }
 
 /* 页脚以英文词标为主：斜体衬线 + 大字，像刊物扉页的刊名。 */
@@ -580,20 +602,10 @@ html.js .theme-toggle:hover {
   color: var(--accent-text);
 }
 
-.footer-lede {
-  max-width: 34ch;
-  margin: 0;
-  color: var(--ink-soft);
-  font-size: 13.5px;
-  line-height: 1.8;
-  text-wrap: pretty;
-}
-
-/* 入口按「参与 / 站点 / 条款」分三组，每组一个中文小标题；三列等宽，
-   末列右缘与底栏右缘对齐。 */
+/* 入口按「参与 / 条款」分两组，每组一个中文小标题。 */
 .footer-nav {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, max-content));
   gap: 24px clamp(20px, 3vw, 40px);
   align-content: start;
   padding-top: 6px;
@@ -2002,6 +2014,148 @@ body#top .btn {
   border-color: var(--accent);
   background: var(--accent);
   color: var(--paper);
+}
+
+/* 12.1 博客标签输入 -------------------------------------------------------
+   预设复用 .tag-chip，自定义输入复用 .search-input / .btn；所有覆盖都限定
+   在控件内部，避免改变搜索岛等已有组件。 */
+.blog-tags-input {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  margin: 6px 0 4px;
+}
+
+.blog-tags-input .blog-tags-input__chips,
+.blog-tags-input .blog-tags-input__presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.blog-tags-input .blog-tags-input__chips:empty {
+  display: none;
+}
+
+.blog-tags-input .blog-tags-input__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-width: 0;
+  padding: 4px 5px 4px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.blog-tags-input .blog-tags-input__chip-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.blog-tags-input .blog-tags-input__remove {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink-mute);
+  font-family: inherit;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.blog-tags-input .blog-tags-input__remove:hover {
+  background: var(--accent-wash);
+  color: var(--accent-text);
+}
+
+.blog-tags-input .blog-tags-input__entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 4px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.blog-tags-input .blog-tags-input__entry:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 12%, transparent);
+}
+
+.blog-tags-input .search-input {
+  flex: 1 1 180px;
+  height: 34px;
+  padding: 0 8px;
+  font-size: 14px;
+}
+
+.blog-tags-input .btn {
+  flex: 0 0 auto;
+  height: 34px;
+  margin-left: auto;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+.blog-tags-input .tag-chip:focus-visible,
+.blog-tags-input .btn:focus-visible,
+.blog-tags-input .blog-tags-input__remove:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.blog-tags-input .blog-tags-input__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 3px 12px;
+  color: var(--ink-mute);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.blog-tags-input .blog-tags-input__count {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.blog-tags-input .blog-tags-input__error {
+  margin: 0;
+  color: var(--bad-fg);
+  font-size: 12.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.blog-tags-input .blog-tags-input__error[hidden] {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .blog-tags-input .blog-tags-input__remove {
+    width: 30px;
+    height: 30px;
+  }
 }
 
 .more {

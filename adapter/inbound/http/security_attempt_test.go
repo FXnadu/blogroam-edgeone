@@ -133,3 +133,82 @@ func TestAuthAttemptGuardRejectsOversizedBody(t *testing.T) {
 		t.Errorf("超大请求体应 413，得到 %d", rec.Code)
 	}
 }
+
+// 验证码输错是 400（E-04-08 / E-04-09），同样要计入失败次数，
+// 否则 6 位码的按邮箱锁定永远不会触发。
+func TestAuthAttemptGuardCountsVerifyCode400(t *testing.T) {
+	s := &server{}
+	h := s.authAttemptGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	const path = "/api/v1/auth/magic-link/verify-code"
+	for i := 1; i <= authMaxFailures; i++ {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, authRequest(path, "erin@example.com"))
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("第 %d 次错码应透传 400，得到 %d", i, rec.Code)
+		}
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, authRequest(path, "erin@example.com"))
+	if rec.Code != http.StatusTooManyRequests {
+		t.Errorf("错码累计到上限后应锁定 429，得到 %d", rec.Code)
+	}
+}
+
+// 密码猜错不能连带锁死同一邮箱的验证码登录。
+func TestAuthAttemptGuardPasswordFailureDoesNotLockCodeVerify(t *testing.T) {
+	s := &server{}
+	h := s.authAttemptGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/auth/password/login" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	for i := 1; i <= authMaxFailures; i++ {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, authRequest("/api/v1/auth/password/login", "frank@example.com"))
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("第 %d 次密码错误应透传 401，得到 %d", i, rec.Code)
+		}
+	}
+	// 密码登录进入锁定。
+	locked := httptest.NewRecorder()
+	h.ServeHTTP(locked, authRequest("/api/v1/auth/password/login", "frank@example.com"))
+	if locked.Code != http.StatusTooManyRequests {
+		t.Errorf("密码连续失败后应锁定 429，得到 %d", locked.Code)
+	}
+	// 验证码登录不受影响。
+	code := httptest.NewRecorder()
+	h.ServeHTTP(code, authRequest("/api/v1/auth/magic-link/verify-code", "frank@example.com"))
+	if code.Code != http.StatusBadRequest {
+		t.Errorf("密码锁定不应影响验证码登录，得到 %d", code.Code)
+	}
+}
+
+// 验证码登录被锁后仍要允许重新申请验证码：锁定只挡「猜」，不挡「发」。
+func TestAuthAttemptGuardLockedVerifyStillAllowsReapply(t *testing.T) {
+	s := &server{}
+	h := s.authAttemptGuard(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/auth/magic-link" {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.WriteHeader(http.StatusBadRequest)
+	}))
+	const verifyPath = "/api/v1/auth/magic-link/verify-code"
+	for i := 1; i <= authMaxFailures; i++ {
+		h.ServeHTTP(httptest.NewRecorder(), authRequest(verifyPath, "grace@example.com"))
+	}
+	locked := httptest.NewRecorder()
+	h.ServeHTTP(locked, authRequest(verifyPath, "grace@example.com"))
+	if locked.Code != http.StatusTooManyRequests {
+		t.Fatalf("验证码连续错码后应锁定 429，得到 %d", locked.Code)
+	}
+	reapply := httptest.NewRecorder()
+	h.ServeHTTP(reapply, authRequest("/api/v1/auth/magic-link", "grace@example.com"))
+	if reapply.Code != http.StatusOK {
+		t.Errorf("锁定期内仍应允许重新申请验证码，得到 %d", reapply.Code)
+	}
+}

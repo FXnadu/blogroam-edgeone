@@ -17,9 +17,10 @@ import (
 //   - 零迁移：users 表本来就有 github_id / email 两列，CHECK 只要求至少一个非空；
 //     绑定意图借用 oauth_states.redirect_to / magic_links.redirect_to 的服务端前缀编码。
 //
-// 安全前提：公开登录入口（RequestMagicLink / GitHubStart）的 sanitizeRedirect
-// 明确拒绝绑定前缀，因此外部无法伪造绑定凭证。即便拿到凭证，completeXxxBind
-// 仍要求当前请求的有效会话 user_id 与凭证里记录的目标 user_id 完全一致。
+// 安全前提：公开登录入口（RequestMagicLink / GitHubStart）不接受任何客户端
+// 落点，只持久化固定值 "/"，因此外部无法伪造绑定凭证。即便拿到凭证，
+// completeXxxBind 仍要求当前请求的有效会话 user_id 与凭证里记录的目标
+// user_id 完全一致。
 
 // GitHubStartBind 在已登录会话下发起「绑定 GitHub」，返回 GitHub 授权页地址。
 // actorID 是当前会话的 user_id；空值明确拒绝，避免为匿名请求写绑定凭证。

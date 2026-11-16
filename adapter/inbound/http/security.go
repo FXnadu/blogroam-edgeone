@@ -162,6 +162,10 @@ func rateLimitErrorCode(path string) string {
 //   - 申请次数：防止刷出一堆同时有效的码，把单次猜测的命中率放大 N 倍；
 //   - 失败次数：超过阈值即锁定到窗口结束，与前端 IP 完全无关。
 //
+// 验证码与密码登录的失败次数分开计数：共用计数会让攻击者只靠猜密码（401）
+// 就把同一邮箱的验证码登录一起锁死。锁定只拦「猜」，不拦「发码」——被锁的
+// 用户仍能重新申请验证码，否则等于可以被人为永久挡在门外。
+//
 // 计数与 rateLimiter 一样是进程内状态（单机单进程部署口径），重启会清零；
 // 但配合 clientIP 的可信代理判定与后端只监听 loopback，攻击者已无法靠
 // 换 IP 或绕开反代把猜测总量放大。
@@ -172,11 +176,15 @@ const (
 	authBodyLimit     = 64 << 10
 )
 
+// authAttempt 按邮箱记录认证尝试；验证码与密码登录各自独立累计失败。
 type authAttempt struct {
 	windowStart time.Time
 	applies     int
-	failures    int
-	lockedUntil time.Time
+
+	codeFailures        int
+	codeLockedUntil     time.Time
+	passwordFailures    int
+	passwordLockedUntil time.Time
 }
 
 type authAttemptLimiter struct {
@@ -198,45 +206,68 @@ func (l *authAttemptLimiter) state(email string) *authAttempt {
 		l.byEmail[email] = a
 	}
 	if now.Sub(a.windowStart) >= authAttemptWindow {
-		a.windowStart, a.applies, a.failures = now, 0, 0
+		a.windowStart, a.applies = now, 0
+		a.codeFailures, a.passwordFailures = 0, 0
 	}
 	return a
 }
 
+// allowApply 只限制「同一窗口能申请几次码」，不受失败锁定影响：
+// 锁定是为了挡猜码，不是禁止用户重新取码。
 func (l *authAttemptLimiter) allowApply(email string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	a := l.state(email)
-	if l.now().Before(a.lockedUntil) {
-		return false
-	}
 	a.applies++
 	return a.applies <= authMaxApplies
 }
 
-func (l *authAttemptLimiter) allowVerify(email string) bool {
+func (l *authAttemptLimiter) allowCodeVerify(email string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return !l.now().Before(l.state(email).lockedUntil)
+	return !l.now().Before(l.state(email).codeLockedUntil)
 }
 
-func (l *authAttemptLimiter) recordFailure(email string) {
+func (l *authAttemptLimiter) allowPasswordLogin(email string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	now := l.now()
+	return !l.now().Before(l.state(email).passwordLockedUntil)
+}
+
+func (l *authAttemptLimiter) recordCodeFailure(email string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	a := l.state(email)
-	a.failures++
-	if a.failures >= authMaxFailures {
-		a.lockedUntil = now.Add(authAttemptWindow)
+	a.codeFailures++
+	if a.codeFailures >= authMaxFailures {
+		a.codeLockedUntil = l.now().Add(authAttemptWindow)
 	}
 }
 
-func (l *authAttemptLimiter) recordSuccess(email string) {
+func (l *authAttemptLimiter) recordCodeSuccess(email string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	a := l.state(email)
-	a.failures = 0
-	a.lockedUntil = time.Time{}
+	a.codeFailures = 0
+	a.codeLockedUntil = time.Time{}
+}
+
+func (l *authAttemptLimiter) recordPasswordFailure(email string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	a := l.state(email)
+	a.passwordFailures++
+	if a.passwordFailures >= authMaxFailures {
+		a.passwordLockedUntil = l.now().Add(authAttemptWindow)
+	}
+}
+
+func (l *authAttemptLimiter) recordPasswordSuccess(email string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	a := l.state(email)
+	a.passwordFailures = 0
+	a.passwordLockedUntil = time.Time{}
 }
 
 func normalizeAttemptEmail(v string) string {
@@ -250,9 +281,9 @@ func (s *server) authAttemptGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
 		isApply := r.Method == http.MethodPost && p == "/api/v1/auth/magic-link"
-		isVerify := r.Method == http.MethodPost &&
-			(p == "/api/v1/auth/magic-link/verify-code" || p == "/api/v1/auth/password/login")
-		if !isApply && !isVerify {
+		isCodeVerify := r.Method == http.MethodPost && p == "/api/v1/auth/magic-link/verify-code"
+		isPasswordLogin := r.Method == http.MethodPost && p == "/api/v1/auth/password/login"
+		if !isApply && !isCodeVerify && !isPasswordLogin {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -276,26 +307,43 @@ func (s *server) authAttemptGuard(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		if isApply {
+		switch {
+		case isApply:
 			if !lim.allowApply(email) {
 				s.rejectAuthAttempt(w, r, "apply_capped")
 				return
 			}
-		} else if !lim.allowVerify(email) {
-			s.rejectAuthAttempt(w, r, "verify_locked")
-			return
+		case isCodeVerify:
+			if !lim.allowCodeVerify(email) {
+				s.rejectAuthAttempt(w, r, "verify_locked")
+				return
+			}
+		default:
+			if !lim.allowPasswordLogin(email) {
+				s.rejectAuthAttempt(w, r, "verify_locked")
+				return
+			}
 		}
 
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
-		if isVerify {
+		switch {
+		case isCodeVerify:
 			switch {
 			case rec.status >= 200 && rec.status < 300:
-				lim.recordSuccess(email)
+				lim.recordCodeSuccess(email)
+			case rec.status == http.StatusBadRequest, rec.status == http.StatusUnauthorized:
+				// 错码 / 失效码是 400（E-04-08 / E-04-09），密码错是 401；
+				// 两者都要计入，否则 6 位码的按邮箱锁定永远不会触发。
+				// 403 是同源 / 权限拒绝，计入会误锁正常用户。
+				lim.recordCodeFailure(email)
+			}
+		case isPasswordLogin:
+			switch {
+			case rec.status >= 200 && rec.status < 300:
+				lim.recordPasswordSuccess(email)
 			case rec.status == http.StatusUnauthorized:
-				// 只把登录失败（401）算作猜错；403 是同源 / 权限拒绝，
-				// 不能计入猜测次数，否则正常用户会被误锁。
-				lim.recordFailure(email)
+				lim.recordPasswordFailure(email)
 			}
 		}
 	})

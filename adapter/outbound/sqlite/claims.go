@@ -139,7 +139,9 @@ WHERE id = ? AND status IN ('pending', 'manual_review')`, now, threshold, id); e
 	return status, nil
 }
 
-func (s *ClaimStore) SetRejected(ctx context.Context, id string, now int64) (bool, error) {
+// SetRejected 条件更新 pending/manual_review → rejected（幂等）。
+// 不带时间参数：claims 没有 rejected_at 列，rejected 也不写任何时间戳。
+func (s *ClaimStore) SetRejected(ctx context.Context, id string) (bool, error) {
 	res, err := s.db.Write().ExecContext(ctx, `
 UPDATE claims SET status = 'rejected' WHERE id = ? AND status IN ('pending', 'manual_review')`, id)
 	if err != nil {
@@ -149,7 +151,6 @@ UPDATE claims SET status = 'rejected' WHERE id = ? AND status IN ('pending', 'ma
 	if err != nil {
 		return false, err
 	}
-	_ = now
 	return n > 0, nil
 }
 
@@ -167,8 +168,8 @@ UPDATE claims SET status = 'revoked', revoked_at = ? WHERE id = ? AND status = '
 	return n > 0, nil
 }
 
-// Abandon 用户放弃（S-05-6，幂等）。
-func (s *ClaimStore) Abandon(ctx context.Context, id, userID string, now int64) (bool, error) {
+// Abandon 用户放弃（S-05-6，幂等）。同 SetRejected，塌缩到 'rejected'，不写时间戳。
+func (s *ClaimStore) Abandon(ctx context.Context, id, userID string) (bool, error) {
 	res, err := s.db.Write().ExecContext(ctx, `
 UPDATE claims SET status = 'rejected'
 WHERE id = ? AND user_id = ? AND status IN ('pending', 'manual_review')`, id, userID)
@@ -179,7 +180,6 @@ WHERE id = ? AND user_id = ? AND status IN ('pending', 'manual_review')`, id, us
 	if err != nil {
 		return false, err
 	}
-	_ = now
 	return n > 0, nil
 }
 

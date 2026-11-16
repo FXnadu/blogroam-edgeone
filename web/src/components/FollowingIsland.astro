@@ -1,7 +1,7 @@
 ---
 // 关注页岛屿（F-13）：独立关注页同时承载「关注更新流」与「我关注的博客」。
 // 个人中心通过 listOnly 只展示博主卡片；静态外壳默认显示骨架。
-// 未登录（401）时展示登录入口，登录后回到本页（/following 在 redirect_to 白名单内）。
+// 未登录（401）时展示唯一登录入口 /login。
 interface Props {
   listOnly?: boolean;
 }
@@ -24,7 +24,7 @@ const { listOnly = false } = Astro.props;
     </span>
     <h2>先登录，再关注博主</h2>
     <p>{listOnly ? '首次登录自动创建账号，登录后这里会显示你关注的博客。' : '首次登录自动创建账号，登录后这里会显示你关注的博客与最新更新。'}</p>
-    <a id="following-login" class="btn btn--primary gate-action" href="/login?redirect_to=%2Ffollowing">去登录</a>
+    <a id="following-login" class="btn btn--primary gate-action" href="/login">去登录</a>
   </div>
 
   <div id="following-empty" class="state" style="display: none;">

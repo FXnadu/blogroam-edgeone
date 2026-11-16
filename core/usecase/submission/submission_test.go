@@ -92,7 +92,7 @@ func (n *fakeNotifier) Notify(_ context.Context, kind model.OutboxKind, refID, r
 
 var _ Store = (*fakeSubStore)(nil)
 var _ FeedChecker = (*fakeChecker)(nil)
-var _ Notifier = (*fakeNotifier)(nil)
+var _ NoticeWriter = (*fakeNotifier)(nil)
 
 func newUC(st *fakeSubStore, ck *fakeChecker, nt *fakeNotifier) (*UseCase, func() string) {
 	seq := 0

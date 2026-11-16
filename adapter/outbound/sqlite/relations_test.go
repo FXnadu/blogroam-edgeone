@@ -238,11 +238,11 @@ func TestMigration0006MigratesFollowsAndDownKeepsOnlyFollowing(t *testing.T) {
 	if _, err := db.MigrateUp(ctx, dir); err != nil {
 		t.Fatalf("migrate up: %v", err)
 	}
-	rolled, err := db.MigrateDown(ctx, dir, 5) // 降 0016..0006，回到 0005 的 follows
-	if err != nil || len(rolled) != 11 || rolled[0] != 16 || rolled[1] != 15 || rolled[2] != 14 ||
-		rolled[3] != 13 || rolled[4] != 12 || rolled[5] != 11 || rolled[6] != 10 || rolled[7] != 9 ||
-		rolled[8] != 8 || rolled[9] != 7 || rolled[10] != 6 {
-		t.Fatalf("down to 5 = %v / %v, want [16 15 14 13 12 11 10 9 8 7 6]", rolled, err)
+	rolled, err := db.MigrateDown(ctx, dir, 5) // 降 0017..0006，回到 0005 的 follows
+	if err != nil || len(rolled) != 12 || rolled[0] != 17 || rolled[1] != 16 || rolled[2] != 15 ||
+		rolled[3] != 14 || rolled[4] != 13 || rolled[5] != 12 || rolled[6] != 11 || rolled[7] != 10 ||
+		rolled[8] != 9 || rolled[9] != 8 || rolled[10] != 7 || rolled[11] != 6 {
+		t.Fatalf("down to 5 = %v / %v, want [17 16 15 14 13 12 11 10 9 8 7 6]", rolled, err)
 	}
 	if _, err := db.Write().Exec(
 		`INSERT INTO users (id, github_id, display_name, role, status, created_at)
@@ -258,11 +258,12 @@ VALUES ('b1','测试源','https://e.invalid/','https://e.invalid/f','normal',1)`
 		`INSERT INTO follows (user_id,blog_id,created_at) VALUES ('u1','b1',12345)`); err != nil {
 		t.Fatalf("seed legacy follow: %v", err)
 	}
-	applied, err := db.MigrateUp(ctx, dir) // 重新升 0006..0016，存量关注应迁入
-	if err != nil || len(applied) != 11 || applied[0] != 6 || applied[1] != 7 || applied[2] != 8 ||
+	applied, err := db.MigrateUp(ctx, dir) // 重新升 0006..0017，存量关注应迁入
+	if err != nil || len(applied) != 12 || applied[0] != 6 || applied[1] != 7 || applied[2] != 8 ||
 		applied[3] != 9 || applied[4] != 10 || applied[5] != 11 || applied[6] != 12 ||
-		applied[7] != 13 || applied[8] != 14 || applied[9] != 15 || applied[10] != 16 {
-		t.Fatalf("up again = %v / %v, want [6 7 8 9 10 11 12 13 14 15 16]", applied, err)
+		applied[7] != 13 || applied[8] != 14 || applied[9] != 15 || applied[10] != 16 ||
+		applied[11] != 17 {
+		t.Fatalf("up again = %v / %v, want [6 7 8 9 10 11 12 13 14 15 16 17]", applied, err)
 	}
 	var state string
 	var created, changedAt int64

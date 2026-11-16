@@ -10,12 +10,12 @@ import { CONTACT_EMAIL } from '../lib/legal';
 <div id="ab-root" class="ab-root">
   <div id="ab-loading" class="ab-state">
     <p>正在确认登录状态…</p>
-    <p class="ab-muted">长时间没反应？可以 <a href="/login?redirect_to=/account">直接去登录</a>。</p>
+    <p class="ab-muted">长时间没反应？可以 <a href="/login">直接去登录</a>。</p>
   </div>
 
   <div id="ab-anon" class="ab-state" hidden>
     <p><strong>请先登录</strong>，才能查看和绑定这个账号的登录方式。</p>
-    <a class="btn btn--primary" href="/login?redirect_to=/account">去登录</a>
+    <a class="btn btn--primary" href="/login">去登录</a>
     <p class="ab-muted">首次登录会自动建好账号，不需要注册。</p>
   </div>
 
@@ -636,6 +636,7 @@ import { CONTACT_EMAIL } from '../lib/legal';
 
 <script>
   import { me, logout, requestEmailBind, requestEmailChange, requestEmailChangeCode, setPassword, probeGithubBind, updateDisplayName, requestAccountDeletion, cancelAccountDeletion, AuthError } from '../lib/auth.ts';
+  import { clearSessionProbe } from '../lib/mobile-session.ts';
   import type { Me } from '../lib/auth.ts';
   import { avatarContentHtml } from '../lib/site.ts';
 
@@ -1188,17 +1189,20 @@ import { CONTACT_EMAIL } from '../lib/legal';
     }
   });
 
-  // B-04-07：账号设置页自己的退出入口，行为与页头一致（吊销当前会话 → 回首页）。
-  // 会话已失效（401）按「已经退出」处理，同样回首页，避免按钮卡在「重试退出」。
+  // B-04-07：账号设置页自己的退出入口，行为与页头 / 「我的」页一致
+  // （吊销当前会话 → 清会话探针 → 回首页）。会话已失效（401）按「已经退出」
+  // 处理，同样回首页，避免按钮卡在「重试退出」。
   const logoutBtn = byId('ab-logout') as HTMLButtonElement | null;
   logoutBtn?.addEventListener('click', async () => {
     if (!logoutBtn) return;
     logoutBtn.disabled = true;
     try {
       await logout();
+      clearSessionProbe();
       window.location.assign('/');
     } catch (err) {
       if (err instanceof AuthError && err.status === 401) {
+        clearSessionProbe();
         window.location.assign('/');
         return;
       }

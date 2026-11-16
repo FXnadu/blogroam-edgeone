@@ -155,6 +155,12 @@ func RunServe() error {
 	// 到期由该循环逐个执行真正匿名化（DeleteAccountData）。
 	go runDeletionExecutionLoop(ctx, accountUC, cfg.DeletionScanInterval, logger)
 
+	// X-02 §7：一次性凭证与终态会话的保留期清理。TTL 一直是逻辑判定，行本身
+	// 不随之消失；没有这一步，magic_links / oauth_states / sessions 只增不删，
+	// 按邮箱查候选凭证行（ConsumeMagicLinkByCode）会随年限越来越慢。
+	go runAuthPurgeLoop(ctx, accountStore, cfg.AuthPurgeInterval,
+		time.Duration(cfg.AuthRetentionDays)*24*time.Hour, logger)
+
 	// 事件订阅（结构 §8：订阅者只做进程内、无网络 I/O 的工作）。
 	// 新增订阅 = 在组合根加一行，core 现有包零改动（T-1.3 完成条件）。
 	// 后续接入：notify.OnSourceUnhealthy(outbox)（T-4.6）。
@@ -327,6 +333,44 @@ func runDeletionExecutionLoop(ctx context.Context, uc *account.UseCase, interval
 			}
 			if done > 0 {
 				logger.Info("account_deletion_exec_finished", "feature", "F-04", "deleted", done)
+			}
+		}
+	}
+}
+
+// runAuthPurgeLoop 周期性删除过了保留期的会话与一次性凭证行（X-02 §7）。
+// 每轮调 AccountStore.PurgeExpired，cutoff = now - retention。单轮失败只记
+// 日志、下一轮重试（与 claim review / 注销执行循环同语义）。
+// 首扫等一个间隔再做：这三张表的删除没有时效要求，不必占启动窗口。
+func runAuthPurgeLoop(ctx context.Context, store *sqlite.AccountStore,
+	interval, retention time.Duration, logger *slog.Logger) {
+	if interval <= 0 {
+		interval = config.DefaultAuthPurgeInterval
+	}
+	if retention <= 0 {
+		retention = time.Duration(config.DefaultAuthRetentionDays) * 24 * time.Hour
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			cutoff := time.Now().Add(-retention).Unix()
+			rows, err := store.PurgeExpired(ctx, cutoff)
+			if err != nil {
+				// 停机时正在跑的这一轮会以 context.Canceled 收场，不是故障
+				// （与 mail worker 的 sweep 同口径）。
+				if !errors.Is(err, context.Canceled) {
+					logger.Warn("auth_purge_failed", "feature", "F-04", "error", err.Error())
+				}
+				continue
+			}
+			if rows.Sessions+rows.MagicLinks+rows.OAuthStates > 0 {
+				logger.Info("auth_purge_finished", "feature", "F-04",
+					"sessions", rows.Sessions, "magic_links", rows.MagicLinks,
+					"oauth_states", rows.OAuthStates)
 			}
 		}
 	}

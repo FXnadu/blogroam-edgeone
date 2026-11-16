@@ -6,15 +6,15 @@
  * 收敛成这一处，输出五种明确状态：
  *
  *   checking     首帧，尚未确认（由 ConsoleLayout 的 is:inline 脚本同步写入）
- *   granted      role=admin 且会话从后台入口签发（scope=console），显示后台内容
+ *   granted      role=admin 且会话为 console 作用域，显示后台内容
  *   guest        未登录 / 会话失效，显示「这是管理后台」说明页
- *   forbidden    已登录但不是管理员，或会话不是后台入口签发的，显示说明页
+ *   forbidden    已登录但不是管理员，或会话缺少 console 作用域，显示说明页
  *   unavailable  身份服务异常，显示「暂时无法核验权限」+ 重试
  *
  * 为什么缓存挂在 document 上：Astro 会把布局与各个 island 的 <script> 打成
  * 独立 bundle，模块级变量不保证跨 bundle 共享；document 是同一页面内唯一可靠
- * 的共享点。一次 in-flight Promise 让布局、AdminIsland、OpsIsland 复用同一份
- * 结果，既避免重复请求，也避免三处拿到互相矛盾的登录态。
+ * 的共享点。一次 in-flight Promise 让布局与 AdminIsland 复用同一份
+ * 结果，既避免重复请求，也避免两处拿到互相矛盾的登录态。
  *
  * 安全边界：这只是**展示层门控**，不是权限控制。所有 /api/v1/admin/* 端点
  * 在服务端 requireAdmin 同时校验 role=admin 与 scope=console（X-04 / F-08），

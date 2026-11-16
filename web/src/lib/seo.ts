@@ -202,10 +202,11 @@ export const SITE_PAGES: readonly SitePage[] = [
     llmGroup: null,
     schema: 'WebPage',
   },
-  // 后台页面（/admin、/ops、/admin/login）不登记在这里：它们走
+  // 后台页面（/admin）不登记在这里：它走
   // layouts/ConsoleLayout.astro，head 里自带 noindex，也不进 sitemap /
-  // llms 端点（本清单只列 indexable 或前台私有页）。2026-11-15 前后台
-  // 布局拆分时移除了登记过的 /admin、/ops 死条目。
+  // llms 端点（本清单只列 indexable 或前台私有页）。/ops 已并入 /admin，
+  // 只剩一个不索引的跳转入口。2026-11-15 前后台布局拆分时移除了登记过的
+  // /admin、/ops 死条目。
 ];
 
 export function findPage(pathname: string): SitePage | undefined {

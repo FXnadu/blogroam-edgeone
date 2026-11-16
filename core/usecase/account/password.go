@@ -42,16 +42,10 @@ var dummyPasswordHash = func() string {
 	return string(b)
 }()
 
-// LoginPassword 是读者入口的便捷包装（scope=reader）；后台入口用 LoginPasswordFor。
-// 校验「邮箱 + 密码」并签发会话；失败一律 ErrPasswordLogin
-// （E-04-18，401 统一文案）。redirectTo 走 issueSession 的白名单净化。
-func (uc *UseCase) LoginPassword(ctx context.Context, rawEmail, password, redirectTo string) (*LoginResult, error) {
-	return uc.LoginPasswordFor(ctx, rawEmail, password, redirectTo, model.ScopeReader)
-}
-
-// LoginPasswordFor 允许调用方声明入口；scope 只影响会话签发与落点白名单，
-// 不改变密码校验（防枚举口径完全一致）。
-func (uc *UseCase) LoginPasswordFor(ctx context.Context, rawEmail, password, redirectTo string, scope model.SessionScope) (*LoginResult, error) {
+// LoginPassword 校验「邮箱 + 密码」并签发会话；失败一律 ErrPasswordLogin
+// （E-04-18，401 统一文案）。单一登录入口下，会话作用域与落点由 issueSession
+// 按账号角色决定，不接受客户端指定。
+func (uc *UseCase) LoginPassword(ctx context.Context, rawEmail, password string) (*LoginResult, error) {
 	email := normalizeEmail(rawEmail)
 	if !validEmail(email) {
 		return nil, ErrInvalidEmail
@@ -79,7 +73,7 @@ func (uc *UseCase) LoginPasswordFor(ctx context.Context, rawEmail, password, red
 		slog.WarnContext(ctx, "auth_touch_last_login_failed", "feature", "F-04",
 			"auth", "touch_last_login_failed", "user_id", user.ID.String())
 	}
-	return uc.issueSession(ctx, user, redirectTo, scope)
+	return uc.issueSession(ctx, user)
 }
 
 // SetPassword 在已登录会话下设置或修改密码（F-04 v0.6）：

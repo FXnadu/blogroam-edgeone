@@ -35,7 +35,6 @@ export interface SubmissionForm {
   feed_url: string;
   /** 网站头像（favicon）绝对地址；留空由抓取流程自动发现。 */
   icon_url: string;
-  author_name: string;
   description: string;
   contact: string;
   /** 博客标签：逗号 / 顿号 / 分号分隔，最多 6 个、单个 40 字。 */

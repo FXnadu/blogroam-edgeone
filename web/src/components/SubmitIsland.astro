@@ -16,7 +16,7 @@
     </span>
     <h2>先登录，再提交博客</h2>
     <p>首次登录自动创建账号，提交后可在这里查看审核进度。</p>
-    <a class="btn btn--primary gate-action" href="/login?redirect_to=/submit">去登录</a>
+    <a class="btn btn--primary gate-action" href="/login">去登录</a>
   </div>
 
   <div id="apply-fatal" class="state state--error" style="display: none;">
@@ -34,16 +34,10 @@
 
       <form id="apply-form" novalidate>
         <div class="apply-grid">
-          <label class="apply-field">
+          <label class="apply-field apply-field--wide">
             <span class="apply-label">博客名称 <em>必填</em></span>
             <span class="apply-control">
               <input class="apply-input" name="blog_name" type="text" maxlength="100" placeholder="例如：某某的独立博客" required />
-            </span>
-          </label>
-          <label class="apply-field">
-            <span class="apply-label">作者名 <em>选填</em></span>
-            <span class="apply-control">
-              <input class="apply-input" name="author_name" type="text" maxlength="100" placeholder="怎么称呼你" />
             </span>
           </label>
           <label class="apply-field apply-field--wide">
@@ -64,14 +58,14 @@
               <input class="apply-input" name="icon_url" type="url" inputmode="url" maxlength="500" placeholder="https://example.com/favicon.ico（留空则自动获取）" />
             </span>
           </label>
-          <label class="apply-field apply-field--wide">
+          <div class="apply-field apply-field--wide">
             <span class="apply-label">博客标签 <em>选填</em></span>
-            <span class="apply-control">
-              <input class="apply-input" name="blog_tags" type="text" maxlength="250" placeholder="用逗号分隔，例如：Go, 前端, 随笔" />
-            </span>
-          </label>
+            <div class="blog-tags-input" data-blog-tags-input>
+              <input type="hidden" name="blog_tags" value="" />
+            </div>
+          </div>
           <p class="field-hint apply-field--wide">
-            博客标签最多 6 个、每个不超过 40 字，由你填写、审核时可修正；文章里的标签仍会从 Feed 自动汇总，不用填。
+            点选常见标签，或输入后按回车添加；最多 6 个、每个不超过 40 字。文章里的标签仍会从 Feed 自动汇总，不用填。
           </p>
           <label class="apply-field apply-field--wide">
             <span class="apply-label">简介 <em>选填</em></span>
@@ -88,7 +82,7 @@
         </div>
 
         <p id="apply-edit-note" class="field-hint" style="display: none;">
-          正在修改申请资料：作者名、简介、联系方式<strong>留空表示保持原值</strong>；填写新值即覆盖。保存后会重新跑一次自动检查。
+          正在修改申请资料：简介、联系方式<strong>留空表示保持原值</strong>；填写新值即覆盖。保存后会重新跑一次自动检查。
         </p>
 
         <div id="apply-feedback" class="apply-feedback" data-tone="info" role="status" aria-live="polite" style="display: none;">
@@ -130,6 +124,7 @@
   import { me } from '../lib/auth.ts';
   import { escapeHtml } from '../lib/site.ts';
   import { formatRelativeTime } from '../lib/date.ts';
+  import { blogTagsError, mountBlogTagsInput } from '../lib/blog-tags-input.ts';
   import {
     SubmissionError,
     checkFailureText,
@@ -155,6 +150,9 @@
   const mainEl = document.getElementById('apply-main') as HTMLElement;
 
   const form = document.getElementById('apply-form') as HTMLFormElement;
+  const blogTagsController = mountBlogTagsInput(
+    form.querySelector<HTMLElement>('[data-blog-tags-input]') as HTMLElement
+  );
   const formTitleEl = document.getElementById('apply-form-title') as HTMLElement;
   const submitBtn = document.getElementById('apply-submit') as HTMLButtonElement;
   const cancelBtn = document.getElementById('apply-cancel') as HTMLButtonElement;
@@ -219,24 +217,10 @@
       site_url: fieldValue('site_url'),
       feed_url: fieldValue('feed_url'),
       icon_url: fieldValue('icon_url'),
-      author_name: fieldValue('author_name'),
       description: fieldValue('description'),
       contact: fieldValue('contact'),
       blog_tags: fieldValue('blog_tags'),
     };
-  }
-
-  /** 与后端 submission.NormalizeBlogTags 同口径：分隔符切分、去空、保序去重。 */
-  function splitBlogTags(raw: string): string[] {
-    const seen = new Set<string>();
-    return raw
-      .split(/[,，、;；\s]+/u)
-      .map((tag) => tag.trim())
-      .filter((tag) => {
-        if (!tag || seen.has(tag)) return false;
-        seen.add(tag);
-        return true;
-      });
   }
 
   /** 与后端 submission.validate 同口径：绝对 http(s)、长度上限按 rune 计。 */
@@ -256,13 +240,9 @@
     if (!validHttpUrl(body.feed_url)) return '请填写以 http:// 或 https:// 开头的 Feed 地址。';
     if (body.icon_url && !validHttpUrl(body.icon_url)) return '网站头像地址需以 http:// 或 https:// 开头。';
     if ([...body.icon_url].length > 500) return '网站头像地址不能超过 500 字。';
-    if ([...body.author_name].length > 100) return '作者名不能超过 100 字。';
     if ([...body.description].length > 500) return '简介不能超过 500 字。';
     if ([...body.contact].length > 200) return '联系方式不能超过 200 字。';
-    const tags = splitBlogTags(body.blog_tags);
-    if (tags.length > 6) return '博客标签最多 6 个。';
-    if (tags.some((tag) => [...tag].length > 40)) return '单个博客标签不能超过 40 字。';
-    return null;
+    return blogTagsError(body.blog_tags);
   }
 
   /** 文案始终由 editingItem 推导，避免「编辑提交后」被旧按钮文案覆盖。 */
@@ -274,7 +254,7 @@
     else hide(busyEl);
   }
 
-  /** 作者名 / 简介 / 联系方式不在列表响应里（后端 submissionJSON 未暴露），
+  /** 简介 / 联系方式不在列表响应里（后端 submissionJSON 未暴露），
    *  编辑时留空即不覆盖；博客标签会回填原值，故始终随 PATCH 提交（可清空）。 */
   function patchFields(body: SubmissionForm): Partial<SubmissionForm> {
     const fields: Partial<SubmissionForm> = {
@@ -284,7 +264,6 @@
       icon_url: body.icon_url,
       blog_tags: body.blog_tags,
     };
-    if (body.author_name) fields.author_name = body.author_name;
     if (body.description) fields.description = body.description;
     if (body.contact) fields.contact = body.contact;
     return fields;
@@ -301,8 +280,7 @@
       setField('site_url', item.site_url);
       setField('feed_url', item.feed_url);
       setField('icon_url', item.icon_url || '');
-      setField('blog_tags', (item.blog_tags || []).join(', '));
-      setField('author_name', '');
+      blogTagsController.setValue((item.blog_tags || []).join(','));
       setField('description', '');
       setField('contact', '');
       setFeedback('正在修改这份申请', '改好后点「保存并重新提交」，会重新跑一次自动检查。', 'info');

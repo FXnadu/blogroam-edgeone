@@ -117,7 +117,7 @@ func TestAuthPasswordSetThenLoginFullFlow(t *testing.T) {
 	if err := json.Unmarshal([]byte(readBody(t, login)), &payload); err != nil {
 		t.Fatal(err)
 	}
-	if !payload.OK || payload.RedirectTo != "/dashboard" {
+	if !payload.OK || payload.RedirectTo != "/" {
 		t.Fatalf("payload = %+v", payload)
 	}
 	newCookie := sessionCookieOf(t, login)

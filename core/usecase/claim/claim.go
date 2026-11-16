@@ -99,11 +99,12 @@ type Store interface {
 	// RecordMiss 累计一次未命中；达阈值转 manual_review，返回最新状态。
 	RecordMiss(ctx context.Context, id string, threshold int, now int64) (Status, error)
 	// SetRejected 条件更新 pending/manual_review → rejected（幂等）。
-	SetRejected(ctx context.Context, id string, now int64) (bool, error)
+	// 无时间参数：claims 无 rejected_at 列，rejected 不写时间戳。
+	SetRejected(ctx context.Context, id string) (bool, error)
 	// SetRevoked 条件更新 claimed → revoked（T-4.4 复查连续缺失，保留记录）。
 	SetRevoked(ctx context.Context, id string, now int64) (bool, error)
-	// Abandon 条件更新 pending/manual_review → rejected（本人，幂等）。
-	Abandon(ctx context.Context, id, userID string, now int64) (bool, error)
+	// Abandon 条件更新 pending/manual_review → rejected（本人，幂等，同不写时间戳）。
+	Abandon(ctx context.Context, id, userID string) (bool, error)
 	// ListQueue 人工兜底队列（manual_review 优先，其次 pending），游标分页。
 	ListQueue(ctx context.Context, cursor string, limit int) ([]*Claim, error)
 	// ListMine 返回本人已认领的博客（status='claimed'），按认领时间倒序、
@@ -119,8 +120,9 @@ type ChallengeVerifier interface {
 	VerifyChallenge(ctx context.Context, blogID, method, challenge string) (bool, error)
 }
 
-// Notifier 只写入队（notify.UseCase 结构性满足）；失败只记日志、不拖垮业务。
-type Notifier interface {
+// NoticeWriter 只写入队（notify.UseCase 结构性满足）；失败只记日志、不拖垮业务。
+// 不叫 Notifier：port.Notifier 指发信传输，本接口只入队（同角色名对齐 health 包）。
+type NoticeWriter interface {
 	Notify(ctx context.Context, kind model.OutboxKind, refID, recipient, payload string, channel model.OutboxChannel) error
 }
 
@@ -162,7 +164,7 @@ func NewChallenge() string {
 type UseCase struct {
 	store     Store
 	verifier  ChallengeVerifier
-	notices   Notifier
+	notices   NoticeWriter
 	policy    SingleOwnerPolicy
 	newID     func() string
 	clock     port.Clock
@@ -170,7 +172,7 @@ type UseCase struct {
 }
 
 // New 构造；verifier / notices / newID 为 nil 时按能力降级（单测友好）。
-func New(store Store, verifier ChallengeVerifier, notices Notifier, newID func() string, clock port.Clock) *UseCase {
+func New(store Store, verifier ChallengeVerifier, notices NoticeWriter, newID func() string, clock port.Clock) *UseCase {
 	if newID == nil {
 		newID = func() string { return "claim-" + NewChallenge() }
 	}
@@ -314,7 +316,7 @@ func (uc *UseCase) Decide(ctx context.Context, id string, approve bool, reason s
 		c.Status = StatusClaimed
 		c.VerifiedAt = now
 	} else {
-		changed, err := uc.store.SetRejected(ctx, c.ID, now)
+		changed, err := uc.store.SetRejected(ctx, c.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -337,7 +339,7 @@ func (uc *UseCase) Abandon(ctx context.Context, p *model.Principal, id string) (
 	if c.Status != StatusPending && c.Status != StatusManualReview {
 		return nil, ErrInvalidState
 	}
-	changed, err := uc.store.Abandon(ctx, c.ID, c.UserID, uc.clock.Now().Unix())
+	changed, err := uc.store.Abandon(ctx, c.ID, c.UserID)
 	if err != nil {
 		return nil, err
 	}

@@ -128,7 +128,7 @@ const groups = [
 </Layout>
 
 <script>
-  import { logout } from '../lib/auth.ts';
+  import { logout, AuthError } from '../lib/auth.ts';
   import { sessionProbe, clearSessionProbe } from '../lib/mobile-session.ts';
   import { avatarContentHtml } from '../lib/site.ts';
 
@@ -166,6 +166,12 @@ const groups = [
       clearSessionProbe(); // 防 bfcache 恢复时复用旧会话结果
       window.location.assign('/');
     } catch (err) {
+      // 401 = 会话已失效，按「已经退出」处理，避免按钮卡在「重试退出」。
+      if (err instanceof AuthError && err.status === 401) {
+        clearSessionProbe();
+        window.location.assign('/');
+        return;
+      }
       console.error('[mine] logout failed', err);
       logoutBtn.disabled = false;
       logoutBtn.textContent = '重试退出';

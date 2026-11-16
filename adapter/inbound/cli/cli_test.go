@@ -425,7 +425,7 @@ func TestVerifyBackupOK(t *testing.T) {
 		"== verify-backup",
 		"PRAGMA integrity_check = ok",
 		"PRAGMA foreign_key_check = 0 处异常",
-		"schema_migrations.MAX(version) = 16", // 0016：博客主类型合并进自填标签
+		"schema_migrations.MAX(version) = 17", // 0017：四条热路径补按键索引
 		"blogs", "articles", "users", "sessions",
 		"行数=",
 		"数据读回样例",

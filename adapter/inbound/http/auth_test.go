@@ -157,7 +157,12 @@ func (f *authFakeStore) PrincipalByToken(_ context.Context, hash string, now int
 			return &account.Principal{
 				ID: u.ID, DisplayName: u.DisplayName, Email: u.Email,
 				Role: u.Role, Status: u.Status,
-				HasEmail: u.HasEmail, HasGitHub: u.HasGitHub,
+				// 与作用域同源：真实 SQL 从 sessions.scope 取（sqlite/auth.go
+				// PrincipalByToken），fake 必须照做，否则 console 会话在这里
+				// 会被降级成 reader，覆盖不到单一入口的角色分流。
+				Scope:       row.s.Scope,
+				HasEmail:    u.HasEmail,
+				HasGitHub:   u.HasGitHub,
 				HasPassword: f.passwords[u.ID.String()] != "",
 			}, nil
 		}
@@ -472,7 +477,7 @@ func TestAuthVerifyCode200WithCookieAndMe(t *testing.T) {
 	if err := json.Unmarshal([]byte(readBody(t, resp)), &payload); err != nil {
 		t.Fatal(err)
 	}
-	if !payload.OK || payload.RedirectTo != "/blogs" {
+	if !payload.OK || payload.RedirectTo != "/" {
 		t.Fatalf("payload = %+v", payload)
 	}
 	raw := resp.Header.Get("Set-Cookie")
@@ -575,9 +580,9 @@ func TestAuthVerifyLinkEntryInvalidToken(t *testing.T) {
 	}
 }
 
-// ---- 开放重定向回落 /（E-04-12，登录走 verify-code）----
+// ---- 客户端 redirect_to 被忽略（单一登录入口，固定落点 /）----
 
-func TestAuthRedirectWhitelistFallsBackToRoot(t *testing.T) {
+func TestAuthRedirectIsIgnoredAndLandsOnRoot(t *testing.T) {
 	srv, ob := newAuthServer(t)
 	postMagicLink(t, srv, "owner@example.com", "https://evil.example").Body.Close()
 	code := magicCode(t, ob.msgs[0])
@@ -676,7 +681,8 @@ func TestAuthLogout(t *testing.T) {
 	if meResp.StatusCode != http.StatusUnauthorized {
 		t.Fatalf("after logout /auth/me = %d, want 401", meResp.StatusCode)
 	}
-	// 未登录 logout → 401 E-04-10
+	// 未登录 logout → 401 E-04-10，但同样要清 cookie：
+	// 异常路径不能把浏览器里的旧 cookie 留着，让用户退不出登录态。
 	anon, err := http.Post(srv.URL+"/api/v1/auth/logout", "application/json", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -686,6 +692,24 @@ func TestAuthLogout(t *testing.T) {
 	anon.Body.Close()
 	if anon.StatusCode != http.StatusUnauthorized || eb.Error.Code != "E-04-10" {
 		t.Fatalf("anon logout: status=%d code=%q", anon.StatusCode, eb.Error.Code)
+	}
+	if raw := anon.Header.Get("Set-Cookie"); !strings.Contains(raw, "Max-Age=0") && !strings.Contains(raw, "Max-Age=-1") {
+		t.Fatalf("anon logout must clear cookie: %q", raw)
+	}
+
+	// 会话已被吊销后再退出（多标签页 / 重复点击）→ 401，但同样要清 cookie。
+	again, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/v1/auth/logout", nil)
+	again.AddCookie(cookie)
+	againResp, err := noRedirectClient().Do(again)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer againResp.Body.Close()
+	if againResp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("already revoked logout status = %d, want 401", againResp.StatusCode)
+	}
+	if raw := againResp.Header.Get("Set-Cookie"); !strings.Contains(raw, "Max-Age=0") && !strings.Contains(raw, "Max-Age=-1") {
+		t.Fatalf("revoked-session logout must clear cookie: %q", raw)
 	}
 }
 

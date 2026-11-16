@@ -24,38 +24,30 @@ func seedGitHubOnlyUser(t *testing.T, store *fakeStore, ghID string) string {
 	return u.ID.String()
 }
 
-func TestPublicEntrypointsRejectBindPrefix(t *testing.T) {
+func TestPublicEntrypointsUseFixedRedirect(t *testing.T) {
 	ctx := bindContext()
 	store := newFakeStore()
 	ob := &fakeOutbox{}
 	gh := &fakeGitHub{configured: true, id: &GitHubIdentity{ID: "GH1", Login: "someone"}}
 	uc := newTestUC(store, gh, ob)
 
-	// 攻击者试图让公开的魔法链接申请写进绑定意图（账号接管前置条件）。
-	if err := uc.RequestMagicLink(ctx, "attacker@example.com",
-		"/account/bind/email/01VICTIM0000000000000000000"); err != nil {
+	// 2026-11-16 单一登录入口：公开登录入口不再接受任何 redirect_to，
+	// 只持久化固定落点，因此攻击者无法把绑定意图写进公开凭证。
+	if err := uc.RequestMagicLink(ctx, "attacker@example.com"); err != nil {
 		t.Fatalf("RequestMagicLink: %v", err)
 	}
-	// URL 编码形态同样必须被拒绝。
-	if err := uc.RequestMagicLink(ctx, "attacker2@example.com",
-		"/account%2Fbind%2Femail%2F01VICTIM0000000000000000000"); err != nil {
-		t.Fatalf("RequestMagicLink encoded: %v", err)
-	}
 	for i := range store.magic {
-		if strings.HasPrefix(store.magic[i].ml.RedirectTo, bindRedirectPrefix) {
-			t.Fatalf("公开入口写入了绑定意图：%q", store.magic[i].ml.RedirectTo)
-		}
 		if store.magic[i].ml.RedirectTo != "/" {
-			t.Fatalf("非法 redirect_to 未回落 /：%q", store.magic[i].ml.RedirectTo)
+			t.Fatalf("公开入口落点必须是 /：%q", store.magic[i].ml.RedirectTo)
 		}
 	}
 
-	if _, err := uc.GitHubStart(ctx, "/account/bind/github/01VICTIM0000000000000000000"); err != nil {
+	if _, err := uc.GitHubStart(ctx); err != nil {
 		t.Fatalf("GitHubStart: %v", err)
 	}
 	for hash := range store.states {
-		if strings.HasPrefix(store.states[hash].st.RedirectTo, bindRedirectPrefix) {
-			t.Fatalf("公开 OAuth 入口写入了绑定意图：%q", store.states[hash].st.RedirectTo)
+		if store.states[hash].st.RedirectTo != "/" {
+			t.Fatalf("公开 OAuth 入口落点必须是 /：%q", store.states[hash].st.RedirectTo)
 		}
 	}
 }

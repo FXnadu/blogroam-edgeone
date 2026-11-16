@@ -31,6 +31,9 @@ export interface ConsolePage {
   sections: readonly ConsoleSection[];
 }
 
+// 2026-11-16：原 /ops 运营跟踪页并入 /admin，只保留 pages/ops.astro 作为
+// 跳转入口，因此这里不再有 /ops 一级项；运营目标区块已移除，页内只留
+// 概览、手动加源、入驻审核、认领兜底、异常源五个功能锚点。
 export const CONSOLE_PAGES: readonly ConsolePage[] = [
   {
     href: '/admin',
@@ -41,14 +44,6 @@ export const CONSOLE_PAGES: readonly ConsolePage[] = [
       { id: 'submissions', label: '入驻审核' },
       { id: 'claims', label: '认领兜底' },
       { id: 'sources', label: '异常源' },
-    ],
-  },
-  {
-    href: '/ops',
-    label: '运营跟踪',
-    sections: [
-      { id: 'ops-stats', label: '实时统计' },
-      { id: 'ops-goals', label: '运营目标' },
     ],
   },
 ] as const;

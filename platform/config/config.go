@@ -104,6 +104,14 @@ type Config struct {
 	OAuthStateTTL time.Duration
 	// SessionTTLDays 会话过期天数（X-05 §1.1 / 需求 5）。
 	SessionTTLDays int
+	// AuthRetentionDays 是一次性凭证与终态会话行的**落库保留天数**：行在
+	// expires_at（sessions 另看 revoked_at）之后再多留这么多天才被清掉。
+	// TTL 本身只是逻辑判定，不删行；没有这一步，magic_links / oauth_states /
+	// sessions 会随注册年限单调增长（X-02 §7）。
+	AuthRetentionDays int
+	// AuthPurgeInterval 后台清理到期凭证 / 会话行的间隔（默认 1h，与
+	// DeletionScanInterval 同量级：这类删除不需要秒级时效）。
+	AuthPurgeInterval time.Duration
 	// CookieSecure 对应 X-04 S-03 的 Secure；生产默认 true，本地 http 可关。
 	CookieSecure bool
 	// PublicBaseURL 是魔法链接邮件里登录链接的绝对前缀（空 = 相对路径）。
@@ -194,8 +202,13 @@ const (
 	DefaultMagicLinkTTL   = 15 * time.Minute
 	DefaultOAuthStateTTL  = 10 * time.Minute
 	DefaultSessionTTLDays = 30
-	DefaultCookieSecure   = true
-	DefaultPublicBaseURL  = ""
+	// DefaultAuthRetentionDays 与 OUTBOX_RETENTION_DAYS 取同一档：够长到
+	// 「点开一周前的登录链接」仍能区分 E-04-08 重放 / E-04-09 过期，
+	// 又短到让三张凭证表不随年限膨胀。
+	DefaultAuthRetentionDays = 7
+	DefaultAuthPurgeInterval = 1 * time.Hour
+	DefaultCookieSecure      = true
+	DefaultPublicBaseURL     = ""
 
 	// SMTP（X-05 §1.2）：465 = 隐式 SSL，与主流国内邮箱一致；587 STARTTLS
 	// 服务商少见，需要时显式覆盖 SMTP_PORT 并确认其支持隐式 SSL。
@@ -328,6 +341,8 @@ func Load() (*Config, error) {
 		MagicLinkTTL:      getDuration("MAGIC_LINK_TTL", DefaultMagicLinkTTL),
 		OAuthStateTTL:     getDuration("OAUTH_STATE_TTL", DefaultOAuthStateTTL),
 		SessionTTLDays:    getInt("SESSION_TTL_DAYS", DefaultSessionTTLDays),
+		AuthRetentionDays: getInt("AUTH_RETENTION_DAYS", DefaultAuthRetentionDays),
+		AuthPurgeInterval: getDuration("AUTH_PURGE_INTERVAL", DefaultAuthPurgeInterval),
 		CookieSecure:      getBool("COOKIE_SECURE", DefaultCookieSecure),
 		PublicBaseURL:     get("PUBLIC_BASE_URL", DefaultPublicBaseURL),
 

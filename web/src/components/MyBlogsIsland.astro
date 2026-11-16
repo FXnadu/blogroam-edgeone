@@ -17,7 +17,7 @@
 
   <div id="mb-anon" class="state" hidden>
     <p>登录后才能查看自己认领的博客与入驻申请。</p>
-    <a class="btn btn--primary" href="/login?redirect_to=%2Faccount%3Ftab%3Dblogs">去登录</a>
+    <a class="btn btn--primary" href="/login">去登录</a>
   </div>
 
   <div id="mb-error" class="state state--error" hidden>
@@ -312,6 +312,12 @@
   import type { SubmissionItem, SubmissionStatus } from '../lib/submissions.ts';
   import { blogPath, escapeHtml, hostOf, safeHttpUrl } from '../lib/site.ts';
   import { formatRelativeTime } from '../lib/date.ts';
+  import {
+    blogTagsError,
+    mountBlogTagsInput,
+    mountBlogTagsInputs,
+    splitBlogTags,
+  } from '../lib/blog-tags-input.ts';
   import type { Blog } from '../types';
 
   const byId = (id: string) => document.getElementById(id) as HTMLElement | null;
@@ -410,14 +416,6 @@
    * 文章 tag 由 feed 派生，任何写接口出现 `tags` 一律 400，故表单不含它。
    * --------------------------------------------------------------------- */
 
-  function splitTags(raw: string): string[] {
-    // 与服务端 NormalizeBlogTags 的分隔符集合一致（含中文标点与空白）。
-    return raw
-      .split(/[,，、;；\s]+/)
-      .map((part) => part.trim())
-      .filter(Boolean);
-  }
-
   function profileFormHtml(blog: Blog): string {
     const tags = (blog.blog_tags || []).join(', ');
     return `
@@ -435,12 +433,14 @@
             <span>简介（不超过 500 字）</span>
             <textarea name="description" rows="2" maxlength="500">${escapeHtml(blog.description || '')}</textarea>
           </label>
-          <label class="mb-field mb-field--wide">
-            <span>博客标签（逗号分隔，最多 6 个、每个不超过 40 字）</span>
-            <input name="blog_tags" type="text" maxlength="250" value="${escapeHtml(tags)}" placeholder="如：摄影, 随笔">
-          </label>
+          <div class="mb-field mb-field--wide">
+            <span>博客标签</span>
+            <div class="blog-tags-input" data-blog-tags-input>
+              <input type="hidden" name="blog_tags" value="${escapeHtml(tags)}">
+            </div>
+          </div>
         </div>
-        <p class="mb-form-hint">这里填的是博客自填标签；文章标签由文章自动归集，不能在此修改。</p>
+        <p class="mb-form-hint">点选常见标签，或输入后按回车添加；最多 6 个、每个不超过 40 字。文章标签由文章自动归集，不能在此修改。</p>
         <div class="mb-form-actions">
           <button class="btn btn--primary" type="submit">保存资料</button>
           <button class="btn-link" type="button" data-action="cancel">取消</button>
@@ -489,6 +489,7 @@
         // 列表投影不含 description / blog_tags，按需取完整详情。
         const detail = await fetchBlog(blogId);
         editor.innerHTML = profileFormHtml(detail.blog);
+        mountBlogTagsInputs(editor);
       } else {
         const row = claimed.find((c) => c.blog_id === blogId);
         editor.innerHTML = feedFormHtml(blogId, row?.feed_url || '');
@@ -515,7 +516,7 @@
       if (form.dataset.mode === 'profile') {
         const name = String(data.get('name') || '').trim();
         const site = String(data.get('site_url') || '').trim();
-        const tags = splitTags(String(data.get('blog_tags') || ''));
+        const tags = splitBlogTags(String(data.get('blog_tags') || ''));
         if (!name || [...name].length > 100) {
           setError('博客名称不能为空，且不超过 100 字。');
           return;
@@ -524,8 +525,11 @@
           setError('站点地址需为 http(s) 开头的完整网址。');
           return;
         }
-        if (tags.length > 6 || tags.some((tag) => [...tag].length > 40)) {
-          setError('博客标签最多 6 个、每个不超过 40 字。');
+        const tagsError = blogTagsError(tags.join(','));
+        if (tagsError) {
+          setError(tagsError);
+          const host = form.querySelector<HTMLElement>('[data-blog-tags-input]');
+          if (host) mountBlogTagsInput(host).focus();
           return;
         }
         const patch: BlogProfilePatch = {

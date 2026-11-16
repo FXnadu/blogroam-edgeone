@@ -49,8 +49,8 @@ func TestPasswordSetThenLogin(t *testing.T) {
 		t.Fatalf("stored hash does not verify: %v", err)
 	}
 
-	// 密码登录成功：建会话、返回净化后的落点、Principal 带 HasPassword。
-	res, err := uc.LoginPassword(ctx, "PW@Example.com", testPassword, "/dashboard")
+	// 密码登录成功：建会话、返回固定落点、Principal 带 HasPassword。
+	res, err := uc.LoginPassword(ctx, "PW@Example.com", testPassword)
 	if err != nil {
 		t.Fatalf("LoginPassword: %v", err)
 	}
@@ -60,8 +60,8 @@ func TestPasswordSetThenLogin(t *testing.T) {
 	if res.Principal.HasPassword != true {
 		t.Fatal("Principal.HasPassword must be true after setting a password")
 	}
-	if res.RedirectTo != "/dashboard" {
-		t.Fatalf("redirect_to = %q, want /dashboard", res.RedirectTo)
+	if res.RedirectTo != "/" {
+		t.Fatalf("redirect_to = %q, want /", res.RedirectTo)
 	}
 }
 
@@ -85,31 +85,31 @@ func TestPasswordLoginFailuresUniform(t *testing.T) {
 		if c.name == "no password set" {
 			ensureEmailUser(t, uc, store, c.email)
 		}
-		_, err := uc.LoginPassword(ctx, c.email, c.password, "/")
+		_, err := uc.LoginPassword(ctx, c.email, c.password)
 		if !errors.Is(err, ErrPasswordLogin) {
 			t.Fatalf("%s: err = %v, want ErrPasswordLogin", c.name, err)
 		}
 	}
 
 	// 邮箱非法走既有 E-04-05 口径。
-	if _, err := uc.LoginPassword(ctx, "not-an-email", testPassword, "/"); !errors.Is(err, ErrInvalidEmail) {
+	if _, err := uc.LoginPassword(ctx, "not-an-email", testPassword); !errors.Is(err, ErrInvalidEmail) {
 		t.Fatalf("invalid email: err = %v, want ErrInvalidEmail", err)
 	}
 }
 
-func TestPasswordLoginRedirectWhitelist(t *testing.T) {
+func TestPasswordLoginFixedRedirect(t *testing.T) {
 	ctx := context.Background()
 	uc, store := newPasswordTestUC()
 	u := ensureEmailUser(t, uc, store, "pw3@example.com")
 	if err := uc.SetPassword(ctx, u.ID.String(), "", testPassword); err != nil {
 		t.Fatalf("SetPassword: %v", err)
 	}
-	res, err := uc.LoginPassword(ctx, "pw3@example.com", testPassword, "https://evil.example")
+	res, err := uc.LoginPassword(ctx, "pw3@example.com", testPassword)
 	if err != nil {
 		t.Fatalf("LoginPassword: %v", err)
 	}
 	if res.RedirectTo != "/" {
-		t.Fatalf("redirect_to = %q, want / (whitelist fallback)", res.RedirectTo)
+		t.Fatalf("redirect_to = %q, want /", res.RedirectTo)
 	}
 }
 
@@ -156,10 +156,10 @@ func TestSetPasswordChangeRequiresCurrent(t *testing.T) {
 	if err := uc.SetPassword(ctx, u.ID.String(), testPassword, "new password 42"); err != nil {
 		t.Fatalf("change SetPassword: %v", err)
 	}
-	if _, err := uc.LoginPassword(ctx, "pw5@example.com", testPassword, "/"); !errors.Is(err, ErrPasswordLogin) {
+	if _, err := uc.LoginPassword(ctx, "pw5@example.com", testPassword); !errors.Is(err, ErrPasswordLogin) {
 		t.Fatalf("old password must stop working, err = %v", err)
 	}
-	if _, err := uc.LoginPassword(ctx, "pw5@example.com", "new password 42", "/"); err != nil {
+	if _, err := uc.LoginPassword(ctx, "pw5@example.com", "new password 42"); err != nil {
 		t.Fatalf("new password must work: %v", err)
 	}
 }
@@ -179,7 +179,7 @@ func TestPasswordLoginDisabledAccountRejected(t *testing.T) {
 	// issueSession 只放行 active 账号（与其它登录方式一致）。
 	// ensureEmailUser 返回副本，禁用状态要写回 store 内部的行。
 	store.byEmail["pw6@example.com"].Status = model.AccountDisabled
-	if _, err := uc.LoginPassword(ctx, "pw6@example.com", testPassword, "/"); !errors.Is(err, ErrUnauthenticated) {
+	if _, err := uc.LoginPassword(ctx, "pw6@example.com", testPassword); !errors.Is(err, ErrUnauthenticated) {
 		t.Fatalf("disabled account: err = %v, want ErrUnauthenticated", err)
 	}
 }

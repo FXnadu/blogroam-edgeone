@@ -548,7 +548,7 @@ func TestGitHubStartAndCallbackFirstLogin(t *testing.T) {
 	}}
 	uc := newTestUC(store, gh, &fakeOutbox{})
 
-	authURL, err := uc.GitHubStart(ctx, "/dashboard/feed")
+	authURL, err := uc.GitHubStart(ctx)
 	if err != nil {
 		t.Fatalf("GitHubStart: %v", err)
 	}
@@ -592,7 +592,7 @@ func TestGitHubStartAndCallbackFirstLogin(t *testing.T) {
 	if _, ok := store.sessions[hashOf(res.Token)]; !ok {
 		t.Fatal("session token must be stored as hash only")
 	}
-	if res.Token == "" || res.RedirectTo != "/dashboard/feed" {
+	if res.Token == "" || res.RedirectTo != "/" {
 		t.Fatalf("bad LoginResult: %+v", res)
 	}
 	p, err := uc.Me(ctx, res.Token)
@@ -608,7 +608,7 @@ func TestOAuthStateIsOneTimeAndNoExchangeOnMismatch(t *testing.T) {
 	gh := &fakeGitHub{configured: true, id: &GitHubIdentity{ID: "1", Login: "a"}}
 	uc := newTestUC(newFakeStore(), gh, &fakeOutbox{})
 
-	authURL, _ := uc.GitHubStart(ctx, "/")
+	authURL, _ := uc.GitHubStart(ctx)
 	state := stateFromURL(t, authURL)
 	if _, err := uc.GitHubCallback(ctx, "c", state); err != nil {
 		t.Fatalf("first callback: %v", err)
@@ -633,7 +633,7 @@ func TestMagicCodeReplay(t *testing.T) {
 	ob := &fakeOutbox{}
 	uc := newTestUC(store, nil, ob)
 
-	if err := uc.RequestMagicLink(ctx, "Alice@Example.com", "/blogs"); err != nil {
+	if err := uc.RequestMagicLink(ctx, "Alice@Example.com"); err != nil {
 		t.Fatalf("RequestMagicLink: %v", err)
 	}
 	code := codeFromOutbox(t, ob.msgs[0])
@@ -641,7 +641,7 @@ func TestMagicCodeReplay(t *testing.T) {
 	if err != nil {
 		t.Fatalf("first verify: %v", err)
 	}
-	if res.RedirectTo != "/blogs" || len(store.sessions) != 1 {
+	if res.RedirectTo != "/" || len(store.sessions) != 1 {
 		t.Fatalf("bad first verify: %+v", res)
 	}
 	if _, err := uc.VerifyMagicCodeFor(ctx, "alice@example.com", code, ""); !errors.Is(err, ErrMagicTokenReplay) {
@@ -683,50 +683,6 @@ func TestLinkEntryRejectsLoginCredential(t *testing.T) {
 	}
 }
 
-// ---- UC-04-06 redirect_to 白名单（拒绝绝对 URL / //，非法回落 /）----
-
-func TestSanitizeRedirectWhitelist(t *testing.T) {
-	cases := []struct {
-		in       string
-		want     string
-		rejected bool
-	}{
-		{"", "/", false},
-		{"/", "/", false},
-		{"/blogs", "/blogs", false},
-		{"/blogs/B1", "/blogs/B1", false},
-		{"/dashboard", "/dashboard", false},
-		{"/dashboard/feed", "/dashboard/feed", false},
-		// 2026-11-15 入口隔离：reader 白名单不再接受后台路径，
-		// 后台入口由 sanitizeRedirectFor(console) 单独放行。
-		{"/admin", "/", true},
-		{"/admin/queues", "/", true},
-		{"/submit", "/submit", false},
-		{"/submit?next=1", "/submit", false},
-		{"/following", "/following", false}, // F-13 关注页
-		{"/blocks", "/blocks", false},       // F-14 隐藏清单页
-		{"/blocksfoo", "/", true},
-		{"/blocks/evil", "/", true}, // 精确路径，不接受子路径
-		{"/followingfoo", "/", true},
-		{"/submitfoo", "/", true},
-		{"https://evil.example", "/", true},
-		{"http://evil.example/x", "/", true},
-		{"//evil.example/x", "/", true},
-		{"/\\evil.example", "/", true},
-		{"/settings", "/", true},
-		{"/adminfoo", "/", true},
-		{"relative/path", "/", true},
-		{"/dashboard?next=//evil.example", "/dashboard", false}, // query 被丢弃
-	}
-	for _, c := range cases {
-		got, rejected := sanitizeRedirect(c.in)
-		if got != c.want || rejected != c.rejected {
-			t.Errorf("sanitizeRedirect(%q) = (%q, %v), want (%q, %v)",
-				c.in, got, rejected, c.want, c.rejected)
-		}
-	}
-}
-
 // ---- UC-04-04 防枚举 + E-04-07 发信失败不阻塞申请 ----
 
 func TestMagicLinkAntiEnumerationAndOutboxFailure(t *testing.T) {
@@ -739,10 +695,10 @@ func TestMagicLinkAntiEnumerationAndOutboxFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := uc.RequestMagicLink(ctx, "Known@Example.com", "/"); err != nil {
+	if err := uc.RequestMagicLink(ctx, "Known@Example.com"); err != nil {
 		t.Fatalf("existing email: %v", err)
 	}
-	if err := uc.RequestMagicLink(ctx, "unknown@example.com", "/"); err != nil {
+	if err := uc.RequestMagicLink(ctx, "unknown@example.com"); err != nil {
 		t.Fatalf("unknown email: %v", err)
 	}
 	if len(ob.msgs) != 2 {
@@ -770,13 +726,13 @@ func TestMagicLinkAntiEnumerationAndOutboxFailure(t *testing.T) {
 	if ob.msgs[0].RefID == ob.msgs[1].RefID || ob.msgs[0].RefID == "" {
 		t.Fatal("each link needs a distinct ref_id (outbox idempotency key)")
 	}
-	if err := uc.RequestMagicLink(ctx, "not-an-email", "/"); !errors.Is(err, ErrInvalidEmail) {
+	if err := uc.RequestMagicLink(ctx, "not-an-email"); !errors.Is(err, ErrInvalidEmail) {
 		t.Fatalf("invalid email: want ErrInvalidEmail, got %v", err)
 	}
 
 	// E-04-07 / UC-04-08：outbox 写入失败仍返回成功，无任何 5xx。
 	uc2 := newTestUC(newFakeStore(), nil, &fakeOutbox{fail: true})
-	if err := uc2.RequestMagicLink(ctx, "x@example.com", "/"); err != nil {
+	if err := uc2.RequestMagicLink(ctx, "x@example.com"); err != nil {
 		t.Fatalf("outbox failure must not block the request: %v", err)
 	}
 }
@@ -789,7 +745,7 @@ func TestVerifyMagicCodeLogin(t *testing.T) {
 	ob := &fakeOutbox{}
 	uc := newTestUC(store, nil, ob)
 
-	if err := uc.RequestMagicLink(ctx, "coder@example.com", "/blogs"); err != nil {
+	if err := uc.RequestMagicLink(ctx, "coder@example.com"); err != nil {
 		t.Fatal(err)
 	}
 	code := codeFromOutbox(t, ob.msgs[0])
@@ -810,8 +766,8 @@ func TestVerifyMagicCodeLogin(t *testing.T) {
 	if res.Principal == nil || res.Principal.Email != "coder@example.com" {
 		t.Fatalf("principal = %+v", res.Principal)
 	}
-	if res.RedirectTo != "/blogs" {
-		t.Fatalf("redirect_to = %q, want /blogs", res.RedirectTo)
+	if res.RedirectTo != "/" {
+		t.Fatalf("redirect_to = %q, want /", res.RedirectTo)
 	}
 	if res.BindOnly {
 		t.Fatal("normal login must not be BindOnly")
@@ -829,7 +785,7 @@ func TestVerifyMagicCodeNegative(t *testing.T) {
 	ob := &fakeOutbox{}
 	uc := newTestUC(store, nil, ob)
 
-	_ = uc.RequestMagicLink(ctx, "alice@example.com", "/")
+	_ = uc.RequestMagicLink(ctx, "alice@example.com")
 	code := codeFromOutbox(t, ob.msgs[0])
 
 	// 错码（同邮箱有凭证，但码不匹配）→ E-04-08 口径。
@@ -863,7 +819,7 @@ func TestVerifyMagicCodeExpired(t *testing.T) {
 	clk := &fakeClock{t: time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC)}
 	uc := newTestUCAt(store, nil, ob, clk)
 
-	_ = uc.RequestMagicLink(ctx, "slow@example.com", "/")
+	_ = uc.RequestMagicLink(ctx, "slow@example.com")
 	code := codeFromOutbox(t, ob.msgs[0])
 
 	// 15 分钟 TTL 之外 → E-04-09。
@@ -894,12 +850,12 @@ func TestLogoutOnlyRevokesCurrentSession(t *testing.T) {
 	ob := &fakeOutbox{}
 	uc := newTestUC(store, nil, ob)
 
-	_ = uc.RequestMagicLink(ctx, "same@example.com", "/")
+	_ = uc.RequestMagicLink(ctx, "same@example.com")
 	r1, err := uc.VerifyMagicCodeFor(ctx, "same@example.com", codeFromOutbox(t, ob.msgs[0]), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = uc.RequestMagicLink(ctx, "same@example.com", "/")
+	_ = uc.RequestMagicLink(ctx, "same@example.com")
 	r2, err := uc.VerifyMagicCodeFor(ctx, "same@example.com", codeFromOutbox(t, ob.msgs[1]), "")
 	if err != nil {
 		t.Fatal(err)
@@ -928,11 +884,11 @@ func TestLogoutOnlyRevokesCurrentSession(t *testing.T) {
 
 func TestGitHubStartRequiresConfiguredClient(t *testing.T) {
 	uc := newTestUC(newFakeStore(), &fakeGitHub{configured: false}, &fakeOutbox{})
-	if _, err := uc.GitHubStart(context.Background(), "/"); !errors.Is(err, ErrOAuthNotConfigured) {
+	if _, err := uc.GitHubStart(context.Background()); !errors.Is(err, ErrOAuthNotConfigured) {
 		t.Fatalf("want ErrOAuthNotConfigured, got %v", err)
 	}
 	uc2 := newTestUC(newFakeStore(), nil, &fakeOutbox{})
-	if _, err := uc2.GitHubStart(context.Background(), "/"); !errors.Is(err, ErrOAuthNotConfigured) {
+	if _, err := uc2.GitHubStart(context.Background()); !errors.Is(err, ErrOAuthNotConfigured) {
 		t.Fatalf("nil client must not panic: got %v", err)
 	}
 }

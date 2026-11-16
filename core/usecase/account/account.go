@@ -127,11 +127,6 @@ var (
 	// F-04 v0.7 账号资料：昵称由用户自填（首字即头像），空 / 超长 / 含控制字符拒绝。
 	ErrDisplayNameInvalid = errors.New("account: display name invalid") // E-04-21
 
-	// 2026-11-15 前后台入口隔离：账号共用一份数据库，但管理员不能在前台登录、
-	// 普通账号不能从后台入口登录。两个错误分开，前台文案不提后台（零提及）。
-	ErrReaderScopeForbidden  = errors.New("account: admin cannot sign in from reader entry")      // E-04-22
-	ErrConsoleScopeForbidden = errors.New("account: non-admin cannot sign in from console entry") // E-04-23
-
 	// F-04 v0.12 自助注销（2026-11-16 用户裁决：用户要注销就注销，即时生效）。
 	// ErrDeleteUnconfirmed 是唯一的请求体防线（confirm != true）；ErrLastAdmin
 	// 保护站点后台不被自我锁死：最后一个 active 管理员不能自助注销。
@@ -238,8 +233,8 @@ const (
 
 	// bindRedirectPrefix 是**服务端内部**绑定意图的编码前缀，写进
 	// oauth_states.redirect_to / magic_links.redirect_to（零迁移，见 F-04 §6）。
-	// 公开登录入口的 sanitizeRedirect 白名单不含 /account/bind/*，因此外部
-	// 无法通过 POST /auth/magic-link 或 GET /auth/github/start 伪造绑定凭证；
+	// 公开登录入口只持久化固定落点 "/"，不接受客户端传入 redirect_to，因此
+	// 外部无法通过 POST /auth/magic-link 或 GET /auth/github/start 伪造绑定凭证；
 	// 只有本包在已认证会话下发起的 Start/Request 才会写入该前缀。
 	bindRedirectPrefix = "/account/bind/"
 	accountPath        = "/account"
@@ -360,21 +355,11 @@ type LoginResult struct {
 
 // ---- GitHub OAuth ----
 
-// GitHubStart 是读者入口的便捷包装（scope=reader）；后台入口用 GitHubStartFor。
+// GitHubStart 发起 GitHub 登录授权。2026-11-16 起只有 /login 一个登录入口，
+// 落点与会话作用域在回调签发时按账号角色决定，这里只持久化固定值。
 // 凭据缺失时返回 ErrOAuthNotConfigured（明确错误，不 panic）。
-func (uc *UseCase) GitHubStart(ctx context.Context, redirectTo string) (string, error) {
-	return uc.GitHubStartFor(ctx, redirectTo, model.ScopeReader)
-}
-
-// GitHubStartFor 按入口净化落点，并把 scope 写进一次性 state。scope 只在
-// 发起授权时由服务端决定；回调阶段从 state 读回，客户端无法改写入口。
-func (uc *UseCase) GitHubStartFor(ctx context.Context, redirectTo string, scope model.SessionScope) (string, error) {
-	scope = NormalizeScope(scope)
-	clean, rejected := sanitizeRedirectFor(redirectTo, scope)
-	if rejected {
-		warn(ctx, "auth_redirect_rejected", "redirect_rejected")
-	}
-	return uc.startOAuth(ctx, clean, scope)
+func (uc *UseCase) GitHubStart(ctx context.Context) (string, error) {
+	return uc.startOAuth(ctx, "/", model.ScopeReader)
 }
 
 // startOAuth 是 GitHub 授权起点的公共尾部：生成 state + PKCE verifier →
@@ -472,7 +457,7 @@ func (uc *UseCase) GitHubCallbackFor(ctx context.Context, code, state, actorID s
 	}
 	// F-04 v0.9：空头像账号用 GitHub 头像补默认值；用户填过的地址不覆盖。
 	uc.adoptGitHubAvatar(ctx, user, id.AvatarURL)
-	return uc.issueSession(ctx, user, st.RedirectTo, st.Scope)
+	return uc.issueSession(ctx, user)
 }
 
 // ---- 邮箱魔法链接 ----
@@ -480,23 +465,13 @@ func (uc *UseCase) GitHubCallbackFor(ctx context.Context, code, state, actorID s
 // RequestMagicLink 校验邮箱 → 写 magic_links → 入 outbox → 立即返回。
 // 无论邮箱是否已有账号都返回同样的结果（防枚举，E-04-06）；outbox 写失败
 // 不阻塞申请（E-04-07 / UC-04-08），仅记日志且日志不含邮箱明文。
-func (uc *UseCase) RequestMagicLink(ctx context.Context, rawEmail, redirectTo string) error {
-	return uc.RequestMagicLinkFor(ctx, rawEmail, redirectTo, model.ScopeReader)
-}
-
-// RequestMagicLinkFor 与 GitHubStartFor 同理：scope 写进一次性凭证，验证
-// 验证码时从凭证读回，请求体无法把 reader 凭证升级成 console 凭证。
-func (uc *UseCase) RequestMagicLinkFor(ctx context.Context, rawEmail, redirectTo string, scope model.SessionScope) error {
+// 落点与会话作用域由签发时的账号角色决定，申请阶段只持久化固定值。
+func (uc *UseCase) RequestMagicLink(ctx context.Context, rawEmail string) error {
 	email := normalizeEmail(rawEmail)
 	if !validEmail(email) {
 		return ErrInvalidEmail
 	}
-	scope = NormalizeScope(scope)
-	clean, rejected := sanitizeRedirectFor(redirectTo, scope)
-	if rejected {
-		warn(ctx, "auth_redirect_rejected", "redirect_rejected")
-	}
-	return uc.issueMagicLink(ctx, email, clean, scope)
+	return uc.issueMagicLink(ctx, email, "/", model.ScopeReader)
 }
 
 // RequestEmailBind 在**已登录**会话下申请把邮箱绑定为第二种登录方式。
@@ -668,7 +643,7 @@ func (uc *UseCase) finishMagicLink(ctx context.Context, ml *MagicLink, actorID s
 	if err != nil {
 		return nil, fmt.Errorf("account: ensure email user: %w", err)
 	}
-	return uc.issueSession(ctx, user, ml.RedirectTo, ml.Scope)
+	return uc.issueSession(ctx, user)
 }
 
 // CodeOfTokenHash 由 token_hash 派生 6 位数字验证码（F-04 v0.4）：取
@@ -809,27 +784,22 @@ func normalizeAvatarURL(raw string) (string, bool) {
 // ---- 内部 ----
 
 // issueSession 生成 session token（明文只返回一次）、写库（只存哈希）并组装结果。
-// scope 来自服务端签发凭证时记录的入口，不接受客户端在最后一步覆盖。
 //
-// 入口隔离（2026-11-15）：管理员账号（role=admin）只能拿 console 会话，
-// 普通账号只能拿 reader 会话。会话写库时带上 scope，管理端 requireAdmin
-// 会同时校验 role 与 scope——这是服务端权限边界，不是前端隐藏按钮。
-func (uc *UseCase) issueSession(ctx context.Context, user *User, redirectTo string, scope model.SessionScope) (*LoginResult, error) {
+// 单一登录入口（2026-11-16）：/login 同时服务前台与后台，会话作用域与登录
+// 落点只由账号角色决定，不接受客户端传入的 scope / redirect_to：
+//   - 管理员（role=admin）→ scope=console，固定落回 /admin；
+//   - 其他账号（role=blogger）→ scope=reader，固定落回 /。
+//
+// 管理端 requireAdmin 仍同时校验 role 与 scope，权限边界不变。
+func (uc *UseCase) issueSession(ctx context.Context, user *User) (*LoginResult, error) {
 	if user == nil || user.Status != model.AccountActive {
 		return nil, ErrUnauthenticated
 	}
-	scope = NormalizeScope(scope)
-	if scope == model.ScopeConsole && user.Role != model.RoleAdmin {
-		warn(ctx, "auth_scope_rejected", "console_requires_admin")
-		return nil, ErrConsoleScopeForbidden
-	}
-	if scope == model.ScopeReader && user.Role == model.RoleAdmin {
-		warn(ctx, "auth_scope_rejected", "reader_rejects_admin")
-		return nil, ErrReaderScopeForbidden
-	}
-	clean, rejected := sanitizeRedirectFor(redirectTo, scope)
-	if rejected {
-		warn(ctx, "auth_redirect_rejected", "redirect_rejected")
+	scope := model.ScopeReader
+	redirectTo := "/"
+	if user.Role == model.RoleAdmin {
+		scope = model.ScopeConsole
+		redirectTo = "/admin"
 	}
 	token, tokenHash, err := newSecret()
 	if err != nil {
@@ -851,7 +821,7 @@ func (uc *UseCase) issueSession(ctx context.Context, user *User, redirectTo stri
 	return &LoginResult{
 		Token:      token,
 		ExpiresAt:  expires,
-		RedirectTo: clean,
+		RedirectTo: redirectTo,
 		Principal: &Principal{
 			ID: user.ID, DisplayName: user.DisplayName, Email: user.Email,
 			AvatarURL: user.AvatarURL,
@@ -920,62 +890,6 @@ func clampName(s string) string {
 		return "博主"
 	}
 	return s
-}
-
-// sanitizeRedirect 是读者入口的白名单（scope=reader）；保留单参数签名，
-// 供既有调用方与单测使用。后台入口走 sanitizeRedirectFor。
-func sanitizeRedirect(raw string) (clean string, rejected bool) {
-	return sanitizeRedirectFor(raw, model.ScopeReader)
-}
-
-// sanitizeRedirectFor 按入口分化站内相对路径白名单（E-04-12）：
-//   - reader  只回落到前台路径，/admin* 一律拒绝（前台不再有通往后台的落点）；
-//   - console 只允许 /admin 与 /admin/login，其余一律回落 /admin。
-//
-// 拒绝绝对 URL、`//`、反斜杠与控制字符；返回清洗后的 path（丢弃 query/fragment）。
-// 绑定意图前缀是服务端内部编码，公开入口（含 %2F 之类编码形态）一律拒绝：
-// 否则攻击者可伪造「把攻击者邮箱绑定到受害者账号」的一次性凭证（账号接管）。
-func sanitizeRedirectFor(raw string, scope model.SessionScope) (clean string, rejected bool) {
-	fallback := "/"
-	if scope == model.ScopeConsole {
-		fallback = "/admin"
-	}
-	if raw == "" {
-		return fallback, false
-	}
-	if strings.HasPrefix(raw, "//") || strings.ContainsAny(raw, "\\\r\n\t") {
-		return fallback, true
-	}
-	if !strings.HasPrefix(raw, "/") {
-		return fallback, true
-	}
-	u, err := url.Parse(raw)
-	if err != nil || u.IsAbs() || u.Scheme != "" || u.Host != "" {
-		return fallback, true
-	}
-	path := u.Path
-	if path == "" {
-		path = "/"
-	}
-	if strings.HasPrefix(path, bindRedirectPrefix) {
-		return fallback, true
-	}
-	var allowed bool
-	if scope == model.ScopeConsole {
-		allowed = path == "/admin" || path == "/admin/login"
-	} else {
-		allowed = path == "/" ||
-			path == accountPath || // F-04 v0.2 账号页（精确路径；/account/* 不接受）
-			path == "/following" || // F-13 关注页（精确路径）
-			path == "/blocks" || // F-14 隐藏清单页（精确路径）
-			path == "/blogs" || strings.HasPrefix(path, "/blogs/") ||
-			path == "/dashboard" || strings.HasPrefix(path, "/dashboard/") ||
-			path == "/submit" || strings.HasPrefix(path, "/submit/")
-	}
-	if !allowed {
-		return fallback, true
-	}
-	return path, false
 }
 
 // warn 记一条 F-04 结构化告警；auth 标签供 X-03 排障，绝不含邮箱 / token 明文。

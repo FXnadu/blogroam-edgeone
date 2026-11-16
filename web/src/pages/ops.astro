@@ -1,17 +1,31 @@
 ---
-import ConsoleLayout from '../layouts/ConsoleLayout.astro';
-import OpsIsland from '../components/OpsIsland.astro';
+// /ops 兼容入口：2026-11-16 起运营跟踪已并入 /admin（唯一后台主页面）。
+// 保留这个静态跳转页，避免旧书签、旧文档链接 404：
+//   - 默认落到 /admin 顶部（运营目标区块已删除，不再指向任何页内锚点）；
+//   - 旧的 #ops-stats 深链仍映射到 /admin 里保留的统计锚点；
+//   - 其余旧 hash（如 #ops-goals）一律丢弃，交给 /admin 顶部。
+// 本页不套 ConsoleLayout，也不加载任何后台数据，只做跳转。
 ---
-
-<ConsoleLayout
-  title="运营跟踪看板 | 博客漫游"
-  description="按需求文档登记六项上线后运营目标：本地能取到的真实数据直接展示，取不到的明确标注「上线后跟踪」。"
->
-  <header class="console-page-head">
-    <h1 class="console-page-title">运营<em>跟踪</em>看板</h1>
-    <p class="console-page-lede">
-      按《需求文档 v0.2》7.2 与《发布验收清单》§4 登记六项上线后运营目标。本地能取到的真实数据直接展示，取不到的明确标注「上线后跟踪」——不填估算值，也不下「已上线 / 已达标」结论。
-    </p>
-  </header>
-  <OpsIsland />
-</ConsoleLayout>
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>管理后台 | 博客漫游</title>
+    <script is:inline>
+      (function () {
+        var target = window.location.hash === '#ops-stats'
+          ? '/admin#ops-stats'
+          : '/admin';
+        window.location.replace(target);
+      })();
+    </script>
+    <noscript>
+      <meta http-equiv="refresh" content="0; url=/admin" />
+    </noscript>
+  </head>
+  <body>
+    <p>管理后台入口：<a href="/admin">博客漫游管理后台</a>。</p>
+  </body>
+</html>

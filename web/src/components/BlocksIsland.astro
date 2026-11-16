@@ -1,6 +1,6 @@
 ---
 // 隐藏清单岛屿（F-14）：登录后列出自己隐藏的发布源，逐条撤销。
-// 未登录（401）显示登录入口并回流本页（/blocks 在 redirect_to 白名单内）。
+// 未登录（401）显示唯一登录入口 /login。
 // 清单完全私密：这里不显示、也拿不到「谁隐藏了我」或被隐藏数。
 ---
 
@@ -13,7 +13,7 @@
 
   <div id="blocks-auth" class="state" style="display: none;">
     <p>登录后才能查看和管理隐藏的博客。不登录也能照常浏览，首页不产生任何数据。</p>
-    <a id="blocks-login" class="btn btn--primary" href="/login?redirect_to=%2Fblocks">去登录</a>
+    <a id="blocks-login" class="btn btn--primary" href="/login">去登录</a>
   </div>
 
   <div id="blocks-empty" class="state" style="display: none;">

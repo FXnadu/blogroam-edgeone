@@ -7,8 +7,9 @@
    - 本文件布局类名以 console- / gate- 开头，前台没有任何元素使用；反过来，
      后台也不使用 .site-header / .site-footer / .page / .appearance / .to-top
      等前台布局类名。两套布局互不干扰，改一边的布局不会碰到另一边。
-     唯一例外是 §7：islands 复用的通用控件类（.btn / .blog-card 等）必须
-     用 body.console-surface 前缀补形状，作用域严格限定后台，不影响前台。
+     例外只有两处，作用域都严格限定后台：§7 用 body.console-surface 前缀给
+     islands 复用的通用控件类（.btn / .blog-card 等）补形状；§8 用 admin-*
+     类名排布 /admin 工作台，这些类名前台不存在，前台不受影响。
    - global.css 只提供设计令牌（:root / --dk-*）与通用控件类（.btn / .state /
      .section-title / .blog-card，islands 依赖它们）。色值一律取令牌，不新增
      色相；深浅色、reduced-motion 自动继承。
@@ -173,13 +174,13 @@ html[data-console-access='granted'] .console-scope {
   border-top: 1px solid var(--line);
 }
 
-html[data-console-access='granted'] .console-nav,
-html[data-console-mode='open'] .console-nav {
+html[data-console-access='granted'] .console-nav {
   display: block;
 }
 
-/* 间距微差 3 / 1 / 4 / 2 px（NAV_BUTTON_LANGUAGE.md §6）：一级只有两个
-   页面标签、二级五个功能锚点，两套共用同一节奏，不再机械等距。 */
+/* 间距微差 3 / 1 / 4 / 2 px（NAV_BUTTON_LANGUAGE.md §6）：多页模式下
+   一级页面标签与二级功能锚点各自成行，共用同一节奏，不再机械等距。
+   当前后台只有一个页面，实际走下面的单行模式（等距）。 */
 .console-pages ul,
 .console-sections ul {
   display: flex;
@@ -261,7 +262,7 @@ html[data-console-mode='open'] .console-nav {
 }
 
 /* 当前二级正好 5 项（lib/console-nav.ts）；第 5 项换振幅，避免与第 1 项
-   同轮廓。若日后新增区块，第 6 项起继续按 4 态轮换即可。 */
+   同轮廓。 */
 .console-sections li:nth-child(5) .console-section-link::before {
   border-radius: var(--c-curve-5);
 }
@@ -292,6 +293,42 @@ html[data-console-mode='open'] .console-nav {
 
 .console-sections {
   border-top: 1px solid var(--line);
+}
+
+/* 单页后台（当前只有 /admin）：一级标签没有可切换对象，压成一行
+   「当前页 + 功能锚点」，避免一整行只放一个黑色按钮像孤立控件。
+   将来出现第二个后台页面时自动回到上面的两级标签。 */
+html[data-console-access='granted'] .console-nav--single {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 3px 0;
+}
+
+.console-page-current {
+  flex: 0 0 auto;
+  padding-right: 16px;
+  margin-right: 16px;
+  border-right: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.console-nav--single .console-sections {
+  flex: 1 1 auto;
+  min-width: 0;
+  border-top: 0;
+}
+
+/* 工作台标签按固定节拍等距排列；不规则间距只留给多页模式。 */
+.console-nav--single .console-sections li {
+  margin-right: 6px;
+}
+
+.console-nav--single .console-sections li:last-child {
+  margin-right: 0;
 }
 
 .console-pages a:focus-visible,
@@ -334,9 +371,14 @@ html[data-console-mode='open'] .console-nav {
   line-height: 1.75;
 }
 
-/* sticky 页头会盖住锚点目标，统一补偿。新增功能区块只要带 id 就自动生效。 */
+/* sticky 页头会盖住锚点目标，统一补偿。单页后台的导航压成一行，比两级
+   标签矮约 40px，用 :has 精确补偿；多页布局仍用 132px。 */
 .console-body [id] {
   scroll-margin-top: 132px;
+}
+
+body:has(.console-header--single) .console-body [id] {
+  scroll-margin-top: 112px;
 }
 
 /* 3. 访问状态门控 ----------------------------------------------------------
@@ -348,8 +390,7 @@ html[data-console-mode='open'] .console-nav {
   display: none;
 }
 
-html[data-console-access='granted'] .console-body,
-html[data-console-mode='open'] .console-body {
+html[data-console-access='granted'] .console-body {
   display: block;
 }
 
@@ -359,8 +400,7 @@ html[data-console-mode='open'] .console-body {
   padding: 8px 0 40px;
 }
 
-html[data-console-access='granted'] .console-gate,
-html[data-console-mode='open'] .console-gate {
+html[data-console-access='granted'] .console-gate {
   display: none;
 }
 
@@ -410,13 +450,6 @@ html[data-console-access='unavailable'] [data-gate-state='unavailable'] {
 .gate-text strong {
   color: var(--ink);
   font-weight: 600;
-}
-
-.gate-note {
-  margin: 12px 0 0;
-  color: var(--ink-mute);
-  font-size: 12.5px;
-  line-height: 1.7;
 }
 
 .gate-actions {
@@ -606,6 +639,19 @@ html.js .console-appearance {
     scroll-margin-top: 176px;
   }
 
+  body:has(.console-header--single) .console-body [id] {
+    scroll-margin-top: 124px;
+  }
+
+  .console-nav--single {
+    padding: 2px 0;
+  }
+
+  .console-nav--single .console-page-current {
+    padding-right: 10px;
+    margin-right: 10px;
+  }
+
   .gate-card {
     padding: 22px 18px;
   }
@@ -617,27 +663,8 @@ html.js .console-appearance {
   }
 }
 
-/* 6. 后台登录页（/admin/login）----------------------------------------------
-   后台自己的登录入口，与前台 /login 完全独立（页面在 pages/admin/login.astro，
-   样式只依赖本文件 + global.css 的通用控件类）。 */
-.console-auth {
-  max-width: 620px;
-}
-
-.console-auth .section-title {
-  margin-top: 34px;
-}
-
-.console-auth-note {
-  min-height: 1.6em;
-  margin: 10px 0 0;
-  color: var(--ink-mute);
-  font-size: 13px;
-  line-height: 1.7;
-}
-
-/* 7. 通用控件的后台形状层 --------------------------------------------------
-   AdminIsland / OpsIsland 用 innerHTML 注入 .blog-card / .btn / .search-bar /
+/* 6. 通用控件的后台形状层 --------------------------------------------------
+   AdminIsland 用 innerHTML 注入 .blog-card / .btn / .search-bar /
    .state 等节点，它们的基础样式来自 global.css，而 global.css 的形状规则
    全部由 body#top 门控（前台 body id="top"，后台是 body.console-surface），
    后台因此拿不到形状 —— 同一份类名在前后台长得不一样。这里按 §0 的同源
@@ -688,4 +715,270 @@ body.console-surface .state:not(.state--error) .state-icon {
   border-radius: 0;
   -webkit-mask: var(--shape-c) center / contain no-repeat;
   mask: var(--shape-c) center / contain no-repeat;
+}
+
+/* 7. /admin 工作台排版 -----------------------------------------------------
+   AdminIsland 的结构：概览（统计条）→ 手动加源（表单面板）→ 三个队列
+   （卡片网格）。层级只靠四样东西表达，不加大段说明：
+   区块编号 + 标题 + 通栏细线、统一的面板曲率、固定节奏的区块间距、数字
+   与标签的字号差。所有类名 admin-* 只在本文件定义，前台不引用。 */
+
+.admin-content {
+  min-width: 0;
+}
+
+/* 状态提示是常驻 live region；无文字时高度为 0，不参与间距节奏。 */
+.admin-notice {
+  margin: 0;
+  color: var(--ink-mute);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.admin-notice:not(:empty) {
+  margin-bottom: 22px;
+}
+
+/* 7.1 区块骨架：01–06 编号 + 标题 + 底部细线，统一 38px 节奏。 */
+.admin-section {
+  min-width: 0;
+}
+
+.admin-section + .admin-section {
+  margin-top: 38px;
+}
+
+.admin-section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--line);
+}
+
+.admin-section-no {
+  flex: 0 0 auto;
+  color: var(--ink-mute);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+
+.admin-section-title {
+  margin: 0;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.4;
+}
+
+/* 7.2 概览：联排统计条。四格共用一块面板，靠 1px 细线分栏，
+   比四张独立卡片更紧凑，也让数字成为首屏唯一的重心。 */
+.admin-stats-note {
+  margin: 0 0 10px;
+  color: var(--ink-mute);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+/* 统计失败时 JS 会把网格 display:none；提示消失后自动收回上边距。 */
+.admin-stats-note[style*='display: none'] {
+  margin-bottom: 0;
+}
+
+.admin-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--c-curve-card);
+  background: var(--surface);
+}
+
+.admin-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  padding: 15px 20px 14px;
+}
+
+.admin-stat + .admin-stat {
+  border-left: 1px solid var(--line);
+}
+
+.admin-stat-label {
+  color: var(--ink-mute);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.admin-stat-value {
+  color: var(--ink);
+  font-family: var(--font-serif);
+  font-size: 32px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.admin-stat-note {
+  color: var(--ink-mute);
+  font-size: 11.5px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+/* 7.3 手动加源：两列表单面板，标签在上、控件在下；提交按钮独占一行右对齐。 */
+.admin-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 18px;
+  padding: 18px 20px 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--c-curve-card);
+  background: var(--surface);
+}
+
+.admin-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.admin-field-label {
+  color: var(--ink-mute);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* 表单里的搜索框是纯输入外壳，不需要首页搜索的段间距。 */
+.admin-field .search-bar {
+  margin: 0;
+  padding: 2px 2px 2px 12px;
+}
+
+/* 简介横跨两列，行数与正文一致；其余字段仍按两列排。 */
+.admin-field--wide {
+  grid-column: 1 / -1;
+}
+
+.admin-textarea {
+  width: 100%;
+  min-height: 88px;
+  padding: 10px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--c-field);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.7;
+  resize: vertical;
+}
+
+.admin-textarea::placeholder {
+  color: var(--ink-mute);
+}
+
+.admin-textarea:focus {
+  border-color: var(--accent);
+  outline: none;
+}
+
+.admin-form-actions {
+  display: flex;
+  grid-column: 1 / -1;
+  justify-content: flex-end;
+}
+
+/* 7.4 队列：三列自适应卡片网格；窄屏自动回到单列。 */
+.admin-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 14px;
+}
+
+/* 后台卡片是工作项不是内容卡：去掉瀑布流外边距与半透明底，
+   hover 只提亮描边，不复制前台「标题下划线」的浏览态。
+   同排卡片等高，操作按钮用 margin-top:auto 统一压到底部。 */
+.admin-list > .blog-card {
+  display: flex;
+  margin: 0;
+  background: var(--surface);
+}
+
+.admin-list .blog-link {
+  flex: 1 1 auto;
+  padding: 16px 18px 15px;
+}
+
+.admin-list .entry-foot {
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 12px;
+}
+
+.admin-list .blog-card:hover .blog-name {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.admin-empty {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 13px 2px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-mute);
+  font-size: 13.5px;
+  line-height: 1.7;
+}
+
+.admin-more {
+  margin-top: 12px;
+}
+
+/* 7.5 工作台窄屏：统计条 2×2 → 单列，表单单列。 */
+@media (max-width: 900px) {
+  .admin-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-stat:nth-child(3) {
+    border-left: 0;
+  }
+
+  .admin-stat:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+}
+
+@media (max-width: 767px) {
+  .admin-form {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px;
+  }
+
+  .admin-form-actions {
+    justify-content: stretch;
+  }
+
+  .admin-form-actions .btn {
+    flex: 1 1 auto;
+  }
+}
+
+@media (max-width: 520px) {
+  .admin-stat-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-stat + .admin-stat {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
 }

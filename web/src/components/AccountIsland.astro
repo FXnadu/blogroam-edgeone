@@ -11,8 +11,9 @@
 </div>
 
 <script>
-  import { me, logout } from '../lib/auth.ts';
-import { avatarContentHtml, escapeHtml } from '../lib/site.ts';
+  import { me, logout, AuthError } from '../lib/auth.ts';
+  import { clearSessionProbe } from '../lib/mobile-session.ts';
+  import { avatarContentHtml, escapeHtml } from '../lib/site.ts';
 
   const slot = document.getElementById('account-slot') as HTMLElement | null;
 
@@ -31,10 +32,17 @@ import { avatarContentHtml, escapeHtml } from '../lib/site.ts';
       if (btn) btn.disabled = true;
       try {
         await logout();
+        clearSessionProbe();
         // B-04-07：退出后跳首页，头部重新按匿名态渲染。
         window.location.assign('/');
       } catch (err) {
-        // 不清空当前头部、不留错误空白：恢复按钮，允许用户重试。
+        // 401 = 会话已失效，按「已经退出」处理，避免按钮卡在「重试退出」。
+        if (err instanceof AuthError && err.status === 401) {
+          clearSessionProbe();
+          window.location.assign('/');
+          return;
+        }
+        // 其它失败（网络 / 5xx）：恢复按钮，允许用户重试。
         console.error('[account] logout failed', err);
         if (btn) {
           btn.disabled = false;

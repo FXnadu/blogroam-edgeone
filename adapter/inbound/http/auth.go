@@ -106,12 +106,6 @@ func authError(err error) (status int, code, message string) {
 	// F-04 v0.7 账号资料：昵称空 / 超 40 字符 / 含控制字符。
 	case errors.Is(err, account.ErrDisplayNameInvalid):
 		return http.StatusBadRequest, "E-04-21", "昵称需为 1 到 40 个字符"
-	// 2026-11-15 入口隔离：管理员不能在前台登录 / 普通账号不能从后台登录。
-	// 前台错误文案刻意不提「后台」，读者端对后台零提及。
-	case errors.Is(err, account.ErrReaderScopeForbidden):
-		return http.StatusForbidden, "E-04-22", "该账号不支持在此登录"
-	case errors.Is(err, account.ErrConsoleScopeForbidden):
-		return http.StatusForbidden, "E-04-23", "该账号没有后台权限，请改用管理员账号登录"
 	// F-04 v0.12 自助注销：confirm 缺失 400；最后一个管理员 403。
 	case errors.Is(err, account.ErrDeleteUnconfirmed):
 		return http.StatusBadRequest, "E-04-25", "请先确认注销：重新勾选后再提交"
@@ -206,10 +200,8 @@ func (s *server) handleGitHubStart(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	q := r.URL.Query()
-	// scope 只接受 reader / console，非法或缺失由用例层收敛为 reader。
-	// 后台登录页显式带 scope=console，并把落点固定在 /admin。
-	authURL, err := uc.GitHubStartFor(r.Context(), q.Get("redirect_to"), model.SessionScope(q.Get("scope")))
+	// 单一登录入口：不接受客户端传入的 redirect_to / scope。
+	authURL, err := uc.GitHubStart(r.Context())
 	if err != nil {
 		s.writeAuthError(w, r, err)
 		return
@@ -258,13 +250,11 @@ func (s *server) handleMagicLink(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Email      string `json:"email"`
-		RedirectTo string `json:"redirect_to"`
-		Scope      string `json:"scope"`
+		Email string `json:"email"`
 	}
 	// 非法 / 空 body 统一落到邮箱格式校验（E-04-05），不泄露解析细节。
 	_ = json.NewDecoder(r.Body).Decode(&req)
-	if err := uc.RequestMagicLinkFor(r.Context(), req.Email, req.RedirectTo, model.SessionScope(req.Scope)); err != nil {
+	if err := uc.RequestMagicLink(r.Context(), req.Email); err != nil {
 		s.writeAuthError(w, r, err)
 		return
 	}
@@ -338,14 +328,12 @@ func (s *server) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Email      string `json:"email"`
-		Password   string `json:"password"`
-		RedirectTo string `json:"redirect_to"`
-		Scope      string `json:"scope"`
+		Email    string `json:"email"`
+		Password string `json:"password"`
 	}
 	// 非法 / 空 body 统一落到邮箱格式校验（E-04-05），不泄露解析细节。
 	_ = json.NewDecoder(r.Body).Decode(&req)
-	res, err := uc.LoginPasswordFor(r.Context(), req.Email, req.Password, req.RedirectTo, model.SessionScope(req.Scope))
+	res, err := uc.LoginPassword(r.Context(), req.Email, req.Password)
 	if err != nil {
 		s.writeAuthError(w, r, err)
 		return
@@ -505,6 +493,9 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// 先清 cookie 再撤销：会话已失效（401）或撤销失败时同样要清，
+	// 否则浏览器会留着一条已无效的会话 cookie，用户也退不出登录态。
+	s.clearSessionCookie(w, uc)
 	c, err := r.Cookie(sessionCookieName)
 	if err != nil {
 		s.writeAuthError(w, r, account.ErrUnauthenticated)
@@ -514,6 +505,5 @@ func (s *server) handleLogout(w http.ResponseWriter, r *http.Request) {
 		s.writeAuthError(w, r, err)
 		return
 	}
-	s.clearSessionCookie(w, uc)
 	writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})
 }

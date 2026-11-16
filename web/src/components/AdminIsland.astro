@@ -1,8 +1,13 @@
 ---
 // 独立极简管理后台岛屿：数据全部 CSR 拉取，纯 DOM 渲染。
 // 列表 / 卡片节点由 innerHTML 注入，Astro scoped 样式不会命中这些节点，
-// 因此这里不写组件 <style>：结构复用 global.css 的全局类与设计令牌，
-// 少量布局差异用行内 style（配合 CSS 变量）表达，保持编辑纸感。
+// 因此工作台排版（区块编号、统计条、队列网格）统一写在 styles/console.css
+// 的 §8，组件里只用 admin-* 类名做结构标记，不夹带样式。
+// 唯一保留的行内 style 是显隐开关（display），由下面的脚本控制。
+//
+// 2026-11-16：原 /ops 运营跟踪页并入本页。四项统计只保留这里的一份，
+// 旧的 #ops-stats 锚点保留在统计区；运营目标区块已移除，旧 /ops 地址由
+// pages/ops.astro 跳转到页面顶部。
 ---
 
 <div id="admin-app">
@@ -18,65 +23,106 @@
     <span class="state-icon state-icon--dot"></span>
     <p>管理员登录状态已失效</p>
     <p style="font-size: 13px; color: var(--ink-mute); margin: 2px 0 0;">
-      会话可能已过期或在别处退出。请到
-      <a href="/admin/login" class="btn-link">后台登录页</a>重新登录。
+      请到<a href="/login" class="btn-link">登录页</a>重新登录。
     </p>
   </div>
 
   <!-- 加载失败 -->
   <div id="admin-error" class="state state--error" style="display: none;">
     <span class="state-icon state-icon--alert"></span>
-    <p id="admin-error-msg">加载失败，可能是网络或服务暂时不可用。</p>
+    <p id="admin-error-msg">加载失败</p>
     <button id="admin-retry" class="btn" type="button">重新加载</button>
   </div>
 
-  <div id="admin-content" style="display: none;">
-    <p id="admin-notice" role="status" aria-live="polite" style="min-height: 1.6em; margin: 0 0 4px; font-size: 13px; color: var(--ink-mute);"></p>
+  <div id="admin-content" class="admin-content" style="display: none;">
+    <p id="admin-notice" class="admin-notice" role="status" aria-live="polite"></p>
 
-    {/* id 与 lib/console-nav.ts 的 sections 对齐，供后台页头的功能标签跳转。 */}
-    <h2 class="section-title" id="overview">概览</h2>
-    <div id="admin-stats" class="blog-grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));"></div>
+    {/* id 与 lib/console-nav.ts 的 sections 对齐，供后台页头的功能标签跳转。
+        区块编号是纯视觉层级（aria-hidden），不参与语义与导航。 */}
+    <section class="admin-section" aria-labelledby="overview">
+      <div class="admin-section-head">
+        <span class="admin-section-no" aria-hidden="true">01</span>
+        <h2 class="admin-section-title" id="overview">概览</h2>
+      </div>
+      {/* #ops-stats 是合并前 /ops 实时统计区块的锚点，保留在此兼容旧深链。 */}
+      <div id="ops-stats" class="admin-stats">
+        <p id="admin-stats-note" class="admin-stats-note" role="status" aria-live="polite" style="display: none;"></p>
+        <div id="admin-stats" class="admin-stat-grid"></div>
+      </div>
+    </section>
 
-    <h2 class="section-title" id="add-source">手动加源</h2>
-    <form id="admin-add-form" style="display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin: 6px 0 4px;">
-      <label style="flex: 1 1 200px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-soft);">
-        <span>博客名称</span>
-        <div class="search-bar" style="margin: 0; padding: 2px 2px 2px 12px;">
-          <input class="search-input" name="blog_name" type="text" inputmode="text" placeholder="例如：某某的独立博客" required />
+    <section class="admin-section" aria-labelledby="add-source">
+      <div class="admin-section-head">
+        <span class="admin-section-no" aria-hidden="true">02</span>
+        <h2 class="admin-section-title" id="add-source">手动加源</h2>
+      </div>
+      <form id="admin-add-form" class="admin-form">
+        <label class="admin-field">
+          <span class="admin-field-label">博客名称</span>
+          <div class="search-bar">
+            <input class="search-input" name="blog_name" type="text" inputmode="text" placeholder="例如：某某的独立博客" required />
+          </div>
+        </label>
+        <label class="admin-field">
+          <span class="admin-field-label">站点地址</span>
+          <div class="search-bar">
+            <input class="search-input" name="site_url" type="text" inputmode="url" placeholder="https://example.com" required />
+          </div>
+        </label>
+        <label class="admin-field">
+          <span class="admin-field-label">Feed 地址</span>
+          <div class="search-bar">
+            <input class="search-input" name="feed_url" type="text" inputmode="url" placeholder="https://example.com/feed.xml" required />
+          </div>
+        </label>
+        <div class="admin-field">
+          <span class="admin-field-label">博客标签</span>
+          <div class="blog-tags-input" data-blog-tags-input>
+            <input type="hidden" name="blog_tags" value="" />
+          </div>
         </div>
-      </label>
-      <label style="flex: 1 1 200px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-soft);">
-        <span>站点地址</span>
-        <div class="search-bar" style="margin: 0; padding: 2px 2px 2px 12px;">
-          <input class="search-input" name="site_url" type="text" inputmode="url" placeholder="https://example.com" required />
+        <label class="admin-field admin-field--wide">
+          <span class="admin-field-label">博客简介</span>
+          <textarea
+            class="admin-textarea"
+            name="description"
+            rows="3"
+            maxlength="500"
+            placeholder="展示在博客卡片与详情页；留空则不显示"
+          ></textarea>
+        </label>
+        <div class="admin-form-actions">
+          <button class="btn btn--primary" type="submit">添加源</button>
         </div>
-      </label>
-      <label style="flex: 1 1 200px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-soft);">
-        <span>Feed 地址</span>
-        <div class="search-bar" style="margin: 0; padding: 2px 2px 2px 12px;">
-          <input class="search-input" name="feed_url" type="text" inputmode="url" placeholder="https://example.com/feed.xml" required />
-        </div>
-      </label>
-      <label style="flex: 1 1 240px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--ink-soft);">
-        <span>博客标签（最多 6 个、每个不超过 40 字）</span>
-        <div class="search-bar" style="margin: 0; padding: 2px 2px 2px 12px;">
-          <input class="search-input" name="blog_tags" type="text" maxlength="250" placeholder="逗号分隔，例如：Go, 前端" />
-        </div>
-      </label>
-      <button class="btn btn--primary" type="submit" style="height: 40px;">添加源</button>
-    </form>
+      </form>
+    </section>
 
-    <h2 class="section-title" id="submissions">入驻审核队列</h2>
-    <div id="admin-submissions" style="display: flex; flex-direction: column; gap: 12px;"></div>
-    <button id="admin-submissions-more" data-paged-more class="btn" type="button" style="display: none; margin-top: 12px; align-self: flex-start;">加载更多</button>
+    <section class="admin-section" aria-labelledby="submissions">
+      <div class="admin-section-head">
+        <span class="admin-section-no" aria-hidden="true">03</span>
+        <h2 class="admin-section-title" id="submissions">入驻审核</h2>
+      </div>
+      <div id="admin-submissions" class="admin-list"></div>
+      <button id="admin-submissions-more" data-paged-more class="btn admin-more" type="button" style="display: none;">加载更多</button>
+    </section>
 
-    <h2 class="section-title" id="claims">认领人工兜底队列</h2>
-    <div id="admin-claims" style="display: flex; flex-direction: column; gap: 12px;"></div>
-    <button id="admin-claims-more" data-paged-more class="btn" type="button" style="display: none; margin-top: 12px; align-self: flex-start;">加载更多</button>
+    <section class="admin-section" aria-labelledby="claims">
+      <div class="admin-section-head">
+        <span class="admin-section-no" aria-hidden="true">04</span>
+        <h2 class="admin-section-title" id="claims">认领兜底</h2>
+      </div>
+      <div id="admin-claims" class="admin-list"></div>
+      <button id="admin-claims-more" data-paged-more class="btn admin-more" type="button" style="display: none;">加载更多</button>
+    </section>
 
-    <h2 class="section-title" id="sources">异常源列表</h2>
-    <div id="admin-sources" style="display: flex; flex-direction: column; gap: 12px;"></div>
-    <button id="admin-sources-more" data-paged-more class="btn" type="button" style="display: none; margin-top: 12px; align-self: flex-start;">加载更多</button>
+    <section class="admin-section" aria-labelledby="sources">
+      <div class="admin-section-head">
+        <span class="admin-section-no" aria-hidden="true">05</span>
+        <h2 class="admin-section-title" id="sources">异常源</h2>
+      </div>
+      <div id="admin-sources" class="admin-list"></div>
+      <button id="admin-sources-more" data-paged-more class="btn admin-more" type="button" style="display: none;">加载更多</button>
+    </section>
   </div>
 </div>
 
@@ -104,6 +150,11 @@
   } from '../lib/admin.ts';
   import { escapeHtml, monogramOf, safeHttpUrl } from '../lib/site.ts';
   import { resolveConsoleAccess } from '../lib/console-access.ts';
+  import {
+    blogTagsError,
+    mountBlogTagsInput,
+    mountBlogTagsInputs,
+  } from '../lib/blog-tags-input.ts';
 
   const appEl = document.getElementById('admin-app') as HTMLElement;
   const loadingEl = document.getElementById('admin-loading') as HTMLElement;
@@ -114,10 +165,14 @@
   const contentEl = document.getElementById('admin-content') as HTMLElement;
   const noticeEl = document.getElementById('admin-notice') as HTMLElement;
   const statsEl = document.getElementById('admin-stats') as HTMLElement;
+  const statsNoteEl = document.getElementById('admin-stats-note') as HTMLElement;
   const submissionsEl = document.getElementById('admin-submissions') as HTMLElement;
   const claimsEl = document.getElementById('admin-claims') as HTMLElement;
   const sourcesEl = document.getElementById('admin-sources') as HTMLElement;
   const addForm = document.getElementById('admin-add-form') as HTMLFormElement;
+  const addBlogTagsController = mountBlogTagsInput(
+    addForm.querySelector<HTMLElement>('[data-blog-tags-input]') as HTMLElement
+  );
   const isPreview = import.meta.env.DEV && new URLSearchParams(window.location.search).get('preview') === '1';
 
   function show(el: HTMLElement) {
@@ -151,29 +206,43 @@
 
   /* ------------------------------- 渲染 ---------------------------------- */
 
+  /** 四项统计；口径说明沿用原 /ops 看板，作为数字下方的说明小字。 */
   function renderStats(stats: AdminStats) {
-    const cards: Array<[string, number]> = [
-      ['收录源数', stats.sources],
-      ['文章数', stats.articles],
-      ['异常源数', stats.abnormal],
-      ['认领数', stats.claims],
+    const cards: Array<[string, number, string]> = [
+      ['收录源数', stats.sources, 'blogs 中 status != offline'],
+      ['文章数', stats.articles, 'articles 全量（非前台可见数）'],
+      ['异常源数', stats.abnormal, 'blogs.status = abnormal'],
+      ['认领数', stats.claims, 'claims.status = claimed'],
     ];
     statsEl.innerHTML = cards
       .map(
-        ([label, value]) => `
-          <div class="blog-card">
-            <div class="blog-link">
-              <span style="font-size: 13px; color: var(--ink-mute);">${escapeHtml(label)}</span>
-              <div style="margin-top: 8px; font-family: var(--font-serif); font-size: 30px; font-weight: 700; line-height: 1.15; color: var(--ink);">${escapeHtml(value)}</div>
-            </div>
+        ([label, value, definition]) => `
+          <div class="admin-stat">
+            <span class="admin-stat-label">${escapeHtml(label)}</span>
+            <span class="admin-stat-value">${escapeHtml(value)}</span>
+            <span class="admin-stat-note">${escapeHtml(definition)}</span>
           </div>
         `
       )
       .join('');
   }
 
+  /** 统计失败时只提示概览，不把下面的审核队列一起挡掉（原 /ops 的行为）。
+      失败时同时隐藏统计卡，避免继续展示上一次的旧数字（E-08-06）。 */
+  function statsNote(text: string | null) {
+    if (!text) {
+      statsNoteEl.textContent = '';
+      statsNoteEl.style.display = 'none';
+      statsEl.style.display = '';
+      return;
+    }
+    statsNoteEl.textContent = text;
+    statsNoteEl.style.display = '';
+    statsEl.style.display = 'none';
+  }
+
   function emptyHtml(text: string) {
-    return `<p style="margin: 0; color: var(--ink-mute); font-size: 13.5px;">${escapeHtml(text)}</p>`;
+    return `<p class="admin-empty">${escapeHtml(text)}</p>`;
   }
 
   interface QueueCard {
@@ -192,12 +261,12 @@
   function queueCardHtml(c: QueueCard): string {
     const classificationHtml = c.classification
       ? `<div style="margin-top: 10px;">
-          <label style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-mute);">
-            博客标签（逗号分隔，最多 6 个、每个不超过 40 字）
-            <div class="search-bar" style="margin: 0; padding: 2px 2px 2px 10px;">
-              <input class="search-input" type="text" maxlength="250" data-role="blog-tags" value="${escapeHtml(c.classification.blog_tags.join(', '))}" placeholder="未填写" />
+          <div style="display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--ink-mute);">
+            <span>博客标签</span>
+            <div class="blog-tags-input" data-blog-tags-input>
+              <input type="hidden" name="blog_tags" data-role="blog-tags" value="${escapeHtml(c.classification.blog_tags.join(', '))}" />
             </div>
-          </label>
+          </div>
         </div>`
       : '';
     return `
@@ -219,7 +288,7 @@
           <div class="search-bar" data-role="reason-bar" style="display: none; margin: 10px 0 0; padding: 3px 3px 3px 12px;">
             <input class="search-input" type="text" data-role="reason" placeholder="拒绝原因（必填）" />
           </div>
-          <div class="entry-foot" style="gap: 8px; margin-top: 12px;">
+          <div class="entry-foot">
             <button class="btn btn--primary" type="button" data-act="approve" data-id="${escapeHtml(c.id)}">通过</button>
             <button class="btn" type="button" data-act="reject" data-id="${escapeHtml(c.id)}">拒绝</button>
           </div>
@@ -246,7 +315,8 @@
             })
           )
           .join('')
-      : emptyHtml('队列为空，暂无待审核的入驻申请。');
+      : emptyHtml('暂无待审核的入驻申请');
+    mountBlogTagsInputs(submissionsEl);
   }
 
   function renderClaims(items: ClaimItem[]) {
@@ -264,7 +334,7 @@
             })
           )
           .join('')
-      : emptyHtml('队列为空，暂无待人工兜底的认领。');
+      : emptyHtml('暂无待处理的认领');
   }
 
   function statusClass(status: string): string {
@@ -318,14 +388,14 @@
                 <input class="search-input" type="text" data-role="edit-feed" value="${escapeHtml(s.feed_url)}" placeholder="新的 Feed 地址" />
               </div>
             </label>
-            <label style="display: flex; flex-direction: column; gap: 4px; margin-top: 8px; font-size: 12px; color: var(--ink-mute);">
-              博客标签（逗号分隔，最多 6 个、每个不超过 40 字）
-              <div class="search-bar" style="margin: 0; padding: 3px 3px 3px 12px;">
-                <input class="search-input" type="text" maxlength="250" data-role="edit-tags" value="${escapeHtml((s.blog_tags || []).join(', '))}" placeholder="未填写" />
+            <div style="display: flex; flex-direction: column; gap: 4px; margin-top: 8px; font-size: 12px; color: var(--ink-mute);">
+              <span>博客标签</span>
+              <div class="blog-tags-input" data-blog-tags-input>
+                <input type="hidden" name="blog_tags" data-role="edit-tags" value="${escapeHtml((s.blog_tags || []).join(', '))}" />
               </div>
-            </label>
+            </div>
           </div>
-          <div class="entry-foot" style="gap: 8px; margin-top: 12px;">
+          <div class="entry-foot">
             <button class="btn" type="button" data-act="retry" data-id="${escapeHtml(s.id)}">重试</button>
             <button class="btn" type="button" data-act="edit" data-id="${escapeHtml(s.id)}">编辑 Feed / 标签</button>
             <button class="btn btn--primary" type="button" data-act="save" data-id="${escapeHtml(s.id)}" style="display: none;">保存</button>
@@ -339,7 +409,8 @@
   function renderSources(items: SourceItem[]) {
     sourcesEl.innerHTML = items.length
       ? items.map(sourceCardHtml).join('')
-      : emptyHtml('暂无异常源，一切正常。');
+      : emptyHtml('暂无异常源');
+    mountBlogTagsInputs(sourcesEl);
   }
 
   /* --------------------------- 列表游标分页 -------------------------------- */
@@ -423,6 +494,37 @@
 
   /* ------------------------- 加载 / 刷新 / 操作 ---------------------------- */
 
+  /**
+   * 读取四项统计。非鉴权失败只写概览局部提示并返回 true（队列继续加载）；
+   * 401/403 返回 false，由 loadAll 统一切到重新登录提示。
+   */
+  async function loadStats(): Promise<boolean> {
+    try {
+      renderStats(await getStats());
+      statsNote(null);
+      return true;
+    } catch (err) {
+      if (isAuthError(err)) return false;
+      statsNote(`统计暂时不可用：${messageOf(err)}`);
+      return true;
+    }
+  }
+
+  /** 门控解除后再按 hash 定位。旧的 #ops-goals 已随运营目标区块删除，
+      落到页面顶部；#ops-stats 与其他区块锚点照常滚动，等内容可见后才有
+      可滚动的高度。 */
+  function scrollToHash() {
+    const id = decodeURIComponent(window.location.hash.slice(1));
+    if (!id) return;
+    requestAnimationFrame(() => {
+      if (id === 'ops-goals') {
+        window.scrollTo({ top: 0, behavior: 'auto' });
+        return;
+      }
+      document.getElementById(id)?.scrollIntoView({ block: 'start' });
+    });
+  }
+
   /** 拉取并渲染全部数据；initial=true 时管理加载/错误状态，否则只刷新列表。 */
   async function loadAll(initial = false): Promise<boolean> {
     if (isPreview) {
@@ -430,6 +532,7 @@
       hide(errorEl);
       hide(needLoginEl);
       show(contentEl);
+      statsNote(null);
       renderStats({ sources: 36, articles: 1284, abnormal: 2, claims: 1 });
       resetPaged(pagedSubmissions, {
         items: [{
@@ -482,7 +585,8 @@
         ],
         next_cursor: null,
       });
-      notice('本地预览模式：以下为 mock 数据，操作不会提交到服务器。', 'mute');
+      notice('预览模式：mock 数据，操作不提交。', 'mute');
+      scrollToHash();
       return true;
     }
     if (initial) {
@@ -495,19 +599,26 @@
     }
     setBusy(true);
     try {
-      const [stats, submissions, claims, sources] = await Promise.all([
-        getStats(),
+      // 统计与三个队列分开处理：统计失败只影响概览，队列仍继续渲染。
+      const [statsOk, submissions, claims, sources] = await Promise.all([
+        loadStats(),
         pagedSubmissions.fetchPage(null),
         pagedClaims.fetchPage(null),
         pagedSources.fetchPage(null),
       ]);
-      renderStats(stats);
+      if (!statsOk) {
+        if (initial) hide(loadingEl);
+        hide(contentEl);
+        show(needLoginEl);
+        return false;
+      }
       resetPaged(pagedSubmissions, submissions);
       resetPaged(pagedClaims, claims);
       resetPaged(pagedSources, sources);
       if (initial) {
         hide(loadingEl);
         show(contentEl);
+        scrollToHash();
       }
       return true;
     } catch (err) {
@@ -551,25 +662,6 @@
     blog_tags?: string;
   }
 
-  function splitBlogTags(raw: string): string[] {
-    const seen = new Set<string>();
-    return raw
-      .split(/[,，、;；\s]+/u)
-      .map((tag) => tag.trim())
-      .filter((tag) => {
-        if (!tag || seen.has(tag)) return false;
-        seen.add(tag);
-        return true;
-      });
-  }
-
-  function blogTagsError(raw: string): string | null {
-    const tags = splitBlogTags(raw);
-    if (tags.length > 6) return '博客标签最多 6 个。';
-    if (tags.some((tag) => [...tag].length > 40)) return '单个博客标签不能超过 40 字。';
-    return null;
-  }
-
   function decideBody(approve: boolean, reason?: string, c?: ClassificationPatch): DecideBody {
     const body: DecideBody = { approve };
     if (reason) body.reason = reason;
@@ -589,7 +681,8 @@
     const error = blogTagsError(c.blog_tags ?? '');
     if (!error) return true;
     notice(error, 'bad');
-    card.querySelector<HTMLInputElement>('[data-role="blog-tags"]')?.focus();
+    const host = card.querySelector<HTMLElement>('[data-blog-tags-input]');
+    if (host) mountBlogTagsInput(host).focus();
     return false;
   }
 
@@ -674,7 +767,8 @@
         const tagsError = blogTagsError(blogTags);
         if (tagsError) {
           notice(tagsError, 'bad');
-          tagsInput?.focus();
+          const host = card.querySelector<HTMLElement>('[data-blog-tags-input]');
+          if (host) mountBlogTagsInput(host).focus();
           return;
         }
         // PATCH 只发送 feed_url / blog_tags，绝不携带文章 tags（F-08 §6 / E-08-04）。
@@ -684,7 +778,7 @@
     }
   });
 
-  /** 手动加源：站点三要素 + 博客自填标签；文章 tag 不在表单里。 */
+  /** 手动加源：站点三要素 + 博客自填标签 + 前台会展示的简介；文章 tag 不在表单里。 */
   addForm.addEventListener('submit', (event) => {
     event.preventDefault();
     const data = new FormData(addForm);
@@ -692,6 +786,7 @@
     const siteUrl = String(data.get('site_url') ?? '').trim();
     const feedUrl = String(data.get('feed_url') ?? '').trim();
     const blogTags = String(data.get('blog_tags') ?? '').trim();
+    const description = String(data.get('description') ?? '').trim();
     if (!blogName || !siteUrl || !feedUrl) {
       notice('请填写博客名称、站点地址与 Feed 地址。', 'bad');
       return;
@@ -699,7 +794,7 @@
     const tagsError = blogTagsError(blogTags);
     if (tagsError) {
       notice(tagsError, 'bad');
-      addForm.querySelector<HTMLInputElement>('[name="blog_tags"]')?.focus();
+      addBlogTagsController.focus();
       return;
     }
     void runAction(async () => {
@@ -708,6 +803,7 @@
         site_url: siteUrl,
         feed_url: feedUrl,
         blog_tags: blogTags,
+        description,
       });
       addForm.reset();
     }, '已添加');

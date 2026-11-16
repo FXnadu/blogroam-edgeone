@@ -250,15 +250,17 @@
   body .footer-brand-name {
     font-size: 28px;
   }
-  body .footer-lede {
-    max-width: none;
-    font-size: 12.5px;
-    line-height: 1.75;
+  body .footer-mark {
+    width: 38px;
+    height: 38px;
   }
-  /* 三组导航在窄屏仍并排：单列会把页脚撑得比内容还长。 */
+  body .footer-mark svg {
+    width: 19px;
+    height: 19px;
+  }
   body .footer-nav {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 20px 10px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px 16px;
   }
   body .footer-links {
     grid-template-columns: 1fr;
@@ -268,8 +270,7 @@
     display: flex;
     align-items: center;
     min-height: 40px;
-    font-size: 12.5px;
-    line-height: 1.4;
+    font-size: 13px;
   }
   /* 移动端页脚的「提交博客 / 入驻」与底栏同口径门控；桌面端不受影响。 */
   body .footer-links [data-m-gated-footer] {

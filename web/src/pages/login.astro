@@ -189,9 +189,8 @@ import Layout from '../layouts/Layout.astro';
         data-depth="2"
         inert>
         <div class="auth-card__body auth-card__body--center">
-          <!-- 静态 href 保证禁用 JS 时仍可点击（redirect_to 回落 /，符合 E-04-12）；
-               scope=reader 显式声明读者入口，脚本会补上净化后的落点与同样的 scope。 -->
-          <a id="github-login" href="/api/v1/auth/github/start?scope=reader" class="github-login">
+          <!-- 静态 href 保证禁用 JS 时仍可点击；登录落点由服务端按账号角色决定。 -->
+          <a id="github-login" href="/api/v1/auth/github/start" class="github-login">
             <span class="github-login__icon" aria-hidden="true">
               <svg viewBox="0 0 24 24" focusable="false">
                 <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
@@ -224,14 +223,11 @@ import Layout from '../layouts/Layout.astro';
     loginPassword,
     probeGithubLogin,
     githubStartUrl,
-    normalizeRedirectTo,
     AuthError,
   } from '../lib/auth.ts';
 
-  // 受保护页跳登录时带上原地址（F-04 §6 / B-04-06）；先做白名单净化，
-  // 非法值回落 /，绝不把绝对 URL 传给后端。
-  const params = new URLSearchParams(window.location.search);
-  const redirectTo = normalizeRedirectTo(params.get('redirect_to'));
+  // 单一登录入口（2026-11-16）：不再接受 redirect_to 参数，登录落点由后端
+  // 按账号角色返回固定路径（管理员 /admin，其他账号 /）。
 
   // 登录方式切换：三张卡片同时存在于 DOM 中，当前方式在最前（depth 0），
   // 另外两张按顺序退到后面。切换只改 data-depth 与 inert，位移和内容
@@ -293,7 +289,7 @@ import Layout from '../layouts/Layout.astro';
   const githubNote = document.getElementById('github-note') as HTMLElement | null;
 
   // F-04 v0.6 邮箱 + 密码登录：错误文案来自后端（E-04-18 统一口径，
-  // 不区分账号不存在 / 未设密码 / 密码错）；成功按服务端净化的 redirect_to 跳转。
+  // 不区分账号不存在 / 未设密码 / 密码错）；成功按服务端返回的固定落点跳转。
   const passwordForm = document.getElementById('password-form') as HTMLFormElement | null;
   const passwordEmailInput = passwordForm?.querySelector<HTMLInputElement>('input[name="email"]') ?? null;
   const passwordInput = passwordForm?.querySelector<HTMLInputElement>('input[name="password"]') ?? null;
@@ -327,8 +323,8 @@ import Layout from '../layouts/Layout.astro';
     passwordSubmit.disabled = true;
     if (passwordError) passwordError.textContent = '';
     try {
-      const result = await loginPassword(email, password, redirectTo);
-      window.location.assign(result.redirect_to || redirectTo);
+      const result = await loginPassword(email, password);
+      window.location.assign(result.redirect_to || '/');
     } catch (err) {
       passwordSubmit.disabled = false;
       passwordInput.select();
@@ -426,7 +422,7 @@ import Layout from '../layouts/Layout.astro';
     if (codeError) codeError.textContent = '';
     codeInput?.focus();
     startResendCooldown(until);
-    void requestMagicLink(email, redirectTo).catch((err: unknown) => {
+    void requestMagicLink(email).catch((err: unknown) => {
       console.error('[login] magic-link failed', err);
     });
   }
@@ -459,7 +455,7 @@ import Layout from '../layouts/Layout.astro';
   });
 
   // F-04 v0.4 验证码登录：错误文案来自后端（E-04-08/09 等），成功按
-  // 服务端净化的 redirect_to 跳转（绑定凭证场景落 /account?bind=...）。
+  // 服务端返回的固定落点跳转。
   codeForm?.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (!codeInput || !codeSubmit) return;
@@ -479,7 +475,7 @@ import Layout from '../layouts/Layout.astro';
     try {
       const result = await verifyMagicCode(currentEmail, code);
       clearResendState();
-      window.location.assign(result.redirect_to || redirectTo);
+      window.location.assign(result.redirect_to || '/');
     } catch (err) {
       codeSubmit.disabled = false;
       codeInput.select();
@@ -502,14 +498,14 @@ import Layout from '../layouts/Layout.astro';
     setSendBtn(SEND_LABEL, false);
   });
 
-  // 把净化后的 redirect_to 补到 GitHub 入口；禁用 JS 时上面的静态 href 已可跳转。
-  if (githubLink) githubLink.href = githubStartUrl(redirectTo);
+  // 脚本补上 GitHub 入口地址；禁用 JS 时上面的静态 href 已可跳转。
+  if (githubLink) githubLink.href = githubStartUrl();
 
   githubLink?.addEventListener('click', async (event) => {
     event.preventDefault();
     if (githubNote) githubNote.textContent = '正在检查 GitHub 登录是否可用…';
     try {
-      const result = await probeGithubLogin(redirectTo);
+      const result = await probeGithubLogin();
       if (result.kind === 'redirect') {
         // 浏览器导航真正发起 302；探测阶段无法读取 Location，故重新请求该 URL。
         window.location.assign(result.url);

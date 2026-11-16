@@ -62,7 +62,7 @@ function isActive(href: string): boolean {
 /**
  * 「我的」是个人中心首页，从它点进去的次级页面仍归属这一格，避免五个入口都不亮。
  * 移动端首页即标签页：/search 也归到「首页」，不再单独占一格。
- * 注意：/admin、/ops、/admin/login 走 ConsoleLayout，不加载本组件，
+ * 注意：/admin 走 ConsoleLayout，/ops 只是跳转入口，都不加载本组件，
  * 后台路径不列在这里（2026-11-15 前后台布局拆分后清掉过时条目）。
  */
 const accountPaths = ['/account', '/login', '/about', '/changelog', '/terms', '/privacy'];

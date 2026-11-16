@@ -222,8 +222,7 @@ const { id } = Astro.props;
   }
 
   function renderFollowSignedOut(slot: HTMLElement) {
-    const redirect = encodeURIComponent(window.location.pathname + window.location.search);
-    slot.innerHTML = `<a class="btn follow-btn" href="/login?redirect_to=${redirect}">登录后关注</a>`;
+    slot.innerHTML = '<a class="btn follow-btn" href="/login">登录后关注</a>';
   }
 
   function renderFollowButton(slot: HTMLElement, st: FollowStatus) {
@@ -263,7 +262,7 @@ const { id } = Astro.props;
   }
 
   /**
-   * 关注按钮（F-13）：未登录时给登录入口（带 redirect_to 回本页）；
+   * 关注按钮（F-13）：未登录时给唯一登录入口 /login；
    * 下架博客不给关注入口；其余情况显示「关注 / 已关注 + 关注者数」。
    * 关注状态是用户态接口，不进缓存；每次进入详情页都重新取一次。
    */
@@ -293,7 +292,7 @@ const { id } = Astro.props;
 
   /**
    * 隐藏控件（F-14）：状态从 GET /blocks 清单派生，不维护第二份名单。
-   * 未登录给带 redirect_to 的登录入口；offline 不允许新增隐藏，但已隐藏的
+   * 未登录给唯一登录入口 /login；offline 不允许新增隐藏，但已隐藏的
    * 仍保留「取消隐藏」出口（B-14-09 / B-14-E5），不把用户锁死。
    */
   async function renderBlockControl(blog: Blog) {
@@ -306,8 +305,7 @@ const { id } = Astro.props;
     try {
       const items = await fetchBlockList();
       if (items === null) {
-        const redirect = encodeURIComponent(window.location.pathname + window.location.search);
-        slot.innerHTML = `<a class="btn-link" href="/login?redirect_to=${redirect}">不看该作者</a>`;
+        slot.innerHTML = '<a class="btn-link" href="/login">不看该作者</a>';
         return;
       }
       blocked = items.some((item) => item.blog_id === id);
@@ -388,10 +386,9 @@ const { id } = Astro.props;
     }
   }
 
-  /** 401 统一回登录页，登录后落回当前详情页（F-03 B-03-05 / F-04）。 */
+  /** 401 统一回到唯一登录入口（F-03 B-03-05 / F-04）。 */
   function goToLogin() {
-    const redirect = encodeURIComponent(window.location.pathname + window.location.search);
-    window.location.href = `/login?redirect_to=${redirect}`;
+    window.location.href = '/login';
   }
 
   function claimErrorMessage(err: unknown): string {

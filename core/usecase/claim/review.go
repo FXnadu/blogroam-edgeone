@@ -38,13 +38,13 @@ type ReviewStore interface {
 type Reviewer struct {
 	store     ReviewStore
 	verifier  ChallengeVerifier
-	notices   Notifier
+	notices   NoticeWriter
 	clock     port.Clock
 	missLimit int
 }
 
 // NewReviewer 构造；verifier / notices 为 nil 时按能力降级（单测友好）。
-func NewReviewer(store ReviewStore, verifier ChallengeVerifier, notices Notifier, clock port.Clock) *Reviewer {
+func NewReviewer(store ReviewStore, verifier ChallengeVerifier, notices NoticeWriter, clock port.Clock) *Reviewer {
 	return &Reviewer{
 		store: store, verifier: verifier, notices: notices,
 		clock: clock, missLimit: DefaultReviewMissThreshold,

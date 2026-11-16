@@ -73,7 +73,7 @@ func (s *fakeClaimStore) RecordMiss(_ context.Context, id string, threshold int,
 	}
 	return c.Status, nil
 }
-func (s *fakeClaimStore) SetRejected(_ context.Context, id string, _ int64) (bool, error) {
+func (s *fakeClaimStore) SetRejected(_ context.Context, id string) (bool, error) {
 	c := s.claims[id]
 	if c == nil || (c.Status != StatusPending && c.Status != StatusManualReview) {
 		return false, nil
@@ -90,7 +90,7 @@ func (s *fakeClaimStore) SetRevoked(_ context.Context, id string, now int64) (bo
 	c.RevokedAt = now
 	return true, nil
 }
-func (s *fakeClaimStore) Abandon(_ context.Context, id, userID string, _ int64) (bool, error) {
+func (s *fakeClaimStore) Abandon(_ context.Context, id, userID string) (bool, error) {
 	c := s.claims[id]
 	if c == nil || c.UserID != userID || (c.Status != StatusPending && c.Status != StatusManualReview) {
 		return false, nil
@@ -130,7 +130,7 @@ func (n *fakeNotifier) Notify(_ context.Context, kind model.OutboxKind, refID, r
 
 var _ Store = (*fakeClaimStore)(nil)
 var _ ChallengeVerifier = (*fakeVerifier)(nil)
-var _ Notifier = (*fakeNotifier)(nil)
+var _ NoticeWriter = (*fakeNotifier)(nil)
 
 func newUC(st *fakeClaimStore, ver *fakeVerifier, nt *fakeNotifier) *UseCase {
 	seq := 0

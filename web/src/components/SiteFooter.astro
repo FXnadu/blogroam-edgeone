@@ -14,12 +14,30 @@ const year = new Date().getFullYear();
   <div class="footer-inner">
     <div class="footer-about">
       <a href="/" class="footer-brand">
-        <span class="footer-brand-name">BlogRoam</span>
-        <span class="footer-brand-tag">博客漫游 · 在字里行间漫游</span>
+        <span class="footer-mark" aria-hidden="true">
+          <svg
+            viewBox="0 0 24 24"
+            width="17"
+            height="17"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            focusable="false">
+            <path d="M4.6 5v14"></path>
+            <path d="M4.6 5h3.2a2.7 2.8 0 0 1 0 5.6H4.6"></path>
+            <path d="M4.6 11h3.3a2.7 4 0 0 1 0 8H4.6"></path>
+            <path d="M13 5v14"></path>
+            <path d="M13 5h2.9a2.7 2.8 0 0 1 0 5.6H13"></path>
+            <path d="M17.4 11.3 19.4 19"></path>
+          </svg>
+        </span>
+        <span class="footer-brand-text">
+          <span class="footer-brand-name">BlogRoam</span>
+          <span class="footer-brand-tag">博客漫游 · 在字里行间漫游</span>
+        </span>
       </a>
-      <p class="footer-lede">
-        人工挑选值得读的独立博客，只读取公开 RSS 里的文章元数据，卡片点开即到作者原文。
-      </p>
     </div>
     <nav class="footer-nav" aria-label="页脚导航">
       <div class="footer-group">
@@ -31,17 +49,12 @@ const year = new Date().getFullYear();
         </ul>
       </div>
       <div class="footer-group">
-        <h2 class="footer-heading">站点</h2>
-        <ul class="footer-links">
-          <li><a href="/about">关于我们</a></li>
-          <li><a href="/changelog">更新日志</a></li>
-        </ul>
-      </div>
-      <div class="footer-group">
         <h2 class="footer-heading">条款</h2>
         <ul class="footer-links">
+          <li><a href="/about">关于我们</a></li>
           <li><a href="/terms">服务条款</a></li>
           <li><a href="/privacy">隐私政策</a></li>
+          <li><a href="/changelog">更新日志</a></li>
         </ul>
       </div>
     </nav>

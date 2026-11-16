@@ -17,15 +17,14 @@ const (
 	AccountDisabled AccountStatus = "disabled"
 )
 
-// SessionScope 标记会话是**从哪个登录入口签发**的（2026-11-15 前后台入口隔离）。
-// 账号表、会话表、认证端点仍然只有一套，共用同一个数据库；scope 只区分入口，
-// 不另建账号体系：
+// SessionScope 标记会话的作用域（2026-11-16 单一登录入口后由账号角色决定）。
+// 账号表、会话表、认证端点仍然只有一套，共用同一个数据库：
 //
-//	ScopeReader  面向读者的前台 /login 签发；管理员账号不能取到这种会话。
-//	ScopeConsole 管理后台 /admin/login 签发；非管理员账号不能取到这种会话。
+//	ScopeReader  非管理员账号登录 /login 后签发，落点 /。
+//	ScopeConsole 管理员账号登录 /login 后签发，落点 /admin。
 //
-// 所有 /api/v1/admin/* 端点同时要求 role=admin 与 ScopeConsole，因此读者入口
-// 签发的会话即使 role 是 admin 也拿不到后台数据。
+// 所有 /api/v1/admin/* 端点同时要求 role=admin 与 ScopeConsole，因此即便
+// 攻击者伪造了 reader 会话，也拿不到后台数据。
 type SessionScope string
 
 const (
@@ -54,7 +53,7 @@ type Principal struct {
 	AvatarURL string
 
 	// HasGitHub / HasEmail 标记该账号已绑定的登录方式（F-04 v0.2 登录态绑定）。
-	// 由 IdentityProvider 从 users 行读出；零值 false 表示未绑定，供账号页
+	// 由 account.Store.PrincipalByToken 从 users 行读出；零值 false 表示未绑定，供账号页
 	// 决定是否展示「绑定 GitHub / 绑定邮箱」入口。新增字段不参与鉴权判定。
 	HasGitHub bool
 	HasEmail  bool

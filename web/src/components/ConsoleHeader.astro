@@ -14,22 +14,11 @@
  */
 import { CONSOLE_PAGES, findConsolePage, normalizeConsolePath } from '../lib/console-nav.ts';
 
-export interface Props {
-  /**
-   * 隐藏功能标签导航（一级页面 + 二级锚点）。给 /admin/login 这类无导航的
-   * 后台附属页用：登录页不该向未登录访客展示后台功能标签，也避免
-   * data-console-mode='open' 的 CSS 放行规则把导航亮出来。
-   */
-  hideNav?: boolean;
-}
-
-const { hideNav = false } = Astro.props;
-
 const pathname = normalizeConsolePath(Astro.url.pathname);
 const activePage = findConsolePage(pathname);
 ---
 
-<header class="console-header">
+<header class:list={['console-header', { 'console-header--single': CONSOLE_PAGES.length === 1 }]}>
   <div class="console-header-inner">
     <div class="console-header-top">
       <div class="console-identity">
@@ -67,22 +56,26 @@ const activePage = findConsolePage(pathname);
       </div>
     </div>
 
-    {/* 一级：后台页面；二级：当前页的功能区块锚点。 */}
-    {!hideNav && (
-      <div class="console-nav" data-console-nav>
-      <nav class="console-pages" aria-label="后台页面导航">
-        <ul>
-          {CONSOLE_PAGES.map((page) => (
-            <li>
-              <a
-                href={page.href}
-                class="console-page-link"
-                aria-current={page.href === pathname ? 'page' : undefined}
-              >{page.label}</a>
-            </li>
-          ))}
-        </ul>
-      </nav>
+    {/* 页面只有 /admin 时，一级标签没有切换对象：压成一行「当前页 + 功能
+        锚点」，避免整行只放一个黑色按钮。多页时仍保持一级 / 二级两行。 */}
+    <div class:list={['console-nav', { 'console-nav--single': CONSOLE_PAGES.length === 1 }]} data-console-nav>
+      {CONSOLE_PAGES.length > 1 ? (
+        <nav class="console-pages" aria-label="后台页面导航">
+          <ul>
+            {CONSOLE_PAGES.map((page) => (
+              <li>
+                <a
+                  href={page.href}
+                  class="console-page-link"
+                  aria-current={page.href === pathname ? 'page' : undefined}
+                >{page.label}</a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      ) : (
+        activePage && <span class="console-page-current">{activePage.label}</span>
+      )}
       {(activePage?.sections.length ?? 0) > 0 && (
         <nav class="console-sections" aria-label="本页功能导航">
           <ul>
@@ -92,7 +85,6 @@ const activePage = findConsolePage(pathname);
           </ul>
         </nav>
       )}
-      </div>
-    )}
+    </div>
   </div>
 </header>
