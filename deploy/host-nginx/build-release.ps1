@@ -1,19 +1,22 @@
-# build-release.ps1 · deploy/production/build-release.sh 的 PowerShell 等价实现
+# build-release.ps1 - PowerShell port of deploy/production/build-release.sh
 #
-# 为什么需要它：Windows 沙箱下 Git Bash 起不来（Cygwin 依赖具名管道），
-# 而 bash 版 build-release.sh 是发布产物的唯一口径，只能原样复刻一遍。
-# 自检项与 bash 版一致：联系邮箱、SEO/GEO 产物、404.html、sitemap 域名、二进制存在性。
+# Why this exists: Git Bash cannot start under the Windows sandbox (Cygwin needs
+# named pipes), while build-release.sh is the single source of truth for release
+# artifacts. This script mirrors its steps and its self-checks (contact email,
+# SEO/GEO files, 404.html, sitemap base url, binary presence).
 #
-# 用法（任意目录均可，脚本自己定位仓库根）：
+# Usage (from any directory; the script locates the repo root itself):
 #   powershell -NoProfile -ExecutionPolicy Bypass -File deploy\host-nginx\build-release.ps1
-# 可覆盖环境变量：RELEASE_DIR（默认 <repo>/dist-release）、PUBLIC_BASE_URL
+# Overridable env vars: RELEASE_DIR (default <repo>/dist-release), PUBLIC_BASE_URL
 #
-# ASCII only：Windows PowerShell 5.1 会把无 BOM 的 UTF-8 当 ANSI 读，中文会乱码成语法错误，
-# 所以本文件的日志与提示一律用英文。
+# ASCII ONLY. Windows PowerShell 5.1 decodes BOM-less UTF-8 as ANSI, so any CJK
+# character in this file corrupts parsing (it silently breaks variable binding).
+# Keep every line here ASCII; no exceptions.
 $ErrorActionPreference = 'Stop'
 
-# $PSScriptRoot = <repo>/deploy/host-nginx → 上两级是仓库根
+# $PSScriptRoot = <repo>/deploy/host-nginx, so two levels up is the repo root.
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+if (-not $root) { throw "cannot resolve repo root from $PSScriptRoot" }
 $out  = if ($env:RELEASE_DIR) { $env:RELEASE_DIR } else { Join-Path $root 'dist-release' }
 $site = if ($env:PUBLIC_BASE_URL) { $env:PUBLIC_BASE_URL } else { 'https://blogroam.sumora.cn' }
 $contact = 'hello@blogroam.com'

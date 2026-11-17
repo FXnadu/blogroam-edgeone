@@ -3,6 +3,20 @@
 
 <div id="feed-app">
   <div id="feed-loading" class="skeleton-list" aria-hidden="true">
+    {/* 12 行不是随手写的：首屏真实内容约 3800px（30 条 × 约 131px），而骨架行只有
+        92px。行数太少时页面初始只有一千多像素，页脚恰好压在视口底部；数据到达后
+        页面瞬间涨到四千多，页脚被弹走——看起来就是「整页抽动一下」。
+        12 行 ≈ 1258px，已超过手机（844）与桌面（900）视口，页脚从一开始就在
+        折叠线以下，真实内容到达时只替换视口内的骨架，页面级跳动不可见。
+        改这个数字前先量一次真实首屏高度。 */}
+    <div class="skeleton skeleton-row"></div>
+    <div class="skeleton skeleton-row"></div>
+    <div class="skeleton skeleton-row"></div>
+    <div class="skeleton skeleton-row"></div>
+    <div class="skeleton skeleton-row"></div>
+    <div class="skeleton skeleton-row"></div>
+    <div class="skeleton skeleton-row"></div>
+    <div class="skeleton skeleton-row"></div>
     <div class="skeleton skeleton-row"></div>
     <div class="skeleton skeleton-row"></div>
     <div class="skeleton skeleton-row"></div>

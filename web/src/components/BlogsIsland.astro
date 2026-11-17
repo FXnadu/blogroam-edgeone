@@ -23,7 +23,15 @@
     <a href="/blogs" class="btn-link">清除筛选</a>
   </div>
 
+  {/* 理由同 FeedIsland：骨架必须撑满一屏，否则数据到达时页脚被从视口里弹走。
+      目录页真实首屏 30 张卡片约 2500px，8 行骨架（约 840px）配合页头已超折叠线。 */}
   <div id="blogs-loading" class="skeleton-list" aria-hidden="true">
+    <div class="skeleton skeleton-row"></div>
+    <div class="skeleton skeleton-row"></div>
+    <div class="skeleton skeleton-row"></div>
+    <div class="skeleton skeleton-row"></div>
+    <div class="skeleton skeleton-row"></div>
+    <div class="skeleton skeleton-row"></div>
     <div class="skeleton skeleton-row"></div>
     <div class="skeleton skeleton-row"></div>
   </div>
