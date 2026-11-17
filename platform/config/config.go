@@ -66,6 +66,10 @@ type Config struct {
 	SummaryMaxChars int
 	// FeedWindowDays 信息流时间窗（需求 F-1.1 = 30 天；X-05 FEED_WINDOW_DAYS）。
 	FeedWindowDays int
+	// FeedMaxPerBlogPerDay 信息流里「同一博客 + 同一自然日」最多展示的文章数
+	// （F-01 §4 分组规则；X-05 FEED_MAX_PER_BLOG_PER_DAY，默认 3，≤0 = 不限制）。
+	// 目的：单个作者某天爆发式发文时不至于把首页顶部占满。
+	FeedMaxPerBlogPerDay int
 	// SearchSinceDays 搜索时间范围（需求 F-2.4 = 近 1 年；X-05 SEARCH_SINCE_DAYS）。
 	SearchSinceDays int
 	// PageSize 列表默认每页条数（需求 F-1.4 = 30；X-05 PAGE_SIZE）。
@@ -303,14 +307,16 @@ const (
 	// X-04：SSRF 白名单允许端口（X-05 ALLOWED_PORTS）。
 	DefaultAllowedPorts = "80,443"
 
-	DefaultSummaryMaxChars   = 200
-	DefaultFeedWindowDays    = 30
-	DefaultSearchSinceDays   = 365
-	DefaultPageSize          = 30
-	DefaultMaxPageSize       = 100
-	DefaultBlogTagWindowDays = 90
-	DefaultBlogTagLimit      = 8
-	DefaultBlogTagAggSample  = 500
+	DefaultSummaryMaxChars = 200
+	DefaultFeedWindowDays  = 30
+	// F-01 §4：同一博客同一自然日最多上首页的文章数。
+	DefaultFeedMaxPerBlogPerDay = 3
+	DefaultSearchSinceDays      = 365
+	DefaultPageSize             = 30
+	DefaultMaxPageSize          = 100
+	DefaultBlogTagWindowDays    = 90
+	DefaultBlogTagLimit         = 8
+	DefaultBlogTagAggSample     = 500
 
 	DefaultAPICacheTTL         = 45 * time.Second
 	DefaultAPICacheMaxEntries  = 2000
@@ -456,14 +462,15 @@ func Load() (*Config, error) {
 		AllowedPorts:           getInts("ALLOWED_PORTS", DefaultAllowedPorts),
 		SourceFailureThreshold: getInt("SOURCE_FAILURE_THRESHOLD", DefaultSourceFailureThreshold),
 
-		SummaryMaxChars:   getInt("SUMMARY_MAX_CHARS", DefaultSummaryMaxChars),
-		FeedWindowDays:    getInt("FEED_WINDOW_DAYS", DefaultFeedWindowDays),
-		SearchSinceDays:   getInt("SEARCH_SINCE_DAYS", DefaultSearchSinceDays),
-		PageSize:          getInt("PAGE_SIZE", DefaultPageSize),
-		MaxPageSize:       getInt("MAX_PAGE_SIZE", DefaultMaxPageSize),
-		BlogTagWindowDays: getInt("BLOG_TAG_WINDOW_DAYS", DefaultBlogTagWindowDays),
-		BlogTagLimit:      getInt("BLOG_TAG_LIMIT", DefaultBlogTagLimit),
-		BlogTagAggSample:  getInt("BLOG_TAG_AGG_SAMPLE", DefaultBlogTagAggSample),
+		SummaryMaxChars:      getInt("SUMMARY_MAX_CHARS", DefaultSummaryMaxChars),
+		FeedWindowDays:       getInt("FEED_WINDOW_DAYS", DefaultFeedWindowDays),
+		FeedMaxPerBlogPerDay: getInt("FEED_MAX_PER_BLOG_PER_DAY", DefaultFeedMaxPerBlogPerDay),
+		SearchSinceDays:      getInt("SEARCH_SINCE_DAYS", DefaultSearchSinceDays),
+		PageSize:             getInt("PAGE_SIZE", DefaultPageSize),
+		MaxPageSize:          getInt("MAX_PAGE_SIZE", DefaultMaxPageSize),
+		BlogTagWindowDays:    getInt("BLOG_TAG_WINDOW_DAYS", DefaultBlogTagWindowDays),
+		BlogTagLimit:         getInt("BLOG_TAG_LIMIT", DefaultBlogTagLimit),
+		BlogTagAggSample:     getInt("BLOG_TAG_AGG_SAMPLE", DefaultBlogTagAggSample),
 
 		APICacheTTL:         getDuration("API_CACHE_TTL", DefaultAPICacheTTL),
 		APICacheMaxEntries:  getInt("API_CACHE_MAX_ENTRIES", DefaultAPICacheMaxEntries),

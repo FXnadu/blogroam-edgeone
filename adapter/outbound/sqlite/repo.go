@@ -21,11 +21,14 @@ type Repository struct {
 
 	// 读路径窗口参数（T-3.1 / T-3.3 / T-3.4，B 落地；默认值见下方常量，
 	// 组合根从 platform/config 注入覆盖）。
-	feedWindowDays    int // F-1.1：信息流近 30 天（FEED_WINDOW_DAYS）
-	searchSinceDays   int // F-2.4：搜索近 1 年（X-05 SEARCH_SINCE_DAYS）
-	blogTagWindowDays int // F-03 §4：目录派生 tag 聚合窗口（BLOG_TAG_WINDOW_DAYS）
-	blogTagLimit      int // F-03 §4：派生 tag 展示个数（BLOG_TAG_LIMIT）
-	blogTagAggSample  int // F-03 §4：单次聚合参与计算的最大文章数（BLOG_TAG_AGG_SAMPLE）
+	feedWindowDays int // F-1.1：信息流近 30 天（FEED_WINDOW_DAYS）
+	// F-01 §4：同一博客同一自然日最多上首页的文章数（FEED_MAX_PER_BLOG_PER_DAY）；
+	// ≤0 表示不限制（仅测试/排障用）。
+	feedMaxPerBlogPerDay int
+	searchSinceDays      int // F-2.4：搜索近 1 年（X-05 SEARCH_SINCE_DAYS）
+	blogTagWindowDays    int // F-03 §4：目录派生 tag 聚合窗口（BLOG_TAG_WINDOW_DAYS）
+	blogTagLimit         int // F-03 §4：派生 tag 展示个数（BLOG_TAG_LIMIT）
+	blogTagAggSample     int // F-03 §4：单次聚合参与计算的最大文章数（BLOG_TAG_AGG_SAMPLE）
 }
 
 var (
@@ -36,11 +39,13 @@ var (
 
 // 读路径窗口默认值（X-05 §1.1 / §1.2；改默认值先改 X-05）。
 const (
-	defaultFeedWindowDays    = 30
-	defaultSearchSinceDays   = 365
-	defaultBlogTagWindowDays = 90
-	defaultBlogTagLimit      = 8
-	defaultBlogTagAggSample  = 500
+	defaultFeedWindowDays = 30
+	// F-01 §4：同一博客同一自然日最多上首页的文章数（X-05 FEED_MAX_PER_BLOG_PER_DAY）。
+	defaultFeedMaxPerBlogPerDay = 3
+	defaultSearchSinceDays      = 365
+	defaultBlogTagWindowDays    = 90
+	defaultBlogTagLimit         = 8
+	defaultBlogTagAggSample     = 500
 )
 
 // RepositoryOption 是 NewRepository 的可选参数（变长参数保持既有调用兼容）。
@@ -49,6 +54,11 @@ type RepositoryOption func(*Repository)
 // WithFeedWindowDays 覆盖信息流时间窗（≤0 = 不设窗，仅测试用）。
 func WithFeedWindowDays(days int) RepositoryOption {
 	return func(r *Repository) { r.feedWindowDays = days }
+}
+
+// WithFeedMaxPerBlogPerDay 覆盖「同一博客同一自然日」展示上限（≤0 = 不限制）。
+func WithFeedMaxPerBlogPerDay(n int) RepositoryOption {
+	return func(r *Repository) { r.feedMaxPerBlogPerDay = n }
 }
 
 // WithSearchSinceDays 覆盖搜索时间范围（≤0 = 不设范围，仅测试用）。
@@ -74,13 +84,14 @@ func WithBlogTagParams(windowDays, limit, aggSample int) RepositoryOption {
 // NewRepository 构造 repository。
 func NewRepository(db *DB, clock port.Clock, opts ...RepositoryOption) *Repository {
 	r := &Repository{
-		db:                db,
-		clock:             clock,
-		feedWindowDays:    defaultFeedWindowDays,
-		searchSinceDays:   defaultSearchSinceDays,
-		blogTagWindowDays: defaultBlogTagWindowDays,
-		blogTagLimit:      defaultBlogTagLimit,
-		blogTagAggSample:  defaultBlogTagAggSample,
+		db:                   db,
+		clock:                clock,
+		feedWindowDays:       defaultFeedWindowDays,
+		feedMaxPerBlogPerDay: defaultFeedMaxPerBlogPerDay,
+		searchSinceDays:      defaultSearchSinceDays,
+		blogTagWindowDays:    defaultBlogTagWindowDays,
+		blogTagLimit:         defaultBlogTagLimit,
+		blogTagAggSample:     defaultBlogTagAggSample,
 	}
 	for _, opt := range opts {
 		opt(r)
@@ -363,9 +374,23 @@ const (
 	maxFeedLimit     = 100
 )
 
+// feedDayOffset 是 SQL 侧把 published_at（epoch 秒）换算成「自然日」的时区偏移。
+// 必须与展示层 time.Unix(...).In(cst) 的口径一致：本站统一北京时间，中国无夏令时，
+// 故用固定 +8 小时；将来若站点换时区，这里与 inbound/http 的 cst 要一起改。
+const feedDayOffset = "+8 hours"
+
+// articleColsBare 是 CTE 外层的列名（不带表别名，顺序与 articleCols 一致，
+// scanArticles 按位置读取，不能调换）。
+const articleColsBare = `id, blog_id, guid, url, normalized_url, title, author,
+	published_at, summary, first_seen_at`
+
 // Feed 返回信息流一页：只含正常源（F-1.6）、发布时间倒序、近 30 天窗口
 // （F-1.1 / FEED_WINDOW_DAYS，T-3.1 落地）、复合 cursor 翻页（X-01 §1）。
-// 按天分组（day_group）是展示层投影，由 inbound/http 完成。
+//
+// 同一博客同一自然日最多出 feedMaxPerBlogPerDay 篇（F-01 §4 分组规则）：
+// 用窗口函数在「博客 + 自然日」分区内按发布时间排名，只保留前 N。排名放在
+// cursor 过滤**之前**，所以限制是全局的（第 N+1 篇翻页也取不到），而不是每页
+// 各算一次——否则翻一页就能绕开限制。按天分组（day_group）仍是展示层投影。
 func (r *Repository) Feed(ctx context.Context, q port.FeedQuery) ([]*model.Article, error) {
 	limit := q.Limit
 	if limit <= 0 {
@@ -374,13 +399,23 @@ func (r *Repository) Feed(ctx context.Context, q port.FeedQuery) ([]*model.Artic
 	if limit > maxFeedLimit {
 		limit = maxFeedLimit
 	}
+	// ≤0 = 不限制：给一个足够大的上界，保持同一条 SQL 形态（不维护两份查询）。
+	perDay := r.feedMaxPerBlogPerDay
+	if perDay <= 0 {
+		perDay = int(^uint(0) >> 1)
+	}
 
-	sqlBuf := `SELECT ` + articleCols + `
-FROM articles a
-JOIN blogs b ON b.id = a.blog_id
-WHERE b.status = 'normal' AND b.archived_at IS NULL
-	AND a.review_status = 'approved'`
-	args := make([]any, 0, 5)
+	sqlBuf := `WITH ranked AS (
+	SELECT ` + articleCols + `,
+	       ROW_NUMBER() OVER (
+	           PARTITION BY a.blog_id, date(a.published_at, 'unixepoch', '` + feedDayOffset + `')
+	           ORDER BY a.published_at DESC, a.id DESC
+	       ) AS rn
+	FROM articles a
+	JOIN blogs b ON b.id = a.blog_id
+	WHERE b.status = 'normal' AND b.archived_at IS NULL
+		AND a.review_status = 'approved'`
+	args := make([]any, 0, 6)
 	if r.feedWindowDays > 0 {
 		since := r.clock.Now().Add(-time.Duration(r.feedWindowDays) * 24 * time.Hour).Unix()
 		sqlBuf += ` AND a.published_at >= ?`
@@ -390,11 +425,17 @@ WHERE b.status = 'normal' AND b.archived_at IS NULL
 		sqlBuf += ` AND a.id IN (SELECT article_id FROM article_tags WHERE tag = ?)`
 		args = append(args, q.Tag)
 	}
+	sqlBuf += `
+)
+SELECT ` + articleColsBare + `
+FROM ranked
+WHERE rn <= ?`
+	args = append(args, perDay)
 	if at, id, ok := port.DecodeCursor(q.Cursor); ok {
-		sqlBuf += ` AND (a.published_at < ? OR (a.published_at = ? AND a.id < ?))`
+		sqlBuf += ` AND (published_at < ? OR (published_at = ? AND id < ?))`
 		args = append(args, at, at, id)
 	}
-	sqlBuf += ` ORDER BY a.published_at DESC, a.id DESC LIMIT ?`
+	sqlBuf += ` ORDER BY published_at DESC, id DESC LIMIT ?`
 	args = append(args, limit)
 
 	rows, err := r.db.Read().QueryContext(ctx, sqlBuf, args...)

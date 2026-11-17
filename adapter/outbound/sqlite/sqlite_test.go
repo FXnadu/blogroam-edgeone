@@ -487,6 +487,103 @@ func TestFeedNormalOnlyDescAndCursor(t *testing.T) {
 	}
 }
 
+// F-01 §4 分组规则：同一博客同一自然日最多上首页 3 篇（FEED_MAX_PER_BLOG_PER_DAY）。
+// 限制是全局的：第 4 篇起翻页也取不到；不同自然日、不同博客各自独立计数。
+func TestFeedMaxPerBlogPerDay(t *testing.T) {
+	db, repo := openTestDB(t)
+	ctx := context.Background()
+	_ = repo.Save(ctx, mustSource("s1", model.BlogStatusNormal))
+	_ = repo.Save(ctx, mustSource("s2", model.BlogStatusNormal))
+
+	const day = int64(24 * 3600)
+	base := clk.t.Unix() // 2026-11-13 12:00 UTC = 当天 20:00 CST
+	_, err := repo.UpsertBatch(ctx, []*model.Article{
+		// s1：当天 5 篇（应只出最新 3 篇）
+		mustArticle("s1", "g1", "https://a/1", base-100),
+		mustArticle("s1", "g2", "https://a/2", base-200),
+		mustArticle("s1", "g3", "https://a/3", base-300),
+		mustArticle("s1", "g4", "https://a/4", base-400),
+		mustArticle("s1", "g5", "https://a/5", base-500),
+		// s1：前一天 2 篇（不占当天配额）
+		mustArticle("s1", "g6", "https://a/6", base-day-100),
+		mustArticle("s1", "g7", "https://a/7", base-day-200),
+		// s2：当天 1 篇（其他博客不受影响）
+		mustArticle("s2", "g8", "https://b/1", base-150),
+	})
+	if err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	cst := time.FixedZone("CST", 8*3600)
+	dayOf := func(ts int64) string { return time.Unix(ts, 0).In(cst).Format("2006-01-02") }
+
+	// 一次取全：s2×1 + s1 当天×3 + s1 前一天×2 = 6 条
+	all, err := repo.Feed(ctx, port.FeedQuery{Limit: 100})
+	if err != nil {
+		t.Fatalf("feed: %v", err)
+	}
+	if len(all) != 6 {
+		t.Fatalf("feed len = %d, want 6（s1 当天被压到 3 篇）", len(all))
+	}
+
+	perDay := map[string]int{}
+	for _, a := range all {
+		perDay[string(a.BlogID)+"/"+dayOf(a.PublishedAt)]++
+	}
+	if got := perDay["s1/"+dayOf(base)]; got != 3 {
+		t.Fatalf("s1 当天篇数 = %d, want 3", got)
+	}
+	if got := perDay["s1/"+dayOf(base-day)]; got != 2 {
+		t.Fatalf("s1 前一天篇数 = %d, want 2（跨天应重新计数）", got)
+	}
+	if got := perDay["s2/"+dayOf(base)]; got != 1 {
+		t.Fatalf("s2 当天篇数 = %d, want 1（其他博客不受影响）", got)
+	}
+
+	// 被压掉的是当天最旧的两篇
+	for _, a := range all {
+		if a.URL == "https://a/4" || a.URL == "https://a/5" {
+			t.Fatalf("第 4/5 篇不应出现，却返回了 %s", a.URL)
+		}
+	}
+
+	// 全局性：逐页翻完也拿不到第 4 篇（排名在 cursor 之前完成）
+	seen := map[string]bool{}
+	var cursor string
+	for i := 0; i < 10; i++ {
+		page, err := repo.Feed(ctx, port.FeedQuery{Limit: 2, Cursor: cursor})
+		if err != nil {
+			t.Fatalf("page %d: %v", i, err)
+		}
+		if len(page) == 0 {
+			break
+		}
+		for _, a := range page {
+			if seen[string(a.ID)] {
+				t.Fatalf("cursor 翻页出现重复：%s", a.ID)
+			}
+			seen[string(a.ID)] = true
+			if a.URL == "https://a/4" || a.URL == "https://a/5" {
+				t.Fatalf("翻页绕过了每日上限：%s", a.URL)
+			}
+		}
+		cursor = port.EncodeCursor(page[len(page)-1].PublishedAt, string(page[len(page)-1].ID))
+	}
+	if len(seen) != 6 {
+		t.Fatalf("翻页共取到 %d 条, want 6", len(seen))
+	}
+
+	// ≤0 表示不限制（仅测试 / 排障）：同一份数据应返回 8 条
+	unlimited := NewRepository(db, clk, WithFeedWindowDays(30), WithFeedMaxPerBlogPerDay(0))
+	all2, err := unlimited.Feed(ctx, port.FeedQuery{Limit: 100})
+	if err != nil {
+		t.Fatalf("feed unlimited: %v", err)
+	}
+	if len(all2) != 8 {
+		t.Fatalf("unlimited len = %d, want 8", len(all2))
+	}
+}
+
 // ---- repository：源健康数据 ----
 
 func TestListDueOrderingAndMarkFailure(t *testing.T) {

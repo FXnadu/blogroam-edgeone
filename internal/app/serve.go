@@ -92,6 +92,7 @@ func RunServe() error {
 	//（T-3.1 / T-3.3：FEED_WINDOW_DAYS / SEARCH_SINCE；F-03：BLOG_TAG_*）。
 	repo := sqlite.NewRepository(db, clk,
 		sqlite.WithFeedWindowDays(cfg.FeedWindowDays),
+		sqlite.WithFeedMaxPerBlogPerDay(cfg.FeedMaxPerBlogPerDay),
 		sqlite.WithSearchSinceDays(cfg.SearchSinceDays),
 		sqlite.WithBlogTagParams(cfg.BlogTagWindowDays, cfg.BlogTagLimit, cfg.BlogTagAggSample),
 	)
