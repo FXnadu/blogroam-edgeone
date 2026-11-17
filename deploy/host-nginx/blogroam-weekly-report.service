@@ -1,0 +1,16 @@
+[Unit]
+# BlogRoam 每周运维简报 → 飞书
+# 只读采集：内存/磁盘/证书/服务状态/最近抓取/数据量，任一失败不影响线上。
+Description=BlogRoam weekly ops report to Feishu
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# 需要读 /root/feishu-bot/.env 的 APP_ID/APP_SECRET 与证书私钥所在目录
+User=root
+WorkingDirectory=/opt/blogroam
+ExecStart=/usr/bin/python3 /opt/blogroam/site/weekly-report.py
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=blogroam-report

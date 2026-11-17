@@ -105,6 +105,33 @@ CHECK_CONFIG=/opt/blogroam/site/check-config-nginx.sh \
 `update.sh` 第 4 步在动任何东西之前先做一次快照，加上每日 03:12 的自动快照
 （保留 7 天），任何一次更新都有可回退点。
 
+## 每周运维简报（飞书）
+
+`blogroam-weekly-report.timer` 每周一 09:00（Asia/Shanghai）跑一次 `weekly-report.py`，
+把主机 / 站点 / 抓取 / 数据四段摘要推到飞书。`Persistent=true`，关机错过的会在开机后补发一次。
+
+- **发送通道**：复用 `/root/feishu-bot/.env` 里已有的 `APP_ID` / `APP_SECRET` 调飞书
+  OpenAPI，目标是 `history.json` 里机器人已在的那个群（`oc_...`）。不新建群、不需要
+  另配 webhook。
+- **换发送目标**：`systemctl edit blogroam-weekly-report.service`，加一行
+  `Environment=FEISHU_CHAT_ID=ou_xxx`；`ou_` 前缀按私聊发，`oc_` 前缀按群发。
+- **手动跑一次**：`systemctl start blogroam-weekly-report.service`，
+  结果看 `journalctl -u blogroam-weekly-report -n 40`。
+- **只预览不发送**：`python3 /opt/blogroam/site/weekly-report.py --dry-run`。
+- **会告警的条件**：磁盘 ≥80%、可用内存 <150 MB、证书 <14 天、服务非 active、
+  最近抓取非 `completed` 或已超过 3 小时、有 abnormal 源、最近备份超过 48 小时。
+  全部正常时最后一行是「一切正常 ✅」。
+
+脚本只读：只查库、读 /proc、调一次公网 `/healthz`，任何探测失败都降级成一行
+「采集失败」，不会写入数据库，也不影响服务。
+
+## 本机状态变更记录
+
+| 时间 | 变更 |
+| --- | --- |
+| 2026-11-17 | 停用 `dsh-harness`（pm2 app，`/opt/dsh`，原占 242 MB，仅监听 `127.0.0.1:3080`，无 nginx 依赖）。已 `pm2 delete` 并 `pm2 save --force`，重启不会复活；内存占用 961 MB → 724 MB。恢复命令：`pm2 start /usr/bin/bash --name dsh-harness -- -c "cd /opt/dsh && /opt/dsh/node_modules/.bin/dsh web --no-open" && pm2 save` |
+| 2026-11-17 | 新增每周运维简报 timer（见上节） |
+
 ## 本机关键路径
 
 | 用途 | 路径 |
