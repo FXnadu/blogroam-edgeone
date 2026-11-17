@@ -73,6 +73,9 @@ desktop.ini
 # 并行构建时临时指定的 GOCACHE（agent / 多会话共用工作区时用）
 .tmp-gocache/
 
+# ---------- SSH 连接与部署密钥（含私钥，绝不入库）----------
+/.tmp-ssh/
+
 # ---------- 本地发布与验证的临时目录 ----------
 # build-release.sh 的产物目录，内容由源码重新构建得出，不入库
 /dist-release/
