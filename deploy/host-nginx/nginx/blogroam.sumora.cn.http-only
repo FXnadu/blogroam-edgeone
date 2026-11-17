@@ -1,0 +1,18 @@
+# /etc/nginx/sites-available/blogroam.sumora.cn（第一阶段：证书签发前）
+# 只开 80，专门给 certbot -webroot 做 http-01 挑战。签发成功后立刻换成完整版
+# （同目录 blogroam.sumora.cn），再加 443 server 块。
+
+server {
+    listen 80;
+    server_name blogroam.sumora.cn;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/acme;
+        default_type text/plain;
+        try_files $uri =404;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}

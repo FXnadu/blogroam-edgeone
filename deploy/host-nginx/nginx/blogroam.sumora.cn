@@ -1,0 +1,117 @@
+# /etc/nginx/sites-available/blogroam.sumora.cn
+# 仓库副本：deploy/host-nginx/nginx/blogroam.sumora.cn（改这里，再 scp 到服务器）
+# BlogRoam 生产 vhost —— deploy/production/Caddyfile 的 nginx 等价实现。
+# 每条配置都对应 Caddyfile 里的一块，改动前先看对应注释，别按「nginx 习惯」随手改。
+#
+# 与 Caddy 版的已知差异（都是模块/能力限制，不是语义漂移）：
+#   1. 无 zstd/brotli：Debian 的 nginx 未编这些模块，只有 gzip；
+#   2. 无法删除 Server 头（缺 headers-more）：用 server_tokens off 隐藏版本号，
+#      /api 侧另有 proxy_hide_header Server；
+#   3. 缓存头/安全头靠 include 片段重复注入——nginx 的 add_header 是子块覆盖父块，
+#      不像 Caddy 那样全站生效。
+
+server {
+    listen 80;
+    server_name blogroam.sumora.cn;
+
+    # ACME http-01 挑战目录：certbot -webroot 签发与续期都靠这里。
+    # 用 ^~ 保证优先于下面的 301，否则证书续期会被重定向掉。
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/acme;
+        default_type text/plain;
+        try_files $uri =404;
+    }
+
+    location / {
+        return 301 https://$host$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl http2;
+    server_name blogroam.sumora.cn;
+
+    ssl_certificate     /etc/letsencrypt/live/blogroam.sumora.cn/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/blogroam.sumora.cn/privkey.pem;
+    include /etc/letsencrypt/options-ssl-nginx.conf;
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+
+    server_tokens off;
+
+    root  /opt/blogroam/web;
+    index index.html;
+
+    access_log /var/log/nginx/blogroam-access.log;
+    error_log  /var/log/nginx/blogroam-error.log warn;
+
+    # Caddyfile 的 `encode zstd gzip`。全局 nginx.conf 的 gzip_types 是注释状态
+    # （只压 text/html），所以本站单独补齐需要的类型：HTML/CSS/JS/SVG/JSON 全部可压。
+    gzip on;
+    gzip_vary on;
+    gzip_proxied any;
+    gzip_comp_level 5;
+    gzip_min_length 256;
+    gzip_types text/plain text/css text/javascript application/javascript application/json
+               application/xml application/xml+rss application/manifest+json image/svg+xml;
+
+    # ---------- 反代：/healthz 与 /api/* ----------
+    # XFF 覆盖口径见 snippets/blogroam-proxy.conf（安全契约，不要改成 proxy_add_x_forwarded_for）。
+    location = /healthz {
+        include snippets/blogroam-headers.conf;
+        add_header Cache-Control "no-cache" always;
+        include snippets/blogroam-proxy.conf;
+    }
+
+    location /api/ {
+        include snippets/blogroam-headers.conf;
+        add_header Cache-Control "no-cache" always;
+        include snippets/blogroam-proxy.conf;
+    }
+
+    # ---------- /mock/*：产物里有，生产不对外 ----------
+    # 对应 Caddy 的 handle /mock/* { respond 404 }。占位在 Astro public/ 里会被原样复制，
+    # 前端默认也不请求，这里再挡一层。
+    location /mock/ {
+        include snippets/blogroam-headers.conf;
+        return 404;
+    }
+
+    # ---------- /_astro/*：文件名带内容 hash，可 immutable 长缓存 ----------
+    # 对应 Caddy 的 header /_astro/* Cache-Control "public, max-age=31536000, immutable"。
+    # 该目录下没有无 hash 的文件；换构建工具或改 assets 目录名时要同步改这里。
+    location /_astro/ {
+        include snippets/blogroam-headers.conf;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        try_files $uri =404;
+    }
+
+    # ---------- /blogs/*：详情页共用壳页 ----------
+    # id 由运行时 API 决定，静态构建无法枚举，末项回落到壳页。
+    # 已知例外：/blogs/ 下的错路径会 200 返回壳页，与 Caddy 版行为一致。
+    location /blogs/ {
+        include snippets/blogroam-headers.conf;
+        add_header Cache-Control "no-cache" always;
+        try_files $uri $uri/index.html /blogs/detail/index.html;
+    }
+
+    # ---------- 其余静态直发 ----------
+    # 两跳 try_files 与 Caddy 的 `try_files {path} {path}/index.html` 等价：
+    #   /terms      → $uri 是目录，nginx 跳过不带斜杠的目录测试 → 命中 $uri/index.html，200 且不改地址
+    #   /terms/     → 命中目录 → index index.html
+    # 末项**不能**写 /index.html：那会让任意错路径以 200 返回首页（soft 404）。
+    location / {
+        include snippets/blogroam-headers.conf;
+        add_header Cache-Control "no-cache" always;
+        try_files $uri $uri/index.html =404;
+    }
+
+    # ---------- 404 ----------
+    # 只接管 nginx 自己产生的 404（静态未命中），/api/* 上游返回的 JSON 4xx 不受影响。
+    # internal 保证 /404.html 不能被人直接访问拿到 200。
+    error_page 404 /404.html;
+    location = /404.html {
+        internal;
+        include snippets/blogroam-headers.conf;
+        add_header Cache-Control "no-cache" always;
+    }
+}

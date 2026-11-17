@@ -21,6 +21,9 @@
   共享样例数据 `testdata/api/v1/`（11 份 fixtures）
 - **生产部署唯一口径**：[deploy/production/README.md](deploy/production/README.md)
   （`deploy/` 根目录与 `deploy/systemd/` 的 unit 均为历史版，安装时只装 production 这一套）
+- **本机 8.138.188.136 的部署口径**：[deploy/host-nginx/README.md](deploy/host-nginx/README.md)
+  （该机 nginx 已独占 80/443 跑 5 个站，Caddy 换成 nginx 的覆盖层；
+  含一键更新脚本、配置自检与 Windows 构建脚本）
 
 ## 快速开始
 
