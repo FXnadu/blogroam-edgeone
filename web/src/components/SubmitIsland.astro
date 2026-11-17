@@ -124,16 +124,21 @@
   import { me } from '../lib/auth.ts';
   import { escapeHtml } from '../lib/site.ts';
   import { formatRelativeTime } from '../lib/date.ts';
+  import { challengeExample } from '../lib/claims.ts';
   import { blogTagsError, mountBlogTagsInput } from '../lib/blog-tags-input.ts';
   import {
+    OWNERSHIP_METHOD_TEXT,
     SubmissionError,
     checkFailureText,
     createSubmission,
+    issueOwnership,
     listMine,
     normalizeCheck,
     patchSubmission,
     resubmitSubmission,
     statusText,
+    verifyOwnership,
+    type OwnershipMethod,
     type SubmissionForm,
     type SubmissionItem,
     type SubmissionStatus,
@@ -294,11 +299,13 @@
     }
   }
 
-  /** 提交 / 重提统一的结果提示：pending_review 入队，draft 当场给出具体原因。 */
+  /** 提交 / 重提统一的结果提示：待验证归属给出下一步，draft 当场给出具体原因。 */
   function showResult(res: SubmitResult) {
     const check = normalizeCheck(res.auto_check_result);
     if (res.status === 'pending_review') {
       setFeedback('已提交审核，结果会通知你。', '自动检查通过：站点可达、Feed 可解析且有文章。', 'ok');
+    } else if (res.status === 'pending_ownership') {
+      setFeedback('自动检查通过，下一步验证博客归属。', '把验证码放到你的站点上并由服务端抓到，才会进入人工审核。', 'info');
     } else if (res.status === 'draft') {
       setFeedback('自动检查未通过，申请保留为草稿。', `${checkFailureText(check)}。修改资料后可重新提交。`, 'warn');
     } else {
@@ -309,12 +316,52 @@
   function stateTone(status: SubmissionStatus): Tone {
     if (status === 'approved') return 'ok';
     if (status === 'rejected') return 'error';
-    if (status === 'pending_review') return 'warn';
+    if (status === 'pending_review' || status === 'pending_ownership') return 'warn';
     return 'info';
   }
 
+  const otherMethod = (m: OwnershipMethod): OwnershipMethod =>
+    m === 'rss_challenge' ? 'meta_tag' : 'rss_challenge';
+
+  /**
+   * 归属验证面板（F-06 §7 / S-06-5）：只讲所选那一种方式。
+   * 校验请求不带「已验证」声明，命中与否一律由服务端现场抓取判定。
+   */
+  function ownershipHtml(item: SubmissionItem): string {
+    if (item.status !== 'pending_ownership') return '';
+    const id = escapeHtml(item.id);
+    if (!item.challenge) {
+      return `
+        <div class="apply-own">
+          <p class="apply-own-copy">先选一种方式拿到验证码，按说明放到位，再回来点校验。</p>
+          <div class="apply-own-actions">
+            <button class="btn btn--primary apply-button" type="button" data-act="own-issue" data-method="rss_challenge" data-id="${id}">用 RSS 文章验证</button>
+            <button class="btn apply-button" type="button" data-act="own-issue" data-method="meta_tag" data-id="${id}">用首页 meta 标签验证</button>
+          </div>
+        </div>`;
+    }
+    const method = item.ownership_method || 'rss_challenge';
+    const text = OWNERSHIP_METHOD_TEXT[method] || OWNERSHIP_METHOD_TEXT.rss_challenge;
+    // 整段 escapeHtml：验证码由服务端生成，仍按不可信数据处理。
+    return `
+      <div class="apply-own">
+        <p class="apply-own-copy">${escapeHtml(text)}</p>
+        <div class="apply-own-challenge">
+          <code>${escapeHtml(item.challenge)}</code>
+          <button class="btn-link" type="button" data-act="own-copy" data-id="${id}">复制验证码</button>
+        </div>
+        <pre class="apply-own-example">${escapeHtml(challengeExample(method, item.challenge))}</pre>
+        <p class="apply-own-safe">验证码只对你可见，请勿告诉他人；校验由本站服务端抓取完成，不需要你提交任何「已验证」声明。</p>
+        <div class="apply-own-actions">
+          <button class="btn btn--primary apply-button" type="button" data-act="own-verify" data-id="${id}">我已完成，立即校验</button>
+          <button class="btn-link" type="button" data-act="own-issue" data-method="${otherMethod(method)}" data-id="${id}">改用另一种方式</button>
+        </div>
+      </div>`;
+  }
+
   function cardHtml(item: SubmissionItem): string {
-    const editable = item.status === 'draft' || item.status === 'rejected';
+    const editable =
+      item.status === 'draft' || item.status === 'rejected' || item.status === 'pending_ownership';
     const check = normalizeCheck(item.auto_check_result);
     let note = '';
     if (item.status === 'rejected' && item.reject_reason) {
@@ -325,6 +372,8 @@
       note = '已收录并视为已认领，可以直接维护 feed 与资料。';
     } else if (item.status === 'pending_review') {
       note = '管理员会按「独立博客、原创为主、公开可访问、近期有更新」人工审核。';
+    } else if (item.status === 'pending_ownership') {
+      note = '验证过归属才会进入人工审核；期间改站点 / Feed 地址会让已有验证作废。';
     }
 
     const tags = item.blog_tags || [];
@@ -345,6 +394,7 @@
         ${tagsHtml}
         <p class="apply-card-meta">提交于 ${escapeHtml(formatRelativeTime(item.created_at))}</p>
         ${note ? `<p class="apply-card-note">${escapeHtml(note)}</p>` : ''}
+        ${ownershipHtml(item)}
         ${
           editable
             ? `<div class="apply-card-actions">
@@ -412,7 +462,7 @@
         showResult(res);
       } else {
         const res = await createSubmission(body);
-        if (res.status === 'pending_review') form.reset();
+        if (res.status === 'pending_review' || res.status === 'pending_ownership') form.reset();
         showResult(res);
       }
       await loadMine(true);
@@ -437,6 +487,47 @@
 
     if (btn.dataset.act === 'edit') {
       setEditing(item);
+      return;
+    }
+    if (btn.dataset.act === 'own-copy') {
+      const code = btn.parentElement?.querySelector('code')?.textContent ?? item.challenge ?? '';
+      try {
+        await navigator.clipboard.writeText(code);
+        setFeedback('验证码已复制。', '放到位之后回来点「我已完成，立即校验」。', 'ok');
+      } catch {
+        setFeedback('浏览器不允许自动复制，请手动选中验证码。', '', 'warn');
+      }
+      return;
+    }
+    if (btn.dataset.act === 'own-issue') {
+      btn.disabled = true;
+      try {
+        await issueOwnership(item.id, (btn.dataset.method || 'rss_challenge') as OwnershipMethod);
+        await loadMine(true);
+        setFeedback('验证码已生成。', '按面板说明把它放到你的站点上，再点「我已完成，立即校验」。', 'info');
+      } catch (err) {
+        setFeedback(messageOf(err), '', 'error');
+      } finally {
+        btn.disabled = false;
+      }
+      return;
+    }
+    if (btn.dataset.act === 'own-verify') {
+      btn.disabled = true;
+      try {
+        const res = await verifyOwnership(item.id);
+        await loadMine(true);
+        if (res.verified) {
+          setFeedback('归属验证通过，已进入人工审核。', '结果会通知你。', 'ok');
+        } else {
+          setFeedback('还没抓到验证码。', '确认文章已出现在 Feed 里、或 meta 标签已在首页 HTML 中，稍后重试。', 'warn');
+        }
+      } catch (err) {
+        // E-06-14 是可重试的抓取失败，不当作验证不通过。
+        setFeedback(messageOf(err), '', 'error');
+      } finally {
+        btn.disabled = false;
+      }
       return;
     }
     if (btn.dataset.act === 'resubmit') {
@@ -814,6 +905,77 @@
   .apply-card-actions .apply-button {
     height: 36px;
     padding: 0 15px;
+    font-size: 12.5px;
+  }
+
+  /* 归属验证面板（F-06 §7）：与认领面板同一套排版，不引入新的色值。 */
+  .apply-own {
+    margin-top: 10px;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+  }
+
+  .apply-own-copy {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: 12.5px;
+    line-height: 1.7;
+  }
+
+  .apply-own-challenge {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+  }
+
+  .apply-own-challenge code {
+    overflow-wrap: anywhere;
+    color: var(--ink);
+    font-family: var(--font-mono);
+    font-size: 13px;
+    user-select: all;
+  }
+
+  .apply-own-example {
+    margin: 10px 0 0;
+    padding: 10px 12px;
+    overflow-wrap: anywhere;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--ink-soft);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.7;
+    white-space: pre-wrap;
+  }
+
+  .apply-own-safe {
+    margin: 10px 0 0;
+    color: var(--ink-mute);
+    font-size: 12px;
+    line-height: 1.6;
+  }
+
+  .apply-own-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-top: 12px;
+  }
+
+  .apply-own-actions .apply-button {
+    height: 34px;
+    padding: 0 14px;
     font-size: 12.5px;
   }
 

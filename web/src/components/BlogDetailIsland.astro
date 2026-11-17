@@ -63,6 +63,7 @@ const { id } = Astro.props;
     CLAIM_METHOD_TEXT,
     ClaimError,
     abandonClaim,
+    challengeExample,
     claimStatusText,
     createClaim,
     getClaim,
@@ -476,10 +477,7 @@ const { id } = Astro.props;
   function renderClaimPanel(slot: HTMLElement, blog: Blog, record: ClaimRecord) {
     const methodText = CLAIM_METHOD_TEXT[record.method] || CLAIM_METHOD_TEXT.rss_challenge;
     // 整段统一 escapeHtml：challenge 由服务端生成，仍按不可信数据处理。
-    const example =
-      record.method === 'meta_tag'
-        ? `<meta name="blogroam-verify" content="${record.challenge}">`
-        : `文章标题示例：随笔一篇 ${record.challenge}`;
+    const example = challengeExample(record.method, record.challenge);
     const review =
       record.status === 'manual_review'
         ? '<p class="blog-claim-review">多次未检测到验证码，已转入人工复核。也可以通过页面底部的联系方式告诉我们。</p>'

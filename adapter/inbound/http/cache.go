@@ -3,6 +3,7 @@ package httpapi
 import (
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -40,6 +41,12 @@ func cacheable(path string) bool {
 
 // cacheMiddleware 对白名单 GET 做响应缓存：命中直接回放（不查库，UC-12-01）；
 // 未命中回源并缓存 200 响应（B-12-01/02）。非白名单请求零开销透传。
+//
+// v0.2（2026-11-17）：同一 key 的并发未命中只回源一次（singleflight 式合并）。
+// 触发场景是真实存在的——1000 人同时打开首页、或 crawl 轮结束 InvalidateAll
+// 之后的下一次请求高峰——不合并时每个请求都查一次库，冷路径（SQLite 读池 4）
+// 会被瞬时打满。合并只覆盖「第一次写入缓存之前」：等待者醒来后重新 Get，
+// 命中就按 cache=hit 回放（不新增日志状态），未命中则各自回源，与 v0.1 一致。
 func (s *server) cacheMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if s.deps.Cache == nil || r.Method != http.MethodGet || !cacheable(r.URL.Path) {
@@ -51,15 +58,41 @@ func (s *server) cacheMiddleware(next http.Handler) http.Handler {
 		// 字段，必须同步调整 cacheKey 与本中间件的位置，否则会串号。
 		w.Header().Set("Vary", "Cookie")
 		key := cacheKey(r)
-		if body, ok := s.deps.Cache.Get(key); ok {
+
+		// writeHit 是命中回放（含合并后醒来重新命中的等待者），日志与响应头
+		// 与普通命中完全一致，X-03 的 cache=hit 口径不变。
+		writeHit := func(body []byte) {
 			logger().Info("http_cache_hit", "request_id", requestIDOf(r),
 				"method", r.Method, "path", r.URL.Path, "cache", "hit")
 			w.Header().Set("Content-Type", "application/json; charset=utf-8")
 			w.Header().Set("X-Cache", "hit")
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write(body)
+		}
+
+		if body, ok := s.deps.Cache.Get(key); ok {
+			writeHit(body)
 			return
 		}
+
+		leader, flight := s.flights.begin(key)
+		if !leader {
+			select {
+			case <-flight.done:
+			case <-r.Context().Done():
+				return
+			}
+			// 领导者通常已把 200 响应写进缓存；非 200 / 回源失败时缓存里没有，
+			// 落到下面的正常回源路径。
+			if body, ok := s.deps.Cache.Get(key); ok {
+				writeHit(body)
+				return
+			}
+		}
+		if leader {
+			defer s.flights.finish(key, flight)
+		}
+
 		// F-12 §9：X-03 基础日志要求 cache=hit|miss|expired|invalidated 四态。
 		// expired 由 memory.Cache 在过期淘汰时就地记录；invalidated 由
 		// cmd/serve 的 crawl_runs 轮询记录；此处记 miss 并给出响应头便于联调。
@@ -105,6 +138,49 @@ func cacheTags(r *http.Request) []string {
 		tags = append(tags, "blog_tag:"+blogTag)
 	}
 	return tags
+}
+
+// ---- 并发未命中合并（F-12 v0.2）----
+
+// flightGroup 让同一 cache key 的并发未命中只回源一次。零值不可用，必须
+// 用 newFlightGroup 构造；nil 接收者按「永远当 leader」处理，方便只构造
+// Deps 的既有单测（它们不关心合并）。
+type flightGroup struct {
+	mu sync.Mutex
+	m  map[string]*flight
+}
+
+type flight struct{ done chan struct{} }
+
+func newFlightGroup() *flightGroup {
+	return &flightGroup{m: make(map[string]*flight)}
+}
+
+// begin 登记 key：leader=true 表示由本请求回源；否则返回可等待的 flight。
+func (g *flightGroup) begin(key string) (bool, *flight) {
+	if g == nil {
+		return true, nil
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if f, ok := g.m[key]; ok {
+		return false, f
+	}
+	f := &flight{done: make(chan struct{})}
+	g.m[key] = f
+	return true, f
+}
+
+// finish 由 leader 在回源结束（含缓存写入）后调用：注销 key 并唤醒等待者。
+// 必须用 defer 保证 panic 时也唤醒，否则等待者会挂到请求超时。
+func (g *flightGroup) finish(key string, f *flight) {
+	if g == nil || f == nil {
+		return
+	}
+	g.mu.Lock()
+	delete(g.m, key)
+	g.mu.Unlock()
+	close(f.done)
 }
 
 // cacheRecorder 捕获回源响应（body + 状态码）用于缓存写入。

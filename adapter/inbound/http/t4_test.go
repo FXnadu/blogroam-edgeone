@@ -21,6 +21,7 @@ import (
 	"blogroam/core/port"
 	"blogroam/core/usecase/claim"
 	"blogroam/core/usecase/directory"
+	"blogroam/core/usecase/feedback"
 	"blogroam/core/usecase/follow"
 	"blogroam/core/usecase/health"
 	"blogroam/core/usecase/notify"
@@ -169,6 +170,9 @@ VALUES ('n1', 'u2', 'claim_result', 'c-owned', '{}', ?)`, now); err != nil {
 	followUC := follow.New(repo, follow.Config{MaxFollowing: 2})
 	// F-14：隐藏上限设为 2，便于覆盖「第三个隐藏被上限拒绝」的 HTTP 映射。
 	blocksUC := relation.New(repo, relation.Config{MaxBlocked: 2})
+	// F-15：走真实 notifyUC + OutboxStore，HTTP 测试能直接查库确认落了几条
+	// bug_report，不必再mock 一层。收件人固定值仅为测试注入（生产取 cfg.FeedbackTo）。
+	feedbackUC := feedback.New(notifyUC, "hello@blogroam.com", idgen.New, t4Clock)
 
 	deps := Deps{
 		Options:     DefaultOptions(),
@@ -182,6 +186,7 @@ VALUES ('n1', 'u2', 'claim_result', 'c-owned', '{}', ?)`, now); err != nil {
 		Clock:       t4Clock,
 		Follow:      followUC,
 		Blocks:      blocksUC,
+		Feedback:    feedbackUC,
 	}
 	return &testEnv{handler: New(deps), db: db, checker: checker, verifier: verifier, disc: disc}
 }

@@ -3,7 +3,7 @@ import Layout from '../layouts/Layout.astro';
 import { CONTACT_EMAIL } from '../lib/legal';
 import '../styles/legal.css';
 
-const lastUpdated = '2026-11-15';
+const lastUpdated = '2026-11-17';
 ---
 
 <Layout
@@ -30,6 +30,10 @@ const lastUpdated = '2026-11-15';
 
     <p class="legal-body">
       <strong>只有登录过的博主会产生账号数据</strong>：读者不产生账号数据，本站也不为读者建立画像、不记录阅读行为。账号数据包括邮箱、GitHub 用户 ID、显示名、头像链接、角色与登录时间；你提交的博客资料与认领验证记录；会话令牌的哈希值（明文只在你浏览器的 Cookie 里）、单向哈希后的 IP 与浏览器标识；以及关注和隐藏关系。此外还有抓取来的公开数据：文章标题、作者、发布时间、原文链接、feed 摘要与 tag、站点图标地址。明确不收集：密码明文、手机号、身份证件、地理位置、通讯录，以及头像图片文件（只存链接）。
+    </p>
+
+    <p class="legal-body">
+      <a href="/feedback">问题反馈</a><strong>不需要账号</strong>：你填写的反馈内容、可选的页面地址与联系邮箱，以及浏览器标识，会通过邮件发送到站方邮箱（{CONTACT_EMAIL}），用于定位问题与回信。反馈不写入站内公开页面，也不进入读者通知列表；发信队列里已投递的记录按通知队列的 7 天口径清理，未能投递的记录会保留在队列中用于排查与重试，邮件本身保存在站方邮箱。
     </p>
 
     <p class="legal-body">

@@ -34,6 +34,12 @@ export interface SubmissionItem {
   blog_tags: string[];
   status: string;
   created_at: string;
+  /**
+   * 归属验证留痕（F-06 §7）：方式与验证时间是审核判据，只有已验归属的申请
+   * 才会出现在队列里。验证码本身**不在管理端响应中**（C-10 / X-04 S-02）。
+   */
+  ownership_method?: string;
+  ownership_verified_at?: string;
 }
 
 /** 认领人工兜底队列条目（type=claim）。 */
@@ -58,6 +64,21 @@ export interface SourceItem {
   consecutive_failures: number;
   last_failure_reason: string;
   last_checked_at: string;
+}
+
+/** 文章审核开关（GET /admin/settings/article-review）。 */
+export interface ArticleReviewSetting {
+  enabled: boolean;
+}
+
+/** 待审文章条目（GET /admin/articles/pending）。 */
+export interface PendingArticleItem {
+  id: string;
+  title: string;
+  url: string;
+  blog_id: string;
+  blog_name: string;
+  published_at: string;
 }
 
 /** X-01 §1.1 通用列表包络。 */
@@ -223,6 +244,36 @@ export function decideClaim(id: string, body: DecideBody): Promise<void> {
   return adminFetch<void>(`${BASE}/claims/${encodeURIComponent(id)}/decide`, {
     method: 'POST',
     body: JSON.stringify(body),
+  });
+}
+
+/** GET /api/v1/admin/settings/article-review → { enabled }。 */
+export function getArticleReviewSetting(): Promise<ArticleReviewSetting> {
+  return adminFetch<ArticleReviewSetting>(`${BASE}/settings/article-review`);
+}
+
+/** PATCH /api/v1/admin/settings/article-review → 200 { enabled }。 */
+export function setArticleReviewSetting(enabled: boolean): Promise<ArticleReviewSetting> {
+  return adminFetch<ArticleReviewSetting>(`${BASE}/settings/article-review`, {
+    method: 'PATCH',
+    body: JSON.stringify({ enabled }),
+  });
+}
+
+/** GET /api/v1/admin/articles/pending → 待审文章一页。 */
+export function getPendingArticles(
+  cursor: string | null = null
+): Promise<Paginated<PendingArticleItem>> {
+  return adminFetch<Paginated<PendingArticleItem>>(
+    `${BASE}/articles/pending${query({ cursor })}`
+  );
+}
+
+/** POST /api/v1/admin/articles/approve → { approved }。 */
+export function approveArticles(ids: string[]): Promise<{ approved: number }> {
+  return adminFetch<{ approved: number }>(`${BASE}/articles/approve`, {
+    method: 'POST',
+    body: JSON.stringify({ ids }),
   });
 }
 

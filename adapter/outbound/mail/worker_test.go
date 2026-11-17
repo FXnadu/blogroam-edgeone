@@ -148,6 +148,35 @@ func TestWorkerDeadAfterMaxRetries(t *testing.T) {
 	}
 }
 
+// TestWorkerLogModeMarksDead 验证日志模式不会把未投递记成 sent：
+// worker 见到 ErrLogOnlyNotDelivered 应直接置 failed，不进入退避重试。
+func TestWorkerLogModeMarksDead(t *testing.T) {
+	outbox := &fakeOutbox{rows: []*model.OutboxMessage{
+		{ID: "o4", Kind: model.OutboxKindMagicLink, Recipient: "email:a@b.c", Status: model.OutboxStatusPending},
+	}}
+	notifier := &fakeNotifier{failFor: map[string]error{"o4": ErrLogOnlyNotDelivered}}
+
+	runOnce(t, outbox, notifier, 5)
+
+	m := outbox.rows[0]
+	if m.Status != model.OutboxStatusFailed || m.Attempts != 1 || m.LastError != ErrLogOnlyNotDelivered.Error() {
+		t.Fatalf("log mode should mark failed immediately: %+v", m)
+	}
+	if len(notifier.sent) != 0 {
+		t.Fatalf("log mode should never report sent: %v", notifier.sent)
+	}
+}
+
+// TestLogNotifierReturnsNotDelivered 固定 LogNotifier 的语义：
+// 只打日志、不投递，必须返回 ErrLogOnlyNotDelivered。
+func TestLogNotifierReturnsNotDelivered(t *testing.T) {
+	n := NewLogNotifier(nil)
+	err := n.Send(context.Background(), &model.OutboxMessage{ID: "o5", Recipient: "email:a@b.c"})
+	if !errors.Is(err, ErrLogOnlyNotDelivered) {
+		t.Fatalf("LogNotifier.Send 应返回 ErrLogOnlyNotDelivered，得到 %v", err)
+	}
+}
+
 func TestMaskRecipient(t *testing.T) {
 	cases := map[string]string{
 		"user:01ABC":    "user:01ABC",

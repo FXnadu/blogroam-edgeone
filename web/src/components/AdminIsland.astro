@@ -97,9 +97,32 @@
       </form>
     </section>
 
-    <section class="admin-section" aria-labelledby="submissions">
+    <section class="admin-section" aria-labelledby="article-review">
       <div class="admin-section-head">
         <span class="admin-section-no" aria-hidden="true">03</span>
+        <h2 class="admin-section-title" id="article-review">文章审核</h2>
+      </div>
+      <div class="admin-review-bar">
+        <span class="admin-field-label">审核开关</span>
+        <button id="admin-review-toggle" class="btn" type="button">读取中…</button>
+      </div>
+      <p id="admin-review-hint" class="admin-review-hint">
+        抓取入库时按当时的开关决定是否先进入待审；开关关闭不影响已有的待审文章。
+      </p>
+      <ul id="admin-pending" class="admin-review-list"></ul>
+      <div class="admin-review-actions">
+        <label class="admin-review-all">
+          <input id="admin-pending-all" type="checkbox" />
+          <span>全选已加载</span>
+        </label>
+        <button id="admin-pending-approve" class="btn btn--primary" type="button" disabled>批量通过</button>
+      </div>
+      <button id="admin-pending-more" data-paged-more class="btn admin-more" type="button" style="display: none;">加载更多</button>
+    </section>
+
+    <section class="admin-section" aria-labelledby="submissions">
+      <div class="admin-section-head">
+        <span class="admin-section-no" aria-hidden="true">04</span>
         <h2 class="admin-section-title" id="submissions">入驻审核</h2>
       </div>
       <div id="admin-submissions" class="admin-list"></div>
@@ -108,7 +131,7 @@
 
     <section class="admin-section" aria-labelledby="claims">
       <div class="admin-section-head">
-        <span class="admin-section-no" aria-hidden="true">04</span>
+        <span class="admin-section-no" aria-hidden="true">05</span>
         <h2 class="admin-section-title" id="claims">认领兜底</h2>
       </div>
       <div id="admin-claims" class="admin-list"></div>
@@ -117,7 +140,7 @@
 
     <section class="admin-section" aria-labelledby="sources">
       <div class="admin-section-head">
-        <span class="admin-section-no" aria-hidden="true">05</span>
+        <span class="admin-section-no" aria-hidden="true">06</span>
         <h2 class="admin-section-title" id="sources">异常源</h2>
       </div>
       <div id="admin-sources" class="admin-list"></div>
@@ -139,17 +162,23 @@
     retrySource,
     offlineSource,
     updateSource,
+    getArticleReviewSetting,
+    setArticleReviewSetting,
+    getPendingArticles,
+    approveArticles,
   } from '../lib/admin.ts';
   import type {
     AdminStats,
     SubmissionItem,
     ClaimItem,
     SourceItem,
+    PendingArticleItem,
     Paginated,
     DecideBody,
   } from '../lib/admin.ts';
   import { escapeHtml, monogramOf, safeHttpUrl } from '../lib/site.ts';
   import { resolveConsoleAccess } from '../lib/console-access.ts';
+  import { CLAIM_METHOD_LABEL, type ClaimMethod } from '../lib/claims.ts';
   import {
     blogTagsError,
     mountBlogTagsInput,
@@ -169,6 +198,14 @@
   const submissionsEl = document.getElementById('admin-submissions') as HTMLElement;
   const claimsEl = document.getElementById('admin-claims') as HTMLElement;
   const sourcesEl = document.getElementById('admin-sources') as HTMLElement;
+  const reviewToggleBtn = document.getElementById('admin-review-toggle') as HTMLButtonElement;
+  const reviewHintEl = document.getElementById('admin-review-hint') as HTMLElement;
+  const pendingEl = document.getElementById('admin-pending') as HTMLElement;
+  const pendingAllEl = document.getElementById('admin-pending-all') as HTMLInputElement;
+  const pendingApproveBtn = document.getElementById('admin-pending-approve') as HTMLButtonElement;
+  // 待审文章勾选状态独立于 DOM（重绘 / 加载更多后仍保留）。
+  const selectedPending = new Set<string>();
+  let reviewEnabled = false;
   const addForm = document.getElementById('admin-add-form') as HTMLFormElement;
   const addBlogTagsController = mountBlogTagsInput(
     addForm.querySelector<HTMLElement>('[data-blog-tags-input]') as HTMLElement
@@ -255,6 +292,8 @@
     id: string;
     /** 仅入驻申请有：博主自填标签，审核时可直接修正后随决定提交。 */
     classification?: { blog_tags: string[] };
+    /** 仅入驻申请有：归属验证留痕（方式 + 时间），是「通过」的前置判据。 */
+    ownership?: string;
   }
 
   /** 入驻 / 认领共用卡片：通过 / 拒绝（拒绝时展开必填原因）。 */
@@ -281,6 +320,7 @@
             <span class="status">${escapeHtml(c.status)}</span>
           </div>
           <p class="blog-desc">${escapeHtml(c.desc)}</p>
+          ${c.ownership ? `<p class="blog-desc">${escapeHtml(c.ownership)}</p>` : ''}
           ${classificationHtml}
           <div class="entry-meta" style="margin-top: 10px;">
             <span>提交于 ${escapeHtml(c.createdAt)}</span>
@@ -309,6 +349,15 @@
               status: item.status,
               createdAt: item.created_at,
               id: item.id,
+              // 队列只收已验归属的申请（E-06-13 在服务端兜底），这里把方式与
+              // 时间显出来当审核判据；验证码本身不在管理端响应里（C-10）。
+              ownership: item.ownership_verified_at
+                ? `归属已验证 · ${
+                    CLAIM_METHOD_LABEL[item.ownership_method as ClaimMethod] ??
+                    item.ownership_method ??
+                    '—'
+                  } · ${item.ownership_verified_at}`
+                : '归属未验证：后端会拒绝通过（E-06-13）',
               classification: {
                 blog_tags: item.blog_tags || [],
               },
@@ -413,6 +462,51 @@
     mountBlogTagsInputs(sourcesEl);
   }
 
+  /* ------------------------------ 文章审核 -------------------------------- */
+
+  /** 开关状态同时决定按钮文案与说明，避免「开着却看不到为什么」。 */
+  function renderReviewSetting() {
+    reviewToggleBtn.textContent = reviewEnabled ? '关闭审核' : '开启审核';
+    reviewHintEl.textContent = reviewEnabled
+      ? '审核已开启：新抓取的文章先进入待审，通过后才在前台展示。'
+      : '审核已关闭：新抓取的文章直接展示；已存在的待审文章仍需手动通过。';
+  }
+
+  function pendingItemHtml(item: PendingArticleItem): string {
+    const safeUrl = safeHttpUrl(item.url);
+    const title = escapeHtml(item.title || '（无标题）');
+    const titleHtml = safeUrl
+      ? `<a class="admin-review-title" href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer">${title}</a>`
+      : `<span class="admin-review-title">${title}</span>`;
+    const checked = selectedPending.has(item.id) ? ' checked' : '';
+    return `
+      <li class="admin-review-item">
+        <input class="admin-review-check" type="checkbox" data-id="${escapeHtml(item.id)}"${checked} />
+        <div class="admin-review-body">
+          ${titleHtml}
+          <span class="admin-review-meta">${escapeHtml(item.blog_name || '未知博客')} · ${escapeHtml(item.published_at)}</span>
+        </div>
+      </li>
+    `;
+  }
+
+  /** 勾选 / 全选 / 批量通过按钮统一在重绘后同步。 */
+  function syncPendingActions(items: PendingArticleItem[]) {
+    const loaded = items.map((item) => item.id);
+    const chosen = loaded.filter((id) => selectedPending.has(id));
+    pendingAllEl.checked = loaded.length > 0 && chosen.length === loaded.length;
+    pendingAllEl.disabled = loaded.length === 0;
+    pendingApproveBtn.disabled = chosen.length === 0;
+    pendingApproveBtn.textContent = chosen.length > 0 ? `批量通过（${chosen.length}）` : '批量通过';
+  }
+
+  function renderPending(items: PendingArticleItem[]) {
+    pendingEl.innerHTML = items.length
+      ? items.map(pendingItemHtml).join('')
+      : '<li class="admin-review-empty">暂无待审文章</li>';
+    syncPendingActions(items);
+  }
+
   /* --------------------------- 列表游标分页 -------------------------------- */
 
   /**
@@ -491,6 +585,9 @@
   const pagedSources = createPaged<SourceItem>(
     'admin-sources-more', renderSources, getAbnormalSources
   );
+  const pagedPending = createPaged<PendingArticleItem>(
+    'admin-pending-more', renderPending, getPendingArticles
+  );
 
   /* ------------------------- 加载 / 刷新 / 操作 ---------------------------- */
 
@@ -506,6 +603,19 @@
     } catch (err) {
       if (isAuthError(err)) return false;
       statsNote(`统计暂时不可用：${messageOf(err)}`);
+      return true;
+    }
+  }
+
+  /** 读取文章审核开关。非鉴权失败只写区块提示并返回 true（队列继续加载）。 */
+  async function loadArticleReview(): Promise<boolean> {
+    try {
+      reviewEnabled = (await getArticleReviewSetting()).enabled;
+      renderReviewSetting();
+      return true;
+    } catch (err) {
+      if (isAuthError(err)) return false;
+      reviewHintEl.textContent = `审核开关读取失败：${messageOf(err)}`;
       return true;
     }
   }
@@ -534,6 +644,19 @@
       show(contentEl);
       statsNote(null);
       renderStats({ sources: 36, articles: 1284, abnormal: 2, claims: 1 });
+      reviewEnabled = true;
+      renderReviewSetting();
+      resetPaged(pagedPending, {
+        items: [{
+          id: 'preview-article-1',
+          title: '示例待审文章',
+          url: 'https://example.com/posts/1',
+          blog_id: 'blog_demo',
+          blog_name: '林间小站',
+          published_at: '2026-11-15 10:32',
+        }],
+        next_cursor: null,
+      });
       resetPaged(pagedSubmissions, {
         items: [{
           id: 'preview-submission-1',
@@ -543,6 +666,8 @@
           blog_tags: ['随笔'],
           status: 'pending',
           created_at: '2026-11-15 10:30',
+          ownership_method: 'rss_challenge',
+          ownership_verified_at: '2026-11-15 10:28',
         }],
         next_cursor: null,
       });
@@ -599,14 +724,16 @@
     }
     setBusy(true);
     try {
-      // 统计与三个队列分开处理：统计失败只影响概览，队列仍继续渲染。
-      const [statsOk, submissions, claims, sources] = await Promise.all([
+      // 统计 / 审核开关与各队列分开处理：局部失败只影响对应区块。
+      const [statsOk, reviewOk, submissions, claims, sources, pending] = await Promise.all([
         loadStats(),
+        loadArticleReview(),
         pagedSubmissions.fetchPage(null),
         pagedClaims.fetchPage(null),
         pagedSources.fetchPage(null),
+        pagedPending.fetchPage(null),
       ]);
-      if (!statsOk) {
+      if (!statsOk || !reviewOk) {
         if (initial) hide(loadingEl);
         hide(contentEl);
         show(needLoginEl);
@@ -615,6 +742,7 @@
       resetPaged(pagedSubmissions, submissions);
       resetPaged(pagedClaims, claims);
       resetPaged(pagedSources, sources);
+      resetPaged(pagedPending, pending);
       if (initial) {
         hide(loadingEl);
         show(contentEl);
@@ -776,6 +904,41 @@
         break;
       }
     }
+  });
+
+  /** 审核开关：切换后走统一写操作流程（成功后整页刷新，开关与待审列表一起更新）。 */
+  reviewToggleBtn.addEventListener('click', () => {
+    const next = !reviewEnabled;
+    void runAction(() => setArticleReviewSetting(next), next ? '已开启审核' : '已关闭审核');
+  });
+
+  /** 勾选状态只存 id 集合；重绘与「加载更多」后据此恢复。 */
+  pendingEl.addEventListener('change', (event) => {
+    const box = (event.target as HTMLElement).closest<HTMLInputElement>('input[data-id]');
+    if (!box) return;
+    const id = box.dataset.id ?? '';
+    if (box.checked) selectedPending.add(id);
+    else selectedPending.delete(id);
+    syncPendingActions(pagedPending.items);
+  });
+
+  pendingAllEl.addEventListener('change', () => {
+    for (const item of pagedPending.items) {
+      if (pendingAllEl.checked) selectedPending.add(item.id);
+      else selectedPending.delete(item.id);
+    }
+    renderPending(pagedPending.items);
+  });
+
+  pendingApproveBtn.addEventListener('click', () => {
+    const ids = pagedPending.items
+      .filter((item) => selectedPending.has(item.id))
+      .map((item) => item.id);
+    if (!ids.length) return;
+    void runAction(async () => {
+      await approveArticles(ids);
+      ids.forEach((id) => selectedPending.delete(id));
+    }, `已通过 ${ids.length} 篇文章`);
   });
 
   /** 手动加源：站点三要素 + 博客自填标签 + 前台会展示的简介；文章 tag 不在表单里。 */

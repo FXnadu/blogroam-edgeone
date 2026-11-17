@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/mail"
 	"net/url"
 	"strings"
 	"time"
@@ -858,19 +857,9 @@ func normalizeEmail(raw string) string {
 	return strings.ToLower(strings.TrimSpace(raw))
 }
 
-// validEmail 用 net/mail 做格式校验并拒绝「显示名 <addr>」形态；
-// 要求域名含点，避免把明显非邮箱的字符串当成合法申请。
-func validEmail(email string) bool {
-	if email == "" || len(email) > 254 || strings.ContainsAny(email, "\r\n") {
-		return false
-	}
-	a, err := mail.ParseAddress(email)
-	if err != nil || a.Address != email || a.Name != "" {
-		return false
-	}
-	i := strings.LastIndexByte(email, '@')
-	return i > 0 && strings.Contains(email[i+1:], ".")
-}
+// validEmail 校验口径单点定义在 model.ValidEmail（与 F-15 反馈联系方式同源，
+// 结构 §2 铁律 3：两个互不 import 的能力包共用一条安全相关的校验）。
+func validEmail(email string) bool { return model.ValidEmail(email) }
 
 func displayNameFromEmail(email string) string {
 	local := email

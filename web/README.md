@@ -8,7 +8,7 @@ Astro 静态外壳 + 岛屿 CSR 前端。中文名「博客漫游」，英文标
   - `components/` - 可复用组件与交互岛屿
   - `layouts/` - 页面布局
   - `pages/` - 路由页面
-  - `lib/` - API 客户端（`api.ts` / `auth.ts` / `follow.ts`）、日期工具
+  - `lib/` - API 客户端（`api.ts` / `auth.ts` / `follow.ts` / `feedback.ts`）、日期工具
   - `data/` - 构建期静态数据（`changelog.json` 更新日志）
   - `types/` - TypeScript 类型
 - `public/mock/` - mock API JSON（同源引用 `testdata/api/v1/`）
@@ -22,6 +22,7 @@ Astro 静态外壳 + 岛屿 CSR 前端。中文名「博客漫游」，英文标
 - `/blogs/{id}` - 博客详情与文章列表（含关注按钮）
 - `/following` - 我的关注：关注列表 + 按发布时间倒序的更新流（F-13）
 - `/about` / `/terms` / `/privacy` - 站点说明与服务条款、隐私政策
+- `/feedback` - 问题反馈：匿名提交 bug / 收录 / 账号问题，经邮件送达站方
 - `/changelog` - 更新日志，数据在 `src/data/changelog.json`
 - `/login` / `/account` - 登录与账号绑定
 - `/admin` - 管理员后台

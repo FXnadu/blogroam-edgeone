@@ -30,19 +30,23 @@
 go build ./...          # 全部包编译
 go vet ./... && go test ./...
 CGO_ENABLED=0 go build -ldflags="-s -w" -o blogfeed ./cmd/blogfeed   # 生产单二进制（按子命令分发）
-./blogfeed serve                       # 常驻：HTTP + 发信 worker + API 响应缓存 → :8090
-./blogfeed crawl                       # 跑完整一轮抓取（不注册发信 worker）
-./blogfeed migrate status              # 运维：migrate / add-source / backup 等
-go run ./cmd/serve                     # 也可单独构建三个独立二进制（共用 internal/app 装配）
+APP_ENV=development ./blogfeed serve    # 常驻：HTTP + 发信 worker + API 响应缓存 → :8090
+./blogfeed crawl                        # 跑完整一轮抓取（不注册发信 worker）
+./blogfeed migrate status               # 运维：migrate / add-source / backup 等
+APP_ENV=development go run ./cmd/serve  # 也可单独构建三个独立二进制（共用 internal/app 装配）
 ```
+
+本地起服务必须显式带 `APP_ENV=development`（即上面 serve / go run 两行）：默认值是
+`production`，会强制校验 `PUBLIC_BASE_URL` / OAuth 三项 / `COOKIE_SECURE` / SMTP，
+缺任一项直接拒绝启动；`bash deploy/local-dev.sh` 已自动注入该变量。
 
 生产 systemd unit 的 `ExecStart` 是 `blogfeed serve|crawl|backup …` 形态，**必须构建 `./cmd/blogfeed` 统一入口**；
 `./cmd/serve` 产出的二进制不解析子命令，直接用于 unit 会让 crawl 跑成 serve。
 
 第三方依赖：`go-chi/chi/v5`（inbound/http）、`modernc.org/sqlite`（outbound/sqlite，
 纯 Go 无 CGO）、`mmcdole/gofeed`（outbound/rss，T-2.6 已合入）、`wneessen/go-mail`
-（outbound/mail，Q-09 已落地：SMTP 凭据齐备即真实发信，未配置回落 `LogNotifier` 日志版，
-端口与 worker 不动）。
+（outbound/mail，Q-09 已落地：SMTP 凭据齐备即真实发信；生产未配置直接拒绝启动，
+日志版仅在 `APP_ENV=development` 下可用且 outbox 记 failed）。
 
 配置键与默认值见 [X-05](docs/横切/X-05-部署备份与发布.md) 第 1 节
 （环境变量 > `BLOGROAM_CONFIG` 文件 > 默认值；secret 不硬编码不进 Git）。
@@ -156,7 +160,7 @@ done                                                                            
 | T-2.12 / T-2.13 健康状态机 / 自动发现 | ✅ 连续失败 5 次转 abnormal / 恢复 / 通知入队；同站 `<link rel=alternate>` + 常见路径重新发现，共用唯一外呼 Client |
 | T-2.14 systemd unit | ✅ `deploy/systemd/`（两个 unit 均 MemoryMax=512M + GOMEMLIMIT；生产安装待 T-5.3） |
 | T-3.1 / T-3.3 / T-3.4 读 API | ✅ feed / search / blogs* 全部 200，fixture 对齐 X-01 |
-| T-3.3 剩余 限流 + CSRF | ✅ 三档限流（10/60/300 每分钟，429 + `Retry-After`）+ 写操作同源校验（403 `E-90-04`） |
+| T-3.3 剩余 限流 + CSRF | ✅ 四档限流 + 单 IP 总量闸（严格 10 / 搜索 60 / 中等 120 / 宽松 1200 每分钟；另单 IP 跨端点 12000/分；429 + `Retry-After`）+ 写操作同源校验（403 `E-90-04`） |
 | T-3.5 前端 | ✅ Astro 外壳 + 岛屿 CSR；`api.ts` 已接真实 `/api/v1/*`（mock 需 PUBLIC_USE_MOCK=1 显式开启） |
 | T-3.6 API 响应缓存 | ✅ LRU（2000 条 / 32MB）+ 45s TTL；`X-Cache: hit/miss`；四态日志 `cache=hit\|miss\|expired\|invalidated`（F-12 §9）；serve 轮询 crawl_runs 失效 |
 | T-4.x 认领与入驻 | ✅ 入驻三项自动检查 / 审核流（通过即认领）/ `SingleOwnerPolicy` / 服务端验证码判定 / 定期复查解除 / feed 自改 / 通知入队 / 博主面板改资料 |

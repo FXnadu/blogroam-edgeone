@@ -148,3 +148,30 @@ func TestOutboxMarkDeadKeepsRecord(t *testing.T) {
 type errStub string
 
 func (e errStub) Error() string { return string(e) }
+
+// 0020 为 kind 枚举新增 bug_report，并用「建新表 → 拷数据 → 换名」重建了
+// notification_outbox。重建时必须把 0001 的 C-13 幂等键原样带回来；少一列
+// recipient 会让「同一 ref_id 发给不同收件人」被误判为重复而静默丢弃
+// （Enqueue 是 ON CONFLICT DO NOTHING）。这里直接验行为，避免只检查索引名。
+func TestOutboxIdempotencyIncludesRecipient(t *testing.T) {
+	db, _ := openTestDB(t)
+	ctx := context.Background()
+
+	insert := func(id, recipient string) error {
+		_, err := db.Write().ExecContext(ctx, `
+INSERT INTO notification_outbox (id, kind, ref_id, recipient, payload, channel, status, created_at)
+VALUES (?, 'bug_report', 'same-ref', ?, '{}', 'email', 'pending', 1)`,
+			id, recipient)
+		return err
+	}
+
+	if err := insert("o1", "email:a@example.com"); err != nil {
+		t.Fatalf("第一条反馈入队: %v", err)
+	}
+	if err := insert("o2", "email:b@example.com"); err != nil {
+		t.Fatalf("同一 ref_id 发给不同收件人应能共存，实际被唯一索引拒绝: %v", err)
+	}
+	if err := insert("o3", "email:a@example.com"); err == nil {
+		t.Fatal("同一 (kind, ref_id, recipient) 应被唯一索引拒绝")
+	}
+}

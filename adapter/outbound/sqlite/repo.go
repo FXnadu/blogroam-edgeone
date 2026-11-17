@@ -299,15 +299,29 @@ func (r *Repository) UpsertBatch(ctx context.Context, items []*model.Article) ([
 	}
 	defer tx.Rollback() //nolint:errcheck // 提交后 Rollback 是 no-op
 
+	// 审核开关在同一事务内读取：本批文章统一按读取瞬间的开关落状态，
+	// 避免同一批数据因后台切换而一半待审一半直出。
+	reviewStatus := reviewStatusApproved
+	var reviewFlag string
+	if err := tx.QueryRowContext(ctx,
+		`SELECT value FROM settings WHERE key = ?`, settingArticleReviewEnabled).Scan(&reviewFlag); err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("read article review setting: %w", err)
+		}
+	}
+	if reviewFlag == "1" {
+		reviewStatus = reviewStatusPending
+	}
+
 	var inserted []model.ArticleID
 	for _, a := range items {
 		id := model.ArticleID(idgen.New())
 		res, err := tx.ExecContext(ctx, `
-INSERT INTO articles (id, blog_id, guid, url, normalized_url, title, author, published_at, summary, first_seen_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO articles (id, blog_id, guid, url, normalized_url, title, author, published_at, summary, first_seen_at, review_status)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT DO NOTHING`,
 			id, a.BlogID, nullIfEmpty(a.GUID), a.URL, a.NormalizedURL, a.Title,
-			nullIfEmpty(a.Author), a.PublishedAt, nullIfEmpty(a.Summary), now)
+			nullIfEmpty(a.Author), a.PublishedAt, nullIfEmpty(a.Summary), now, reviewStatus)
 		if err != nil {
 			return nil, fmt.Errorf("insert article (url=%s): %w", a.URL, err)
 		}
@@ -364,7 +378,8 @@ func (r *Repository) Feed(ctx context.Context, q port.FeedQuery) ([]*model.Artic
 	sqlBuf := `SELECT ` + articleCols + `
 FROM articles a
 JOIN blogs b ON b.id = a.blog_id
-WHERE b.status = 'normal' AND b.archived_at IS NULL`
+WHERE b.status = 'normal' AND b.archived_at IS NULL
+	AND a.review_status = 'approved'`
 	args := make([]any, 0, 5)
 	if r.feedWindowDays > 0 {
 		since := r.clock.Now().Add(-time.Duration(r.feedWindowDays) * 24 * time.Hour).Unix()
@@ -411,7 +426,8 @@ func (r *Repository) searchWhere(q port.SearchQuery) (string, []any) {
 	where := `
 FROM articles a
 JOIN blogs b ON b.id = a.blog_id
-WHERE b.status = 'normal' AND b.archived_at IS NULL`
+WHERE b.status = 'normal' AND b.archived_at IS NULL
+	AND a.review_status = 'approved'`
 	args := make([]any, 0, 4)
 	if r.searchSinceDays > 0 {
 		since := r.clock.Now().Add(-time.Duration(r.searchSinceDays) * 24 * time.Hour).Unix()

@@ -8,11 +8,20 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 
 	"blogroam/core/model"
 	"blogroam/core/port"
+)
+
+// 文章审核（迁移 0019）：settings 只持久化这一个键，状态只有待审 / 已通过。
+const (
+	settingArticleReviewEnabled = "article_review_enabled"
+	reviewStatusPending         = "pending"
+	reviewStatusApproved        = "approved"
 )
 
 // Stats 返回 F-08 §4 的四项基础统计（单条 SELECT，避免全表扫描拖慢 serve）。
@@ -64,6 +73,105 @@ func (r *Repository) ListSourcesPaged(ctx context.Context, status, cursor string
 		out = append(out, s)
 	}
 	return out, rows.Err()
+}
+
+// ArticleReviewEnabled 读取全局审核开关；缺键按关闭处理（0019 已种子 '0'）。
+func (r *Repository) ArticleReviewEnabled(ctx context.Context) (bool, error) {
+	var v string
+	err := r.db.Read().QueryRowContext(ctx,
+		`SELECT value FROM settings WHERE key = ?`, settingArticleReviewEnabled).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("read article review setting: %w", err)
+	}
+	return v == "1", nil
+}
+
+// SetArticleReviewEnabled 持久化开关（单行 UPSERT，鉴权与校验在入口层）。
+func (r *Repository) SetArticleReviewEnabled(ctx context.Context, enabled bool, now int64) error {
+	value := "0"
+	if enabled {
+		value = "1"
+	}
+	if _, err := r.db.Write().ExecContext(ctx, `
+INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+		settingArticleReviewEnabled, value, now); err != nil {
+		return fmt.Errorf("save article review setting: %w", err)
+	}
+	return nil
+}
+
+// ListPendingArticles 返回待审文章一页（发布时间倒序 + 复合 cursor）。
+// 后台列表用，不做源状态过滤：待审文章按入库时间线展示即可。
+func (r *Repository) ListPendingArticles(ctx context.Context, cursor string, limit int) ([]*model.Article, error) {
+	if limit <= 0 || limit > maxFeedLimit {
+		limit = defaultFeedLimit
+	}
+	q := `SELECT ` + articleCols + `
+FROM articles a
+WHERE a.review_status = ?`
+	args := []any{reviewStatusPending}
+	if at, id, ok := port.DecodeCursor(cursor); ok {
+		q += ` AND (a.published_at < ? OR (a.published_at = ? AND a.id < ?))`
+		args = append(args, at, at, id)
+	}
+	q += ` ORDER BY a.published_at DESC, a.id DESC LIMIT ?`
+	args = append(args, limit)
+
+	rows, err := r.db.Read().QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, fmt.Errorf("query pending articles: %w", err)
+	}
+	defer rows.Close()
+	return scanArticles(rows)
+}
+
+// ApproveArticles 把给定 id 的待审文章批量置为已通过；已通过 / 不存在的 id 忽略。
+// 分批 UPDATE，避免超出 SQLite 单语句变量上限。返回实际放行条数。
+func (r *Repository) ApproveArticles(ctx context.Context, ids []model.ArticleID) (int64, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	tx, err := r.db.Write().BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("begin approve articles: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // 提交后 Rollback 是 no-op
+
+	const chunkSize = 500
+	var approved int64
+	for start := 0; start < len(ids); start += chunkSize {
+		end := start + chunkSize
+		if end > len(ids) {
+			end = len(ids)
+		}
+		part := ids[start:end]
+		placeholders := make([]string, len(part))
+		args := make([]any, 0, len(part)+2)
+		args = append(args, reviewStatusApproved, reviewStatusPending)
+		for i, id := range part {
+			placeholders[i] = "?"
+			args = append(args, id)
+		}
+		res, err := tx.ExecContext(ctx,
+			`UPDATE articles SET review_status = ? WHERE review_status = ? AND id IN (`+
+				strings.Join(placeholders, ",")+`)`, args...)
+		if err != nil {
+			return 0, fmt.Errorf("approve articles: %w", err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return 0, err
+		}
+		approved += n
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("commit approve articles: %w", err)
+	}
+	return approved, nil
 }
 
 // AddSource 手动加源（F-08 B-08-03；表单无**文章 tag**，但可带博客自填分类）。

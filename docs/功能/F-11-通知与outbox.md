@@ -1,4 +1,4 @@
-# F-11 通知与 outbox v0.1
+# F-11 通知与 outbox v0.2
 
 > **上游依据**：《需求文档 v0.2》F-4.5 / F-6.4 / 第 8 节第 5 项 / 5；《技术选型 v0.2》2.5 / 2.6；《项目结构设计 v0.2》6 / 7 / 8 / 12
 > **下游依赖**：X-02（`notification_outbox`）、X-03（日志）、X-05（邮件通道凭据与配置键）、F-04（魔法链接）
@@ -11,7 +11,7 @@
 
 **一句话**：所有站内提示与关键节点邮件都先写 `notification_outbox`，由 `serve` 进程内的后台 worker 异步发送；`crawl` 只入队、绝不发信。
 
-**做**：站内提示；关键节点邮件（魔法链接、认领结果、审核结果、源异常与恢复）；outbox 入队、重试、退避、失败留痕；发送成功后的保留策略。
+**做**：站内提示；关键节点邮件（魔法链接、认领结果、审核结果、源异常与恢复）；outbox 入队、重试、退避、失败留痕；发送成功后的保留策略。v0.2 起同一套 outbox / worker 也承担 F-15 的「访客 → 站方邮箱」反馈投递（`kind=bug_report`、`channel=email`），不新增发信通路。
 
 **明确不做**：
 
@@ -60,10 +60,10 @@
 | 字段 | 类型 | 来源 | 校验 / 归一 | 入库 | 说明 |
 | --- | --- | --- | --- | --- | --- |
 | `id` | TEXT | 系统 | 主键 | 是 | 幂等键为 `(kind, ref_id, recipient)` |
-| `kind` | TEXT | 调用方 | 枚举：`magic_link` / `claim_result` / `submission_result` / `source_unhealthy` / `source_recovered` | 是 | 决定模板 |
+| `kind` | TEXT | 调用方 | 枚举：`magic_link` / `claim_result` / `submission_result` / `source_unhealthy` / `source_recovered` / `bug_report`（0020 新增；前五种是「站方 → 用户」，`bug_report` 方向相反，是「访客 → 站方邮箱」，见 F-15） | 是 | 决定模板 |
 | `ref_id` | TEXT NULL | 调用方 | 关联业务实体 id | 是 | 排障与幂等 |
 | `recipient` | TEXT | F-04 / 业务 | `user:<id>` 或 `email:<小写地址>`，幂等键；日志脱敏 | 是 | 发送时按前缀解析 |
-| `payload` | JSON | 调用方 | **不含正文、不含 token 明文**（唯一登记例外：`magic_link` **绑定**凭证的 `link` 必须携带一次性 token，否则邮件无法投递；登录凭证只含派生 `code`，F-04 v0.5） | 是 | 模板变量 |
+| `payload` | JSON | 调用方 | **不含正文、不含 token 明文**（登记例外：`magic_link` **绑定**凭证的 `link` 必须携带一次性 token，否则邮件无法投递；登录凭证只含派生 `code`，F-04 v0.5。**第二个例外**：`bug_report` 的 `content` / `contact` / `page_url` / `user_agent` 必须进 payload，否则邮件没有正文可发，见 F-15 §4） | 是 | 模板变量 |
 | `channel` | TEXT | 系统 | `inbox` / `email` / `both` | 是 | 需求 8 第 5 项 |
 | `status` | TEXT | 状态机 | 见第 5 节 | 是 | — |
 | `attempts` / `next_retry_at` | INT / TS | worker | 退避策略见 X-05 配置键 | 是 | — |
@@ -215,4 +215,4 @@ Then   403，B 的通知状态不变
 
 **未决问题**：Q-09（邮件通道与 SPF/DKIM 配置）。详见 `docs/README.md` 第 7 节。
 
-**变更记录**：v0.1 初稿 · 2026-11-13 · 依据四份 v0.2 定稿总纲。
+**变更记录**：v0.1 初稿 · 2026-11-13 · 依据四份 v0.2 定稿总纲。｜ **v0.2 · 2026-11-17 · F-15 问题反馈接入**：§1「做」补一句「同一套 outbox / worker 也承担访客反馈投递」；§4 `kind` 枚举补 `bug_report`（0020 新增，方向与既有五种相反：访客 → 站方邮箱）；`payload` 的登记例外由「唯一（`magic_link` 绑定 link）」改为「两个」——新增 `bug_report` 的正文 / 联系方式 / 页面地址 / UA 必须进 payload，否则邮件无正文可发（F-15 §4）。outbox 状态机、重试、保留与 worker 口径一字未改；`notifications` 仍只写 `user:` 收件人，反馈不产生站内提示。

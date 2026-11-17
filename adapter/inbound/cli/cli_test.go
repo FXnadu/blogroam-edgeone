@@ -468,7 +468,7 @@ func TestVerifyBackupOK(t *testing.T) {
 		"== verify-backup",
 		"PRAGMA integrity_check = ok",
 		"PRAGMA foreign_key_check = 0 处异常",
-		"schema_migrations.MAX(version) = 18", // 0018：入驻归属验证（submissions 重建表）
+		"schema_migrations.MAX(version) = 20", // 0020：outbox 允许 bug_report（F-15）
 		"blogs", "articles", "users", "sessions",
 		"行数=",
 		"数据读回样例",

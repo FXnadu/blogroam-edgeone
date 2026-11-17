@@ -2,8 +2,9 @@
 
 这是本项目**唯一一套用于生产**的部署配置。它解决上线审计里发现的三个问题：
 仓库里没有生产 Caddyfile、两套同名 systemd unit 配置互相冲突且都未定稿、
-生产 env 文件没有模板。本目录只新增文件，**不改动** `deploy/` 与 `deploy/systemd/`
-下的既有文件，本地联调继续用原来的配置。
+生产 env 文件没有模板。本目录是生产唯一口径；本地联调继续用原来的
+`deploy/Caddyfile` 与 `deploy/local-dev.sh`。`deploy/blogfeed-crawl.service` 的
+oneshot 重启语义已与生产版同步修正。
 
 ## 1. 三套配置的关系（重要）
 
@@ -26,13 +27,21 @@
 | 位置 | 占位 | 换成 |
 | --- | --- | --- |
 | `env.example` → `/etc/blogroam.env` | `OAUTH_CLIENT_ID/SECRET` | 生产 GitHub OAuth App 凭据（回调逐字匹配） |
-| 同上 | `SMTP_HOST/USERNAME/PASSWORD/FROM` | 465 隐式 SSL 的真实发信凭据 |
-| 构建脚本 | `PUBLIC_CONTACT_EMAIL` | 条款 / 隐私页唯一联系邮箱（真实可收信） |
+| 同上 | `SMTP_HOST/USERNAME/PASSWORD/FROM` | 465 隐式 SSL 的真实发信凭据（生产缺任一直接拒绝启动） |
 | DNS | — | `blogroam.sumora.cn` A/AAAA 指向本机；发信域 SPF / DKIM / DMARC |
 | GitHub OAuth App | — | Homepage / callback 必须与上表域名逐字一致（外部系统，脚本改不到） |
 
+> 联系邮箱已固定为 `hello@blogroam.com`（`web/src/lib/legal.ts`），不再需要构建期注入；
+> `build-release.sh` 会拒绝其他值，并校验产物里确实出现该地址。后端的反馈收件人
+> `FEEDBACK_TO_EMAIL` 默认同址，一般无需在 `/etc/blogroam.env` 里另设。
+
+`env.example` 的 `APP_ENV=production` 不要改成 `development`。生产模式启动时会校验
+`PUBLIC_BASE_URL`、OAuth 三项、`COOKIE_SECURE` 与 SMTP，缺任一直接拒绝启动；只有
+`development` 才豁免校验并允许日志邮件模式。
+
 替换后用 `bash deploy/production/check-config.sh /etc/blogroam.env blogroam.sumora.cn`
-自检，避免域名三处不一致导致登录回调失败。
+自检，避免域名三处不一致导致登录回调失败。后续每次发布 `deploy/release.sh` 都会在停
+服务前自动执行同一脚本，配置不合格不会动当前版本。
 
 **不要**把本地 `.env.local`（含明文凭据）上传或打进产物。生产凭据只放 `/etc/blogroam.env`，
 权限 `0640 root:blogroam`，`blogroam` 组可读是因为 `BLOGROAM_CONFIG` 会让应用自己再读一次。
@@ -59,6 +68,7 @@ sudo chown -R blogroam:blogroam /opt/blogroam
 
 # 3) 生产配置
 sudo cp deploy/production/env.example /etc/blogroam.env   # 然后填真实值
+# 确认 APP_ENV=production；缺 SMTP / OAuth / PUBLIC_BASE_URL 时 serve 会拒绝启动。
 sudo chown root:blogroam /etc/blogroam.env && sudo chmod 0640 /etc/blogroam.env
 
 # 4) Caddy（caddy 用户需能绑定 80/443，发行版包已配好 cap_net_bind_service）
@@ -78,13 +88,18 @@ sudo systemctl enable --now blogfeed-serve.service
 sudo systemctl enable --now blogfeed-crawl.timer
 sudo systemctl enable --now blogfeed-backup.timer
 # crawl / backup 两个 service 是 Type=oneshot，由 timer 触发，不要 enable。
+# 两者都不设 Restart；单轮失败由下一轮 timer + backlog 补抓（systemd < 254 不接受
+# Type=oneshot + Restart=on-failure，会拒绝启动）。
 
-# 6) 配置自检（域名一致性 / 占位残留 / 凭据缺失 / 产物齐备）
+# 6) 首次安装的配置自检（域名一致性 / 占位残留 / 凭据缺失 / 产物齐备）。
+# 后续 release.sh 会自动执行；首次安装仍需手动跑一次。
 CHECK_ARTIFACTS=1 bash deploy/production/check-config.sh /etc/blogroam.env blogroam.sumora.cn
 ```
 
 发布与回滚继续用 `deploy/release.sh` / `deploy/rollback.sh`（脚本默认路径与本套一致：
 `/usr/local/bin/blogfeed`、`/opt/blogroam`、`/etc/blogroam.env`、健康检查 `127.0.0.1:8090`）。
+`release.sh` 默认找同目录下的 `production/check-config.sh`；若服务器上只上传了
+`release.sh`，请一并上传该脚本，或用 `CHECK_CONFIG=/path/to/check-config.sh` 指定。
 
 ## 4. 装完当场验证
 
@@ -95,7 +110,13 @@ curl -fsS -o /dev/null -w '%{http_code}\n' https://blogroam.sumora.cn/mock/feed.
 curl -sS -o /dev/null -w '%{http_code}\n' https://blogroam.sumora.cn/no-such-page      # 404（站点 404 页）
 curl -sS https://blogroam.sumora.cn/no-such-page | grep -q '这个地址没有内容'          # 404 响应体正确
 curl -sS -o /dev/null -w '%{http_code}\n' https://blogroam.sumora.cn/terms/            # 200（多页目录未被误判）
-journalctl -u blogfeed-serve -n 50 --no-pager   # 无 panic / 无 config.Load 报错
+# 传输压缩与缓存头（1000 人同时在线时决定带宽，X-05 §2.1）。
+# 注意用 GET + -D - 看响应头：HEAD（curl -I）不带响应体，Caddy 不会给它加
+# Content-Encoding，用 -I 检查压缩会得到假阴性（本机 caddy v2.11 实测）。
+curl -fsS -o /dev/null -D - -H 'Accept-Encoding: gzip' https://blogroam.sumora.cn/ | grep -i 'content-encoding: gzip'
+asset=$(curl -fsS https://blogroam.sumora.cn/ | grep -o '/_astro/[^"]*\.js' | head -1)
+curl -fsSI "https://blogroam.sumora.cn$asset" | grep -i 'cache-control: public'   # 静态资源 immutable 长缓存（这条 HEAD 可以，Cache-Control 与 body 无关）
+journalctl -u blogfeed-serve -n 50 --no-pager   # 无 panic / 无 validate config 报错
 systemctl list-timers blogfeed-crawl.timer blogfeed-backup.timer
 sudo -u blogroam /usr/local/bin/blogfeed migrate status      # 库落后于二进制时列出待应用迁移并以 1 退出（X-05 §6）
 sudo -u blogroam bash /opt/blogroam/deploy/backup.sh          # 生成快照
@@ -114,6 +135,9 @@ sudo -u blogroam bash /opt/blogroam/deploy/restore-check.sh <快照路径>
   每日 03:10 备份都是文档给定或合理假定值，需在 2C2G 真机跑一轮后调整。
 - **可观测**：`/healthz` 目前只返回状态、不查库；结构化日志能定位抓取失败、
   认证失败与 outbox 发送失败，但线上复核仍需按 `docs/验收/上线检查单.md` 逐条留痕。
+- **证书监控**：Caddyfile 里的 `email` 只作为 ACME 账户联系方式，Caddy 不会在续期
+  失败时主动告警；Let's Encrypt 也已停止证书到期提醒邮件。请用外部监控检查证书
+  剩余天数，并关注 `journalctl -u caddy` 的续期失败日志，不要依赖 `email` 通知。
 - **XFF 口径（Caddy v2.11.9 实测，2026-11-15）**：默认 `reverse_proxy` 就会把伪造的
   `X-Forwarded-For` / `X-Forwarded-Proto` 覆盖为真实 TCP 对端与 scheme（伪造
   `6.6.6.6` / `https` 时上游收到 `127.0.0.1` / `http`）。配置里仍显式写了 `header_up`，
@@ -137,14 +161,14 @@ sudo -u blogroam bash /opt/blogroam/deploy/restore-check.sh <快照路径>
 
 能销账（本地可交付）：正式域名落地与切换清单、生产 Caddy 站点配置、生产 env 模板、
 一套定稿且含备份的 systemd 编排、Linux `CGO_ENABLED=0` 单二进制构建产物与留痕、
-联系邮箱与站点地址的构建期强制注入、`/mock/*.json` 对外屏蔽、XFF 伪造防护、
+联系邮箱与站点地址的构建期校验、`/mock/*.json` 对外屏蔽、XFF 伪造防护、
 发布产物独立 outDir（不受并行构建覆盖）、配置自检脚本、站点 404 页与正确的 404 状态码。
 
 **已实测（2026-11-15）**：生产 Caddyfile 经 Caddy v2.11.9 `fmt` / `validate` 通过，
 环境变量切到 `blogroam.com` 也通过；`check-config.sh` 正向 1 例 + 负向 2 例；
 用真实发布包 + 生产等价 Caddy 配置起本机反代，17 页静态站各页 title 正确（当时基线；2026-11-16 `/ops` 并入 `/admin` 后构建为 18 页，含跳转别名）、
 `/healthz` 与 `/api/v1/feed`、`/api/v1/blogs` 均 200、`/mock/*` 404、安全响应头齐备、
-canonical 与 sitemap 均为 `https://blogroam.sumora.cn`、法务页邮箱为注入值、
+canonical 与 sitemap 均为 `https://blogroam.sumora.cn`、法务页邮箱为 `hello@blogroam.com`、
 管理端「加载更多」进入产物。发布脚本 `SCRIPT_EXIT=0`，占位邮箱 0 处。
 
 **补充实测（2026-11-15 晚，本机 Caddy v2.11.9 + 等价配置）**：两份 Caddyfile 经
@@ -153,8 +177,8 @@ canonical 与 sitemap 均为 `https://blogroam.sumora.cn`、法务页邮箱为�
 站点 404 页，`/404.html` 直访 200，`/api/*` 上游 404 仍原样返回 JSON。
 
 仍需真实环境（本套不能替代）：域名与证书签发、OAuth App 与 SMTP 凭据注入及真实投递、
-systemd 首次安装与 timer 触发、生产数据量恢复演练、发布/回滚实跑、P95 / 1000 源一轮 /
-连续两周无 OOM 压测、106 条 UC 与上线检查单逐条留痕。
+证书到期/续期失败监控、systemd 首次安装与 timer 触发、生产数据量恢复演练、发布/回滚实跑、
+P95 / 1000 源一轮 / 连续两周无 OOM 压测、106 条 UC 与上线检查单逐条留痕。
 
 ## 7. 切换域名到 blogroam.com
 
@@ -174,7 +198,9 @@ systemd 首次安装与 timer 触发、生产数据量恢复演练、发布/回�
    `Caddyfile` 的默认值并**提交**，否则下次部署会把旧域名装回去。
 3. **自检**：`bash deploy/production/check-config.sh /etc/blogroam.env blogroam.com`
 4. **生效**：`sudo systemctl daemon-reload && sudo systemctl reload caddy`（Caddy 自动为
-   新域名签发证书）；再 `sudo systemctl restart blogfeed-serve` 让新的 TrustedOrigins 生效。
+   新域名签发证书）。Caddyfile 不要写 `admin off`：reload 依赖默认的本机
+   `127.0.0.1:2019` admin 端点。再 `sudo systemctl restart blogfeed-serve` 让新的
+   TrustedOrigins 生效（生产启动会重新做配置校验）。
 5. **过渡期保留旧域名 301**：主站块此时已是新域名，在 Caddyfile 另加一段
    `blogroam.sumora.cn { redir https://blogroam.com{uri} permanent }`；旧域名证书继续续期，
    直到流量切完。注意两段站点块不能同名。

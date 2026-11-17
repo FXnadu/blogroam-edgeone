@@ -220,6 +220,22 @@ export const CLAIM_METHOD_TEXT: Record<ClaimMethod, string> = {
     '在博客首页 HTML 中加入包含验证码的内容，例如在 head 区域放一个 content 值为验证码的 meta 标签（示例见下方）。',
 };
 
+/** 验证方式的短标签：入驻面板按钮与管理端审核留痕共用，不在各处各拼一份。 */
+export const CLAIM_METHOD_LABEL: Record<ClaimMethod, string> = {
+  rss_challenge: 'RSS 文章',
+  meta_tag: '首页 meta 标签',
+};
+
+/**
+ * 放置示例：认领（F-05）与入驻（F-06）共用同一判定口径，示例也必须只有一份。
+ * 渲染前整段 escapeHtml——验证码由服务端生成，仍按不可信数据处理。
+ */
+export function challengeExample(method: ClaimMethod, challenge: string): string {
+  return method === 'meta_tag'
+    ? `<meta name="blogroam-verify" content="${challenge}">`
+    : `文章标题示例：随笔一篇 ${challenge}`;
+}
+
 /** 认领状态的中文文案（F-05 §5）。 */
 export function claimStatusText(status: ClaimStatus): string {
   switch (status) {

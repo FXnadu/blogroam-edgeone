@@ -38,6 +38,7 @@ import (
 	"blogroam/core/usecase/claim"
 	"blogroam/core/usecase/directory"
 	"blogroam/core/usecase/feed"
+	"blogroam/core/usecase/feedback"
 	"blogroam/core/usecase/follow"
 	"blogroam/core/usecase/health"
 	"blogroam/core/usecase/notify"
@@ -59,6 +60,12 @@ func RunServe() error {
 	cfg, err := config.Load()
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
+	}
+	// 生产模式启动前校验必填项：PUBLIC_BASE_URL / OAuth 三项 / COOKIE_SECURE / SMTP。
+	// development 由 APP_ENV=development 显式豁免；配错时宁可起不来，也不要带着
+	// 收不到验证码或回调地址错误的配置上线。
+	if err := cfg.Validate(); err != nil {
+		return fmt.Errorf("validate config: %w", err)
 	}
 	logger := log.New("serve", cfg.LogLevel)
 	slog.SetDefault(logger)
@@ -144,6 +151,10 @@ func RunServe() error {
 	// 用例注入同一个 repo；写操作在仓储层收敛到同一对 SetState / ClearState。
 	followUC := follow.New(repo, follow.Config{MaxFollowing: cfg.FollowMaxCount})
 	blocksUC := relation.New(repo, relation.Config{MaxBlocked: cfg.BlockMaxCount})
+	// F-15 问题反馈：不建业务表，一条反馈 = 一条 kind=bug_report 的 outbox，
+	// 由下方 worker 投到站方邮箱（FEEDBACK_TO_EMAIL）。入队仍只走 notifyUC
+	// （结构 §8：用例不碰 SMTP）。
+	feedbackUC := feedback.New(notifyUC, cfg.FeedbackTo, idgen.New, clk)
 	// T-4.4：认领定期复查。调度只在常驻的 serve 进程注册（与发信 worker 同
 	// 模式），crawl 是一次性抓取进程、不持有认领用例，结构与 F-09 不冲突。
 	claimReviewer := claim.NewReviewer(claimStore, probe, notifyUC, clk).
@@ -175,10 +186,12 @@ func RunServe() error {
 	// ---- T-2.4：后台发信 worker（只在 serve 注册；crawl 不注入 Notifier）。
 	// Q-09 落地（2026-11-14）：SMTP 凭据齐备（SMTP_HOST/USERNAME/PASSWORD）即走
 	// 真实发信（wneessen/go-mail，选型 2.5；user:<id> 收件人经 accountStore
-	// 解析邮箱，纯 GitHub 账号自动跳过邮件、站内提示照常）；未配置时回落
-	// LogNotifier，本地开发不受影响。worker 与 port.Notifier 端口不动（F-11 §6）。
+	// 解析邮箱，纯 GitHub 账号自动跳过邮件、站内提示照常）。
+	// 生产模式未配置 SMTP 已在 Validate 阶段拒绝启动；这里仅 development 允许
+	// LogNotifier，且它会把消息返回为「未投递」，worker 不会记成 sent。
 	var notifier port.Notifier
-	if cfg.SmtpConfigured() {
+	switch {
+	case cfg.SmtpConfigured():
 		smtpNotifier, err := mail.NewSmtpNotifier(mail.SmtpOptions{
 			Host: cfg.SmtpHost, Port: cfg.SmtpPort,
 			Username: cfg.SmtpUsername, Password: cfg.SmtpPassword,
@@ -196,10 +209,14 @@ func RunServe() error {
 		}
 		logger.Info("mail_smtp_enabled", "feature", "F-11",
 			"host", cfg.SmtpHost, "port", cfg.SmtpPort, "from", fromAddr)
-	} else {
+	case cfg.IsProduction():
+		// 正常不会走到这里（Validate 已拦截）；保留兜底，防止将来改装配顺序
+		// 时又把生产环境的邮件静默降级成日志模式。
+		return errors.New("SMTP 未配置：生产模式必须设置 SMTP_HOST / SMTP_USERNAME / SMTP_PASSWORD")
+	default:
 		notifier = mail.NewLogNotifier(logger)
-		logger.Warn("mail_smtp_not_configured", "feature", "F-11",
-			"hint", "设置 SMTP_HOST / SMTP_USERNAME / SMTP_PASSWORD 启用真实发信")
+		logger.Warn("mail_log_mode_enabled", "feature", "F-11",
+			"hint", "APP_ENV=development 且未配置 SMTP：邮件不会真实投递，outbox 将记为未投递")
 	}
 	go mail.RunWorker(ctx, outbox, notifier, mail.WorkerOptions{
 		ScanInterval: cfg.OutboxScanInterval,
@@ -236,13 +253,16 @@ func RunServe() error {
 		Clock:       clk,
 		Follow:      followUC,
 		Blocks:      blocksUC,
-		// T-3.3 剩余 / X-04：三档限流 + 写操作同源校验。反代后浏览器
-		// Origin 是公共域名，故把 PUBLIC_BASE_URL 登记为额外可信来源。
+		Feedback:    feedbackUC,
+		// T-3.3 剩余 / X-04：四档限流 + 单 IP 总量闸（X-01 §3 v1.16）+ 写操作同源校验。
+		// 反代后浏览器 Origin 是公共域名，故把 PUBLIC_BASE_URL 登记为额外可信来源。
 		Security: httpapi.SecurityConfig{
 			Enabled:        true,
 			Strict:         cfg.RateLimitStrict,
+			Search:         cfg.RateLimitSearch,
 			Medium:         cfg.RateLimitMedium,
 			Loose:          cfg.RateLimitLoose,
+			IPAggregate:    cfg.RateLimitIPAggregate,
 			TrustedOrigins: []string{cfg.PublicBaseURL},
 		},
 	})

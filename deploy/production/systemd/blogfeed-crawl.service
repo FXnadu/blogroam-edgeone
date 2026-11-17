@@ -15,11 +15,9 @@ EnvironmentFile=-/etc/blogroam.env
 Environment=BLOGROAM_CONFIG=/etc/blogroam.env
 Environment=GOMEMLIMIT=400MiB
 ExecStart=/usr/local/bin/blogfeed crawl
-# T-2.14 要求两个 unit 都有 Restart；正常退出（0）不重启，单轮失败有限次重试，
-# 主要补抓仍靠下一轮 timer 与 backlog。Type=oneshot 的 Restart 需 systemd >= 254，
-# 旧版 systemd 请删掉这两行。
-Restart=on-failure
-RestartSec=5
+# 一次性进程不设 Restart：单轮失败由下一轮 timer 与 backlog 补抓。
+# Type=oneshot 在 systemd < 254（Debian 12 / Ubuntu 22.04）上不接受 Restart=on-failure，
+# 会直接拒绝启动；不要为了重试给本 unit 加 Restart。
 MemoryMax=512M
 StandardOutput=journal
 StandardError=journal

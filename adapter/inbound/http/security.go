@@ -1,6 +1,6 @@
 package httpapi
 
-// security.go 实现 X-01 §3 的三档限流与 X-04 S-04 的同源（CSRF）校验。
+// security.go 实现 X-01 §3 的四档限流与 X-04 S-04 的同源（CSRF）校验。
 // 两者都是入口层中间件，由组合根通过 Deps.Security 显式启用；骨架
 // New(Deps{}) 与单测保持零行为变化。
 
@@ -22,15 +22,17 @@ import (
 // Enabled=false 时两个中间件都不注册；阈值 ≤0 的档位回落到 X-01 §3 默认值。
 type SecurityConfig struct {
 	Enabled        bool
-	Strict         int      // 10 次/分：搜索、登录、提交
-	Medium         int      // 60 次/分：其余写端点、管理端
-	Loose          int      // 300 次/分：公开读
+	Strict         int      // 10 次/分：登录、提交、认证类
+	Search         int      // 60 次/分：公开搜索（LIKE 扫描，成本高于 feed）
+	Medium         int      // 120 次/分：其余写端点、管理端
+	Loose          int      // 1200 次/分：公开读
+	IPAggregate    int      // 12000 次/分：单 IP 总量（跨端点，v1.16）
 	TrustedOrigins []string // 反代场景下额外可信的 host（如 PUBLIC_BASE_URL）
 }
 
-// DefaultSecurityConfig 与 X-01 §3 冻结表一致。
+// DefaultSecurityConfig 与 X-01 §3（v1.16）一致。
 func DefaultSecurityConfig() SecurityConfig {
-	return SecurityConfig{Enabled: true, Strict: 10, Medium: 60, Loose: 300}
+	return SecurityConfig{Enabled: true, Strict: 10, Search: 60, Medium: 120, Loose: 1200, IPAggregate: 12000}
 }
 
 func (c *SecurityConfig) normalize() {
@@ -38,11 +40,17 @@ func (c *SecurityConfig) normalize() {
 	if c.Strict <= 0 {
 		c.Strict = d.Strict
 	}
+	if c.Search <= 0 {
+		c.Search = d.Search
+	}
 	if c.Medium <= 0 {
 		c.Medium = d.Medium
 	}
 	if c.Loose <= 0 {
 		c.Loose = d.Loose
+	}
+	if c.IPAggregate <= 0 {
+		c.IPAggregate = d.IPAggregate
 	}
 }
 
@@ -94,18 +102,23 @@ func (l *rateLimiter) allow(key string, limit int, window time.Duration) bool {
 // securityClass 按 X-01 §3 给请求分档。
 func (s *server) securityClass(r *http.Request) (class string, limit int) {
 	p := r.URL.Path
-	strict := p == "/api/v1/search" ||
-		p == "/api/v1/auth/magic-link" ||
+	strict := p == "/api/v1/auth/magic-link" ||
 		p == "/api/v1/auth/magic-link/verify-code" || // F-04 v0.4 验证码登录（X-01 §3 严格档）
 		p == "/api/v1/auth/password/login" || // F-04 v0.6 密码登录（严格档压制爆破）
 		p == "/api/v1/auth/password" || // F-04 v0.6 改密（防会话被盗后爆破旧密码）
 		p == "/api/v1/auth/email/change/code" || // F-04 v0.11 换绑：向旧邮箱发码
 		p == "/api/v1/auth/email/change" || // F-04 v0.11 换绑：校验旧密码 / 验证码
 		(strings.HasPrefix(p, "/api/v1/auth/") && strings.HasSuffix(p, "/verify")) ||
-		p == "/api/v1/submissions" || strings.HasPrefix(p, "/api/v1/submissions/")
+		p == "/api/v1/submissions" || strings.HasPrefix(p, "/api/v1/submissions/") ||
+		// F-15 匿名反馈：无登录门槛，严格档是它唯一的灌水成本（X-01 §3）。
+		p == "/api/v1/feedback"
 	switch {
 	case strict:
 		return "strict", s.deps.Security.Strict
+	case p == "/api/v1/search":
+		// 公开搜索独立成档（v1.15）：它是公开读、但单次 LIKE 扫描成本高，
+		// 既不该拿公开读的 1200/分，也不该跟登录共用 10/分会误伤 CGNAT 后的读者。
+		return "search", s.deps.Security.Search
 	case isWriteMethod(r.Method) || strings.HasPrefix(p, "/api/v1/admin"):
 		return "medium", s.deps.Security.Medium
 	default:
@@ -121,6 +134,15 @@ func isWriteMethod(m string) bool {
 	return false
 }
 
+// rateLimit 只保护 /api/v1/*；静态与 SSR 页由站点自身的最简限流承接。
+//
+// v1.16 起判两道桶（X-01 §3）：先按**单 IP 总量**判，再按 **IP + 具体路径**的分端点桶判。
+// 顺序是有意的——总量闸必须对全部 /api/v1 请求计数，包括随后被分端点桶拒掉的那些，
+// 否则「每换一个路径就多领一份配额」的扫描方能在总量维度上隐身。
+//
+// 实测依据（2026-11-17 本机）：同一 IP 打 1500 个不同 /api/v1/blogs/{id} 一条 429 都没有
+// （每路径各领 1200/分）；而 1000 人 NAT 的同步首屏实测 4003 次/分（4 个端点各 1000 次）
+// 零 429——每端点 1000 次在宽松档 1200 内，总量 4003 离 12000 还有约 3 倍余量。
 func (s *server) rateLimit(next http.Handler) http.Handler {
 	lim := newRateLimiter()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -128,21 +150,35 @@ func (s *server) rateLimit(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		ip := clientIP(r)
+		if !lim.allow(ipTotalKey(ip), s.deps.Security.IPAggregate, time.Minute) {
+			s.rejectRateLimited(w, r, "E-90-03", "ip_total", s.deps.Security.IPAggregate, ip)
+			return
+		}
 		class, limit := s.securityClass(r)
-		// 只按 IP + 端点计数，不带 cookie / 用户标识（X-01 §3）。
-		key := clientIP(r) + "|" + r.URL.Path
-		if !lim.allow(key, limit, time.Minute) {
-			w.Header().Set("Retry-After", "60")
-			code := rateLimitErrorCode(r.URL.Path)
-			logger().Warn("rate_limit_exceeded", "feature", "X-04",
-				"class", class, "limit", limit, "ip_hash", ipFingerprint(clientIP(r)),
-				"path", r.URL.Path, "request_id", requestIDOf(r))
-			writeError(w, r, http.StatusTooManyRequests, code,
-				"请求过于频繁，请稍后再试", map[string]any{"class": class, "limit": limit})
+		// 分端点桶只按 IP + 端点计数，不带 cookie / 用户标识（X-01 §3）。
+		if !lim.allow(ip+"|"+r.URL.Path, limit, time.Minute) {
+			s.rejectRateLimited(w, r, rateLimitErrorCode(r.URL.Path), class, limit, ip)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// ipTotalKey 是单 IP 总量桶的 key。前缀 "total:" 不会与分端点 key 相撞：
+// 客户端地址串（IPv4 数字/点、IPv6 十六进制/冒号）不可能以 't' 或 'o' 开头。
+func ipTotalKey(ip string) string { return "total:" + ip }
+
+// rejectRateLimited 是两道桶共用的拒绝出口：Retry-After、日志与响应结构一致，
+// 只有 class 与错误码不同（ip_total = 单 IP 总量闸，走横切 E-90-03；
+// 分端点档沿用各档已登记的编号）。
+func (s *server) rejectRateLimited(w http.ResponseWriter, r *http.Request, code, class string, limit int, ip string) {
+	w.Header().Set("Retry-After", "60")
+	logger().Warn("rate_limit_exceeded", "feature", "X-04",
+		"class", class, "limit", limit, "ip_hash", ipFingerprint(ip),
+		"path", r.URL.Path, "request_id", requestIDOf(r))
+	writeError(w, r, http.StatusTooManyRequests, code,
+		"请求过于频繁，请稍后再试", map[string]any{"class": class, "limit": limit})
 }
 
 // rateLimitErrorCode 用已有编号优先：搜索限流在 F-02 已定 E-02-06，

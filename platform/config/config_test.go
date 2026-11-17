@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"strings"
 	"testing"
 	"time"
 )
@@ -71,5 +72,81 @@ func TestLoadNewKeys(t *testing.T) {
 	}
 	if c.AllowedPorts != nil {
 		t.Fatalf("含非法项的 ALLOWED_PORTS 应回落 nil（rss 侧取默认），得到 %v", c.AllowedPorts)
+	}
+}
+
+// TestFeedbackToDefault 锁定「本站唯一联系邮箱」的后端默认值；前端同址常量在
+// web/src/lib/legal.ts，两边一起改。
+func TestFeedbackToDefault(t *testing.T) {
+	t.Setenv("BLOGROAM_CONFIG", "")
+	t.Setenv("FEEDBACK_TO_EMAIL", "")
+	c, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if c.FeedbackTo != "hello@blogroam.com" {
+		t.Fatalf("FEEDBACK_TO_EMAIL 默认值 = %q，want hello@blogroam.com", c.FeedbackTo)
+	}
+}
+
+// TestValidate 覆盖生产启动校验：production 缺任一必填项都拒绝启动；
+// development 显式豁免；非法 APP_ENV 不被当成 development 放行。
+func TestValidate(t *testing.T) {
+	valid := func() *Config {
+		return &Config{
+			AppEnv:            AppEnvProduction,
+			PublicBaseURL:     "https://blogroam.sumora.cn",
+			OAuthClientID:     "client-id",
+			OAuthClientSecret: "client-secret",
+			OAuthRedirectURI:  "https://blogroam.sumora.cn/api/v1/auth/github/callback",
+			CookieSecure:      true,
+			SmtpHost:          "smtp.qq.com",
+			SmtpUsername:      "me@qq.com",
+			SmtpPassword:      "auth-code",
+			FeedbackTo:        DefaultFeedbackTo,
+		}
+	}
+
+	if err := valid().Validate(); err != nil {
+		t.Fatalf("完整生产配置应通过，得到 %v", err)
+	}
+
+	cases := []struct {
+		name   string
+		mutate func(*Config)
+		want   string
+	}{
+		{"缺 PUBLIC_BASE_URL", func(c *Config) { c.PublicBaseURL = "" }, "PUBLIC_BASE_URL"},
+		{"PUBLIC_BASE_URL 非 https", func(c *Config) { c.PublicBaseURL = "http://blogroam.sumora.cn" }, "PUBLIC_BASE_URL"},
+		{"PUBLIC_BASE_URL 尾斜杠", func(c *Config) { c.PublicBaseURL += "/" }, "PUBLIC_BASE_URL"},
+		{"OAuth 缺一项", func(c *Config) { c.OAuthClientSecret = "" }, "OAUTH_CLIENT_SECRET"},
+		{"OAuth 回调非 https", func(c *Config) { c.OAuthRedirectURI = "http://x/cb" }, "OAUTH_REDIRECT_URI"},
+		{"OAuth 回调不在 PUBLIC_BASE_URL 下", func(c *Config) {
+			c.OAuthRedirectURI = "https://blogroam.com/api/v1/auth/github/callback"
+		}, "OAUTH_REDIRECT_URI"},
+		{"COOKIE_SECURE=false", func(c *Config) { c.CookieSecure = false }, "COOKIE_SECURE"},
+		{"缺 SMTP", func(c *Config) { c.SmtpPassword = "" }, "SMTP"},
+		{"反馈收件邮箱非法", func(c *Config) { c.FeedbackTo = "not-an-email" }, "FEEDBACK_TO_EMAIL"},
+	}
+	for _, tc := range cases {
+		c := valid()
+		tc.mutate(c)
+		err := c.Validate()
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s：应报含 %q 的错误，得到 %v", tc.name, tc.want, err)
+		}
+	}
+
+	// development 是显式开关：本地 http + 未配 SMTP 都允许启动。
+	dev := &Config{AppEnv: AppEnvDevelopment}
+	if err := dev.Validate(); err != nil {
+		t.Fatalf("development 应豁免生产校验，得到 %v", err)
+	}
+
+	// 拼写错误不能绕过校验。
+	bad := valid()
+	bad.AppEnv = "productionn"
+	if err := bad.Validate(); err == nil || !strings.Contains(err.Error(), "APP_ENV") {
+		t.Fatalf("非法 APP_ENV 应被拒绝，得到 %v", err)
 	}
 }

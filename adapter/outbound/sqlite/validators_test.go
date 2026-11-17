@@ -75,18 +75,18 @@ func TestFeedValidatorsMigrationReversible(t *testing.T) {
 	if err != nil {
 		t.Fatalf("migrate down: %v", err)
 	}
-	// 0018 加入后，回滚到版本 2 会依次降 0018 / 0017 / ... / 0003（共 16 个）。
-	if len(rolled) != 16 || rolled[0] != 18 || rolled[1] != 17 || rolled[2] != 16 ||
-		rolled[3] != 15 || rolled[4] != 14 || rolled[5] != 13 || rolled[6] != 12 ||
-		rolled[7] != 11 || rolled[8] != 10 || rolled[9] != 9 || rolled[10] != 8 ||
-		rolled[11] != 7 || rolled[12] != 6 || rolled[13] != 5 || rolled[14] != 4 ||
-		rolled[15] != 3 {
-		t.Fatalf("应回滚 0018..0003，实际 %v", rolled)
+	// 0020 加入后，回滚到版本 2 会依次降 0020 / 0019 / ... / 0003（共 18 个）。
+	if len(rolled) != 18 || rolled[0] != 20 || rolled[1] != 19 || rolled[2] != 18 || rolled[3] != 17 ||
+		rolled[4] != 16 || rolled[5] != 15 || rolled[6] != 14 || rolled[7] != 13 ||
+		rolled[8] != 12 || rolled[9] != 11 || rolled[10] != 10 || rolled[11] != 9 ||
+		rolled[12] != 8 || rolled[13] != 7 || rolled[14] != 6 || rolled[15] != 5 ||
+		rolled[16] != 4 || rolled[17] != 3 {
+		t.Fatalf("应回滚 0020..0003，实际 %v", rolled)
 	}
 	if hasColumn(t, db, "etag") || hasColumn(t, db, "last_modified") {
 		t.Fatal("down 未移除验证器列")
 	}
-	if applied, err := db.MigrateUp(ctx, dir); err != nil || len(applied) != 16 {
+	if applied, err := db.MigrateUp(ctx, dir); err != nil || len(applied) != 18 {
 		t.Fatalf("重复 up 不幂等: %v %v", applied, err)
 	}
 }

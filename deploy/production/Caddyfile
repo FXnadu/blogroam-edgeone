@@ -15,9 +15,12 @@
 #     故 index.html 直接在 web/ 下，没有再套一层 dist；改路径要同步改下面 root）；
 #   - Go serve 监听 127.0.0.1:8090；若改 HTTP_PORT，同步改下面两处 reverse_proxy 端口。
 {
-	# 默认开启自动 HTTPS。需要 ACME 到期通知时取消注释并注入环境变量：
+	# 默认开启自动 HTTPS。admin 端点保持默认的本机 127.0.0.1:2019：
+	# caddy reload / systemctl reload caddy 依赖它热加载配置；写 admin off 会让 reload 失败。
+	#
+	# email 只作为 ACME 账户联系方式，Caddy 不会在续期失败时主动告警；
+	# Let's Encrypt 也已停止证书到期提醒邮件。证书有效期请用外部监控检查。
 	# email {$ACME_EMAIL}
-	admin off
 }
 
 {$BLOGROAM_DOMAIN:blogroam.sumora.cn} {
@@ -29,6 +32,15 @@
 		}
 		format json
 	}
+
+	# 传输压缩（v1.14，2026-11-17 按「1000 人同时打开」复核补上）：
+	# 本站静态产物只有 HTML/CSS/JS/SVG/JSON，全部可压缩；头像等图片来自外部域名，
+	# 不经过这里，所以直接开全量压缩，不需要按 Content-Type 排除。
+	# 实测（2026-11-17，本机 caddy v2.11.9 + astro build 产物，curl 逐文件累加）：
+	#   首页首屏 wire 80.8KB → 压缩后 23.4KB（3.5x）；
+	#   /_astro 整目录 197KB → 63KB；重复访问时静态只剩 304（HTML 协商缓存）。
+	# 1000 人同时打开 = 约 79MB → 约 23MB，是带宽而不是 CPU 的差别。
+	encode zstd gzip
 
 	# 安全响应头。HSTS 只在本站点（自动 HTTPS）下发，勿在 http 本地联调版复制。
 	header {
@@ -46,6 +58,22 @@
 		Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: http:; connect-src 'self'; font-src 'self' data:; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
 		-Server
 	}
+
+	# 缓存策略（v1.14，2026-11-17）。两条必须用互斥的 matcher：Caddy 的
+	# 多条 header 指令对同一字段是「后写覆盖」，若写成默认 no-cache + 精确
+	# 覆盖，实测（Caddy v2.11）静态资源仍会被默认那条覆盖回 no-cache。
+	#
+	# 1) 默认协商缓存：HTML 与 /api JSON 不按启发式规则长期缓存，发版后不会
+	#    看到旧页面、读者不会看到过期信息流；带 ETag/Last-Modified 的 304 仍比
+	#    重新下载便宜。
+	@notStaticAssets not path /_astro/*
+	header @notStaticAssets Cache-Control "no-cache"
+
+	# 2) Astro 产物文件名带内容 hash（/_astro/*.js|css），内容变则文件名变，
+	#    因此可长缓存：重复访问与 1000 人同时打开时，静态资源只剩首次下载。
+	#    该目录下没有无 hash 的文件，整目录 immutable 是安全的；换构建工具或
+	#    改 assets 目录名时要同步改这里。
+	header /_astro/* Cache-Control "public, max-age=31536000, immutable"
 
 	# web/public/mock/*.json 会被 astro build 原样复制进 dist，生产不对外。
 	# 前端默认也不请求（PUBLIC_USE_MOCK 默认关闭），这里再挡一层。

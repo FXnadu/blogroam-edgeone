@@ -1,0 +1,222 @@
+---
+import Layout from '../layouts/Layout.astro';
+import FeedbackIsland from '../components/FeedbackIsland.astro';
+import { CONTACT_EMAIL } from '../lib/legal';
+---
+
+<Layout
+  title="问题反馈 | 博客漫游"
+  description="博客漫游的问题反馈：提交功能异常、文章收录、账号与登录或其他问题。匿名可提，提交后通过邮件送达站方；也可以直接发邮件到 hello@blogroam.com。"
+>
+  <header class="hero hero--compact">
+    <h1>问题<em>反馈</em></h1>
+    <p class="hero-lede">
+      遇到报错、文章收录不对或账号问题，可以在下面直接说。<strong>不需要登录</strong>；反馈会经邮件送到站方邮箱，留了联系邮箱才方便回信。
+    </p>
+  </header>
+
+  <noscript>
+    <div class="state state--error fb-noscript">
+      <span class="state-icon state-icon--alert" aria-hidden="true"></span>
+      <p>
+        反馈表单需要启用 JavaScript 才能提交。也可以直接发邮件到
+        <a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>，附上页面地址与复现步骤。
+      </p>
+    </div>
+  </noscript>
+
+  <div class="feedback-layout">
+    <div class="feedback-main">
+      <FeedbackIsland />
+    </div>
+
+    <aside class="feedback-side" aria-label="其他联系与反馈建议">
+      <section class="feedback-side-card" aria-labelledby="feedback-mail-title">
+        <h2 class="feedback-side-title" id="feedback-mail-title">直接发邮件</h2>
+        <p class="feedback-side-copy">
+          不想填表，或者表单暂时不可用，用这个地址一样能联系到站方：
+        </p>
+        <a class="feedback-mail" href={`mailto:${CONTACT_EMAIL}`}>
+          <span class="feedback-mail-icon" aria-hidden="true">
+            <svg
+              viewBox="0 0 24 24"
+              width="16"
+              height="16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              focusable="false"
+            >
+              <rect x="3" y="5" width="18" height="14" rx="2.5"></rect>
+              <path d="m3.5 7 8.5 6 8.5-6"></path>
+            </svg>
+          </span>
+          <span class="feedback-mail-address">{CONTACT_EMAIL}</span>
+        </a>
+        <p class="feedback-side-note">
+          条款、隐私政策与账号绑定说明里的联系方式也是这个地址。
+        </p>
+      </section>
+
+      <section class="feedback-side-card" aria-labelledby="feedback-tips-title">
+        <h2 class="feedback-side-title" id="feedback-tips-title">写清楚这几点</h2>
+        <ul class="feedback-side-list">
+          <li>出问题的<strong>页面地址</strong>，以及你当时在做什么；</li>
+          <li>浏览器或设备（例如手机 Chrome、桌面 Edge）；</li>
+          <li>能不能稳定复现，刷新或换设备后是否还出现；</li>
+          <li>你期望看到的结果，和实际看到的结果。</li>
+        </ul>
+      </section>
+
+      <section class="feedback-side-card" aria-labelledby="feedback-process-title">
+        <h2 class="feedback-side-title" id="feedback-process-title">处理方式</h2>
+        <p class="feedback-side-copy">
+          反馈不会出现在站内，也不会进入读者通知列表。通常几天内会有人查看；留了邮箱的会尽量回信，匿名反馈同样会处理，只是没法追问细节。
+        </p>
+        <p class="feedback-side-note">
+          涉及个人信息、账号注销或下架请求，也请用登录邮箱或博客上公开的邮箱发信，便于核对身份。
+        </p>
+      </section>
+    </aside>
+  </div>
+</Layout>
+
+<style>
+  .feedback-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(260px, 0.85fr);
+    gap: 32px 34px;
+    align-items: start;
+    max-width: 980px;
+  }
+
+  .feedback-main {
+    min-width: 0;
+  }
+
+  .feedback-side {
+    display: grid;
+    gap: 16px;
+  }
+
+  .feedback-side-card {
+    padding: 18px 20px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+  }
+
+  .feedback-side-title {
+    margin: 0;
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    line-height: 1.5;
+  }
+
+  .feedback-side-copy {
+    margin: 8px 0 0;
+    color: var(--ink-soft);
+    font-size: 13px;
+    line-height: 1.75;
+    text-wrap: pretty;
+  }
+
+  .feedback-mail {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface);
+    color: var(--accent-text);
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+
+  .feedback-mail:hover {
+    border-color: var(--line-strong);
+    background: var(--accent-wash);
+  }
+
+  .feedback-mail-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    background: var(--accent-wash);
+    color: var(--accent-text);
+  }
+
+  .feedback-mail-address {
+    min-width: 0;
+    font-family: var(--font-mono);
+    font-size: 13.5px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+
+  .feedback-side-list {
+    margin: 10px 0 0;
+    padding-left: 1.15em;
+    color: var(--ink-soft);
+    font-size: 13px;
+    line-height: 1.8;
+  }
+
+  .feedback-side-list strong {
+    color: var(--ink);
+    font-weight: 600;
+  }
+
+  .feedback-side-note {
+    margin: 10px 0 0;
+    color: var(--ink-mute);
+    font-size: 12px;
+    line-height: 1.7;
+    text-wrap: pretty;
+  }
+
+  .fb-noscript {
+    max-width: 720px;
+    margin-bottom: 24px;
+  }
+
+  .fb-noscript p {
+    max-width: 46ch;
+  }
+
+  @media (max-width: 900px) {
+    .feedback-layout {
+      grid-template-columns: minmax(0, 1fr);
+      max-width: 720px;
+    }
+
+    .feedback-side {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .feedback-side-card:first-child {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .feedback-side {
+      grid-template-columns: 1fr;
+    }
+
+    .feedback-side-card:first-child {
+      grid-column: auto;
+    }
+  }
+</style>

@@ -1,8 +1,6 @@
 ---
 import Layout from '../layouts/Layout.astro';
-
-/** 关于页的联系邮箱就写死这个真实地址，不跟随构建期的占位值回落。 */
-const CONTACT_EMAIL = 'hello@blogroam.com';
+import { CONTACT_EMAIL } from '../lib/legal';
 ---
 
 <Layout
@@ -24,7 +22,7 @@ const CONTACT_EMAIL = 'hello@blogroam.com';
     <section aria-labelledby="about-inclusion">
       <h2 id="about-inclusion" class="section-title">收录方式</h2>
       <p class="about-body">
-        收录有两种方式：由本站管理员人工挑选添加，博客页标注<strong>「系统订阅」</strong>；或由博主本人申请加入，通过自动检查与人工审核后收录，标注<strong>「已认证」</strong>。两条路进的是同一条信息流，取舍标准也一样，只是来源不同。
+        收录有两种方式：由本站管理员人工挑选添加，博客页标注<strong>「系统订阅」</strong>；或由博主本人申请加入，验证过博客归属并通过自动检查与人工审核后收录，标注<strong>「已认证」</strong>。两条路进的是同一条信息流，取舍标准也一样，只是来源不同。
       </p>
     </section>
 
@@ -87,7 +85,7 @@ const CONTACT_EMAIL = 'hello@blogroam.com';
     <section aria-labelledby="about-criteria">
       <h2 id="about-criteria" class="section-title">什么样的博客会被收录</h2>
       <p class="about-body">
-        选择「申请加入」时，系统会先自动检查：站点可访问、feed 可解析、至少能解析出 1 篇文章。通过后再进入<strong>人工审核</strong>，标准如下；被拒绝会给出原因，可以修改后重新提交。审核通过即视为该博客已认领，博客页会标注「已认证」。由管理员人工挑选添加的「系统订阅」博客不经过申请流程，但同样按下面的标准取舍。
+        选择「申请加入」时，系统会先自动检查：站点可访问、feed 可解析、至少能解析出 1 篇文章。通过后由申请人验证<strong>博客归属</strong>：在自己站点的 RSS 文章标题里、或首页 HTML 的 meta 标签里放一串系统签发的验证码，由系统现场抓取比对——这一步只认服务端抓到的内容，申请人自己声明「已验证」不作数。归属验证通过后才进入<strong>人工审核</strong>，标准如下；被拒绝会给出原因，可以修改后重新提交。审核通过即视为该博客已认领，博客页会标注「已认证」。由管理员人工挑选添加的「系统订阅」博客不经过申请流程，但同样按下面的标准取舍。
       </p>
       <ul class="about-bullets">
         <li>独立博客，内容以原创为主；</li>
@@ -117,8 +115,8 @@ const CONTACT_EMAIL = 'hello@blogroam.com';
           <dd>登录用的邮箱等信息只用于登录和必要通知，不对外展示。</dd>
         </div>
         <div class="about-row">
-          <dt>认领要验证归属</dt>
-          <dd>已在收录池里的博客，博主可通过发布含验证码的 RSS 文章或添加首页 Meta 标签来证明归属，避免被冒领。申请入驻时的「已认证」只表示审核通过，不等于做过这一步归属验证。</dd>
+          <dt>认领与入驻都验证归属</dt>
+          <dd>已在收录池里的博客，博主可通过发布含验证码的 RSS 文章或添加首页 Meta 标签来证明归属，避免被冒领。申请入驻走的是同一套验证，验不过就进不了人工审核，所以标注「已认证」的博客在收录当时都验证过归属；此后归属长期校验不到会解除认领状态，但来源标识不变。</dd>
         </div>
       </dl>
     </section>
@@ -133,13 +131,14 @@ const CONTACT_EMAIL = 'hello@blogroam.com';
         <li><a href="/submit">提交博客 / 入驻</a></li>
         <li><a href="/login">博主登录 / 认领</a></li>
         <li><a href="/account">管理我的博客</a></li>
+        <li><a href="/feedback">问题反馈</a></li>
       </ul>
     </section>
 
     <section aria-labelledby="about-contact">
       <h2 id="about-contact" class="section-title">联系</h2>
       <p class="about-body">
-        部分作者是被「系统订阅」收录的，事先并不知情。如果不想出现在这里，或希望删掉已抓取的文章，发一封邮件说明博客地址即可，不需要注册账号。
+        部分作者是被「系统订阅」收录的，事先并不知情。如果不想出现在这里，或希望删掉已抓取的文章，发一封邮件说明博客地址即可，不需要注册账号；遇到报错或收录问题，也可以直接走<a href="/feedback">问题反馈</a>。
       </p>
       <a class="about-mail" href={`mailto:${CONTACT_EMAIL}`}>
         <span class="about-mail-icon" aria-hidden="true">
@@ -208,6 +207,20 @@ const CONTACT_EMAIL = 'hello@blogroam.com';
   .about-body strong {
     color: var(--ink);
     font-weight: 600;
+  }
+
+  /* 正文里的站内链接：全局 a 无下划线，连续段落里必须补回可见提示。 */
+  .about-body a {
+    color: var(--accent-text);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+    text-decoration-color: color-mix(in oklab, var(--accent-text) 45%, transparent);
+    transition: text-decoration-color 0.15s ease;
+  }
+
+  .about-body a:hover {
+    text-decoration-color: var(--accent-text);
   }
 
   .about-rows {

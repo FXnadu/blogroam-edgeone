@@ -942,7 +942,108 @@ body.console-surface .state:not(.state--error) .state-icon {
   margin-top: 12px;
 }
 
-/* 7.5 工作台窄屏：统计条 2×2 → 单列，表单单列。 */
+/* 7.5 文章审核：开关行 + 紧凑待审清单 + 批量操作条。 */
+.admin-review-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+
+.admin-review-hint {
+  margin: 0 0 14px;
+  color: var(--ink-mute);
+  font-size: 12.5px;
+  line-height: 1.7;
+}
+
+.admin-review-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--c-curve-card);
+  background: var(--surface);
+}
+
+.admin-review-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 16px;
+}
+
+.admin-review-item + .admin-review-item {
+  border-top: 1px solid var(--line);
+}
+
+.admin-review-empty {
+  padding: 18px 16px;
+  color: var(--ink-mute);
+  font-size: 13px;
+  text-align: center;
+}
+
+.admin-review-check {
+  flex: 0 0 auto;
+  width: 15px;
+  height: 15px;
+  margin: 3px 0 0;
+  accent-color: var(--accent);
+}
+
+.admin-review-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.admin-review-title {
+  color: var(--ink);
+  font-size: 14px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+a.admin-review-title:hover {
+  text-decoration: underline;
+}
+
+.admin-review-meta {
+  color: var(--ink-mute);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.admin-review-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.admin-review-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-mute);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.admin-review-all input {
+  width: 15px;
+  height: 15px;
+  accent-color: var(--accent);
+}
+
+/* 7.6 工作台窄屏：统计条 2×2 → 单列，表单单列。 */
 @media (max-width: 900px) {
   .admin-stat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));

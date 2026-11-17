@@ -117,6 +117,19 @@ func TestRenderMessage(t *testing.T) {
 			wantBody: []string{"已恢复抓取", "https://x.io/feed"},
 		},
 		{
+			name:     "bug_report（F-15：访客 → 站方邮箱，正文含用户原文）",
+			kind:     model.OutboxKindBugReport,
+			payload:  `{"feedback_id":"01FB1","category":"bug","category_label":"功能异常","content":"点关注没反应","contact":"A@B.com","page_url":"https://x.io/following","user_agent":"Go-http-client/1.1","created_at":1763300000}`,
+			wantSubj: "博客漫游 · 问题反馈 · 功能异常 #01FB1",
+			wantBody: []string{"编号：01FB1", "类别：功能异常", "点关注没反应", "A@B.com", "https://x.io/following", "Go-http-client/1.1"},
+		},
+		{
+			name:     "bug_report 选填项留空走占位文案",
+			kind:     model.OutboxKindBugReport,
+			payload:  `{"feedback_id":"01FB2","category_label":"其他","content":"随便说说","created_at":0}`,
+			wantBody: []string{"未留（匿名反馈）", "未填", "提交时间：未知"},
+		},
+		{
 			name:    "未知 kind",
 			kind:    model.OutboxKind("future_kind"),
 			payload: `{}`,

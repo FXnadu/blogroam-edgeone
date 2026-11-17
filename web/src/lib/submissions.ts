@@ -9,16 +9,36 @@
  *   由博主填写、管理员审核时可改，与文章派生 tag 是两套数据，互不覆盖。
  * - 错误体遵循 X-03：{ error: { code, message, request_id } }，统一解析并抛出
  *   携带 HTTP 状态与 code 的 SubmissionError（对齐 lib/auth.ts、lib/admin.ts）。
+ * - 自动检查通过后停在 `pending_ownership`（S-06-5）：必须用 issueOwnership 拿到
+ *   验证码、按方式放到自己站点上，再由 verifyOwnership 让服务端现场抓取判定，
+ *   命中才进人工队列。校验请求不带任何「已验证」声明（F-06 §7 / X-04）。
+ * - `challenge` 只在申请人本人的面板里展示，不写 localStorage；刷新后用
+ *   `GET /api/v1/submissions/{id}` 取回。管理员视角的后端响应里没有这个字段。
  * - 离线 mock 模式不伪造申请数据：该模式下 auth.me() 恒为未登录（见 auth.ts），
  *   页面停在「需要登录」提示，不会发起写请求。
  */
+
+import { CLAIM_METHOD_TEXT, type ClaimMethod } from './claims.ts';
 
 const BASE = '/api/v1/submissions';
 
 /* ------------------------------- 响应类型 -------------------------------- */
 
-/** F-06 §5 落库枚举。 */
-export type SubmissionStatus = 'draft' | 'pending_review' | 'approved' | 'rejected';
+/** F-06 §5 落库枚举；pending_ownership = 自动检查已过、归属尚未验证（S-06-5）。 */
+export type SubmissionStatus =
+  | 'draft'
+  | 'pending_ownership'
+  | 'pending_review'
+  | 'approved'
+  | 'rejected';
+
+/**
+ * 归属验证方式（F-06 §7）：与 F-05 认领同一枚举、同一判定口径，
+ * 文案因此单点在 lib/claims.ts，不在此重写一份。
+ */
+export type OwnershipMethod = ClaimMethod;
+
+export const OWNERSHIP_METHOD_TEXT = CLAIM_METHOD_TEXT;
 
 /** 自动检查三项结果（core/usecase/submission.CheckResult 的 snake_case JSON）。 */
 export interface CheckResult {
@@ -54,6 +74,31 @@ export interface SubmissionItem {
   auto_check_result?: CheckResult | string;
   reject_reason?: string;
   created_at: string;
+  /** 归属验证留痕（F-06 §7）：方式与时间是审核判据，对申请人本人可见。 */
+  ownership_method?: OwnershipMethod;
+  /** 一次性归属凭证，仅本人可见（C-10 / X-04 S-02），不写 localStorage。 */
+  challenge?: string;
+  ownership_verified_at?: string;
+}
+
+/** POST /submissions/{id}/ownership 的响应体。 */
+export interface IssuedOwnership {
+  id: string;
+  status: SubmissionStatus;
+  ownership_method: OwnershipMethod;
+  challenge: string;
+  /** 后端给的两方式总说明；前端按所选 method 只显示一种，故不直接展示。 */
+  instructions: string;
+}
+
+/** POST /submissions/{id}/ownership/verify 的响应体。 */
+export interface VerifiedOwnership {
+  id: string;
+  status: SubmissionStatus;
+  /** 本次服务端抓取是否命中；命中才进入人工队列。 */
+  verified: boolean;
+  ownership_method: OwnershipMethod;
+  ownership_verified_at: string | null;
 }
 
 /** POST /submissions 与 POST /submissions/{id}/resubmit 的响应体。 */
@@ -163,11 +208,36 @@ export function patchSubmission(
   });
 }
 
-/** POST /api/v1/submissions/{id}/resubmit → 重跑自动检查后回到待审。 */
+/** POST /api/v1/submissions/{id}/resubmit → 重跑自动检查后回到待验证归属。 */
 export function resubmitSubmission(id: string): Promise<SubmitResult> {
   return submissionFetch<SubmitResult>(`${BASE}/${encodeId(id)}/resubmit`, {
     method: 'POST',
   });
+}
+
+/**
+ * POST /api/v1/submissions/{id}/ownership → 签发 / 轮换一次性归属凭证。
+ * 同方式重复调用幂等（返回既有凭证），换方式则轮换。
+ */
+export function issueOwnership(
+  id: string,
+  method: OwnershipMethod = 'rss_challenge'
+): Promise<IssuedOwnership> {
+  return submissionFetch<IssuedOwnership>(`${BASE}/${encodeId(id)}/ownership`, {
+    method: 'POST',
+    body: JSON.stringify({ method }),
+  });
+}
+
+/**
+ * POST /api/v1/submissions/{id}/ownership/verify → 服务端现场抓取判定。
+ * 请求体一律为空：不得上报「已验证」，命中与否只由后端决定（F-06 §7 / X-04）。
+ */
+export function verifyOwnership(id: string): Promise<VerifiedOwnership> {
+  return submissionFetch<VerifiedOwnership>(
+    `${BASE}/${encodeId(id)}/ownership/verify`,
+    { method: 'POST' }
+  );
 }
 
 /* ------------------------------- 展示辅助 -------------------------------- */
@@ -177,6 +247,8 @@ export function statusText(status: SubmissionStatus): string {
   switch (status) {
     case 'draft':
       return '草稿 · 检查未通过';
+    case 'pending_ownership':
+      return '待验证博客归属';
     case 'pending_review':
       return '等待人工审核';
     case 'approved':

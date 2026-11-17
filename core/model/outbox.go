@@ -33,6 +33,10 @@ const (
 	OutboxKindSubmissionResult OutboxKind = "submission_result"
 	OutboxKindSourceUnhealthy  OutboxKind = "source_unhealthy"
 	OutboxKindSourceRecovered  OutboxKind = "source_recovered"
+	// OutboxKindBugReport 是访客问题反馈的站方投递（F-15）。前五种是「站方发给
+	// 用户」，这一种方向相反：收件人固定是站内邮箱（FEEDBACK_TO_EMAIL），
+	// payload 带用户自填正文，是唯一允许在 payload 里放用户原文的类型。
+	OutboxKindBugReport OutboxKind = "bug_report"
 )
 
 // OutboxChannel 枚举（需求第 8 节第 5 项：站内提示 + 关键节点邮件）。

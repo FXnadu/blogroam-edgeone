@@ -113,7 +113,7 @@ FROM user_blog_states f
 JOIN blogs b ON b.id = f.blog_id
 LEFT JOIN articles a ON a.id = (
     SELECT a2.id FROM articles a2
-    WHERE a2.blog_id = f.blog_id
+    WHERE a2.blog_id = f.blog_id AND a2.review_status = 'approved'
     ORDER BY a2.published_at DESC, a2.id DESC
     LIMIT 1
 )
@@ -187,7 +187,8 @@ func (r *Repository) FollowingArticles(ctx context.Context, userID model.UserID,
 FROM articles a
 JOIN user_blog_states f ON f.blog_id = a.blog_id AND f.user_id = ? AND f.state = 'following'
 JOIN blogs b ON b.id = a.blog_id
-WHERE b.status != 'offline' AND b.archived_at IS NULL`
+WHERE b.status != 'offline' AND b.archived_at IS NULL
+	AND a.review_status = 'approved'`
 	args := make([]any, 0, 5)
 	args = append(args, userID)
 	if q.BlogID != "" {

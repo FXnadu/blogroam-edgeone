@@ -103,7 +103,7 @@ func RunWorker(ctx context.Context, outbox OutboxConsumer, notifier port.Notifie
 	}
 }
 
-// send 处理一条记录：成功 → sent；失败 → 退避重试或置 failed。
+// send 处理一条记录：成功 → sent；日志模式未投递 → failed；失败 → 退避重试或置 failed。
 func send(ctx context.Context, outbox OutboxConsumer, notifier port.Notifier, m *model.OutboxMessage, opts *WorkerOptions, log *slog.Logger) {
 	if log == nil {
 		log = slog.Default()
@@ -118,6 +118,14 @@ func send(ctx context.Context, outbox OutboxConsumer, notifier port.Notifier, m 
 		}
 		log.Info("mailworker_sent", "feature", "F-11",
 			"outbox_id", m.ID, "kind", string(m.Kind), "channel", string(m.Channel))
+	case errors.Is(err, ErrLogOnlyNotDelivered):
+		// 日志模式不是成功投递：直接置 failed 终态，不重试，也不让 sent 计数虚高。
+		if err := outbox.MarkDead(ctx, m.ID, err, now); err != nil {
+			log.Error("mailworker_mark_dead_failed", "feature", "F-11",
+				"outbox_id", m.ID, "error", err.Error())
+		}
+		log.Error("mailworker_not_delivered", "feature", "F-11",
+			"outbox_id", m.ID, "kind", string(m.Kind), "reason", "log-only mode")
 	case errors.Is(err, context.Canceled):
 		return // 进程退出，记录留待下次扫描
 	default:

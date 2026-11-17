@@ -15,6 +15,7 @@ import (
 	"blogroam/core/usecase/claim"
 	"blogroam/core/usecase/directory"
 	"blogroam/core/usecase/feed"
+	"blogroam/core/usecase/feedback"
 	"blogroam/core/usecase/follow"
 	"blogroam/core/usecase/relation"
 	"blogroam/core/usecase/search"
@@ -48,7 +49,7 @@ type Deps struct {
 	// Account 是认证用例（F-04 / T-2.1~T-2.3）；nil = 骨架未装配，
 	// /api/v1/auth/* 仍返回 501 + task=T-2.1 占位（保持既有骨架契约）。
 	Account *account.UseCase
-	// Security 是 X-01 §3 三档限流与 X-04 S-04 同源校验的装配开关；
+	// Security 是 X-01 §3 四档限流与 X-04 S-04 同源校验的装配开关；
 	// 零值（Enabled=false）不注册中间件，骨架 / 单测保持原行为。
 	Security SecurityConfig
 
@@ -69,6 +70,9 @@ type Deps struct {
 	// /api/v1/blocks* 仍走 501 + task=T-8.1 占位，骨架口径不变。
 	// 与 Follow 共用同一仓储与同一张 user_blog_states（C-16）。
 	Blocks *relation.UseCase
+	// Feedback 是问题反馈用例（F-15）；nil = 未装配，/api/v1/feedback 仍走
+	// 501 + taskHints 占位，骨架 New(Deps{}) 口径不变。
+	Feedback *feedback.UseCase
 }
 
 // Options 是入口层的分页与长度约束（X-01 §3；组合根从 config 装配）。
@@ -84,7 +88,12 @@ func DefaultOptions() Options {
 	return Options{DefaultLimit: 30, MaxLimit: 100, MinQueryLen: 2, MaxQueryLen: 50}
 }
 
-type server struct{ deps Deps }
+type server struct {
+	deps Deps
+	// flights 合并同一 cache key 的并发未命中（F-12 v0.2）。nil 时退化为
+	// 每个请求各自回源，与 v0.1 行为一致（New 总会初始化）。
+	flights *flightGroup
+}
 
 // ---- 卡片投影 ----
 

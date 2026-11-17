@@ -24,7 +24,7 @@
 | `blogfeed-crawl.timer` | 每小时触发一轮 crawl |
 | `backup.sh` | 每日一致性快照 + 按保留天数清理 |
 | `restore-check.sh` | 恢复演练：校验指定快照 + 打印步骤与结论 |
-| `release.sh` | 发布：停服 → 备份 .prev → 替换 → migrate up → 启服 → 健康检查 |
+| `release.sh` | 发布：配置自检 → 停服 → 备份 .prev → 替换 → migrate up → 启服 → 健康检查 |
 | `rollback.sh` | 回滚：换回 .prev → migrate down → 启服 → 健康检查 |
 | `README.md` | 本文件 |
 
@@ -78,12 +78,14 @@ sudo install -m 0755 deploy/backup.sh deploy/restore-check.sh \
 # /etc/blogroam.env —— KEY=VALUE 每行一条，# 开头为注释
 DB_PATH=data/blogroam.db
 MIGRATIONS_DIR=migrations
+APP_ENV=production
 HTTP_PORT=8090
 LOG_LEVEL=info
 BACKUP_RETENTION_DAYS=7
 OAUTH_CLIENT_ID=replace-me
 OAUTH_CLIENT_SECRET=replace-me
-# 邮件通道（Q-09 落地）：三者齐备即真实发信，留空则只记日志（本地可用）
+# 邮件通道（Q-09 落地）：三者齐备即真实发信。生产缺任一拒绝启动；
+# 只有 APP_ENV=development 才允许日志模式（且 outbox 记 failed，不记 sent）。
 SMTP_HOST=smtp.example.com
 SMTP_PORT=465
 SMTP_USERNAME=replace-me
@@ -113,9 +115,12 @@ sudo systemctl enable --now blogfeed-crawl.timer
 ```
 
 - `blogfeed-crawl.service` 是 `Type=oneshot`，由 timer 的 `Unit=` 触发，**不要 enable**。
-- 两个 service 都设：`Restart=on-failure`、`RestartSec=5`、`MemoryMax=512M`、
-  `Environment=GOMEMLIMIT=400MiB`、`StandardOutput/StandardError=journal`（日志交 journald）。
-  `Type=oneshot` 的 `Restart` 需 systemd >= 254，旧版见该 unit 内注释。
+- 只有 `blogfeed-serve.service`（`Type=simple`）设 `Restart=on-failure`、`RestartSec=5`；
+  `blogfeed-crawl.service` 是 `Type=oneshot`，**不设 Restart**，单轮失败由下一轮 timer 与
+  backlog 补抓。`Type=oneshot` + `Restart=on-failure` 在 systemd < 254（Debian 12 /
+  Ubuntu 22.04）上会被拒绝启动。
+- 两个 service 都设：`MemoryMax=512M`、`Environment=GOMEMLIMIT=400MiB`、
+  `StandardOutput/StandardError=journal`（日志交 journald）。
 - 查看日志：`journalctl -u blogfeed-serve -f`、`journalctl -u blogfeed-crawl -f`。
 - 与 `deploy/systemd/` 已有 unit 的关系：那套是开发期版本（`GOMEMLIMIT=448MiB`、
   `OnCalendar=hourly`、`EnvironmentFile=-/opt/blogroam/blogroam.env` 等），同名 unit
@@ -189,9 +194,15 @@ sudo bash /opt/blogroam/deploy/release.sh /tmp/blogfeed.new
 sudo systemctl start blogfeed-crawl.timer         # 恢复抓取
 ```
 
-`release.sh <新二进制路径>` 内部流程：停 `blogfeed-serve` → 备份当前二进制为
-`/usr/local/bin/blogfeed.prev` → 替换新二进制 → `blogfeed migrate up` →
-启 `blogfeed-serve` → 校验 `/healthz` 与一次公开读 `/api/v1/feed`。任一步失败**只打印回滚
+`release.sh` 会在停服务前自动执行 `deploy/production/check-config.sh`（检查
+`/etc/blogroam.env`、域名一致性、占位残留、OAuth/SMTP 凭据与产物），配置不合格直接退出，
+当前版本继续提供服务。可用 `CHECK_CONFIG=/path/to/check-config.sh` 覆盖脚本路径，
+用 `BLOGROAM_DOMAIN=blogroam.com` 覆盖域名。
+
+`release.sh <新二进制路径>` 内部流程：执行 `check-config.sh`（失败即退出、旧服务不动）→
+停 `blogfeed-serve` → 备份当前二进制为 `/usr/local/bin/blogfeed.prev` → 替换新二进制 →
+`blogfeed migrate up` → 启 `blogfeed-serve` → 校验 `/healthz` 与一次公开读 `/api/v1/feed`。
+任一步失败**只打印回滚
 提示，不自动回滚**。发布后确认 `crawl_runs` 无 `running` 残留（X-02 C-12），并恢复 timer。
 
 回滚：

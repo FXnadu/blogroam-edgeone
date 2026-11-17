@@ -31,13 +31,14 @@ var taskHints = []struct {
 	{"/api/v1/notifications", "T-2.4"},
 	{"/api/v1/following", "T-7.1"},
 	{"/api/v1/blocks", "T-8.1"},
+	{"/api/v1/feedback", "T-9.1"},
 	{"/api/v1/admin", "T-5.1"},
 }
 
 // New 返回装配好的 HTTP Handler（T-3.1 / T-3.3 / T-3.4 读端点已接入；
 // 其余 /api/v1/* 端点仍为 501 占位，X-01 §2 契约冻结、实现逐步填充）。
 func New(deps Deps) http.Handler {
-	s := &server{deps: deps}
+	s := &server{deps: deps, flights: newFlightGroup()}
 	if deps.Options.DefaultLimit == 0 {
 		s.deps.Options = DefaultOptions()
 	}
@@ -147,6 +148,10 @@ func New(deps Deps) http.Handler {
 	if deps.Health != nil {
 		r.Patch("/api/v1/blogs/{id}/feed", s.handleChangeFeed)
 	}
+	// F-15 问题反馈：匿名可提（不 requireLogin），严格档限流见 security.go。
+	if deps.Feedback != nil {
+		r.Post("/api/v1/feedback", s.handleCreateFeedback)
+	}
 	if deps.Admin != nil {
 		r.Patch("/api/v1/blogs/{id}", s.handlePatchBlog)
 		r.Get("/api/v1/admin/stats", s.handleAdminStats)
@@ -156,6 +161,11 @@ func New(deps Deps) http.Handler {
 		r.Patch("/api/v1/admin/sources/{id}", s.handleAdminPatchSource)
 		r.Post("/api/v1/admin/sources/{id}/retry", s.handleAdminRetrySource)
 		r.Post("/api/v1/admin/sources/{id}/offline", s.handleAdminOfflineSource)
+		// 文章审核（迁移 0019）：全局开关 / 待审列表 / 批量通过。
+		r.Get("/api/v1/admin/settings/article-review", s.handleGetArticleReviewSetting)
+		r.Patch("/api/v1/admin/settings/article-review", s.handleSetArticleReviewSetting)
+		r.Get("/api/v1/admin/articles/pending", s.handleAdminPendingArticles)
+		r.Post("/api/v1/admin/articles/approve", s.handleAdminApproveArticles)
 	}
 
 	// 占位：其余冻结端点在实现合入前统一返回 501 + E-90-01。

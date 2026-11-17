@@ -3,12 +3,16 @@ package httpapi
 import (
 	"net/http"
 	"net/http/httptest"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
 // fakeCacheCounting 统计 Put/Get 次数的内存缓存（接口与 memory.Cache 同形）。
+// 加锁是为了并发未命中合并的单测（多个请求同时进中间件）。
 type fakeCacheCounting struct {
+	mu    sync.Mutex
 	store map[string]entry
 	puts  int
 	gets  int
@@ -21,6 +25,8 @@ type entry struct {
 }
 
 func (c *fakeCacheCounting) Get(key string) ([]byte, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.gets++
 	if e, ok := c.store[key]; ok && time.Now().After(e.stamp) {
 		delete(c.store, key)
@@ -31,11 +37,15 @@ func (c *fakeCacheCounting) Get(key string) ([]byte, bool) {
 }
 
 func (c *fakeCacheCounting) Put(key string, body []byte, tags []string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.puts++
 	c.store[key] = entry{body: body, tags: tags, stamp: time.Now().Add(time.Minute)}
 }
 
 func (c *fakeCacheCounting) invalidateAll() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	n := len(c.store)
 	c.store = map[string]entry{}
 	return n
@@ -142,6 +152,85 @@ func TestCacheKeyAndTagsUseBlogTag(t *testing.T) {
 	tags := cacheTags(r)
 	if !hasPrefix(tags, "blog_tag:Go") || !hasPrefix(tags, "tag:RSS") {
 		t.Fatalf("cacheTags = %v, want blog_tag 与文章 tag", tags)
+	}
+}
+
+func TestCacheMiddlewareCoalescesConcurrentMisses(t *testing.T) {
+	cache := &fakeCacheCounting{store: map[string]entry{}}
+	var calls int32
+	stub := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&calls, 1)
+		// 制造并发窗口：让其余请求都先在 flight 上等待，再返回。
+		time.Sleep(100 * time.Millisecond)
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"items":[]}`))
+	})
+	s := &server{deps: Deps{Cache: cache}, flights: newFlightGroup()}
+	ts := httptest.NewServer(s.cacheMiddleware(stub))
+	defer ts.Close()
+
+	const n = 20
+	var wg sync.WaitGroup
+	wg.Add(n)
+	for i := 0; i < n; i++ {
+		go func() {
+			defer wg.Done()
+			resp, err := http.Get(ts.URL + "/api/v1/feed?limit=30")
+			if err != nil {
+				t.Errorf("get: %v", err)
+				return
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Errorf("status = %d, want 200", resp.StatusCode)
+			}
+		}()
+	}
+	wg.Wait()
+	if got := atomic.LoadInt32(&calls); got != 1 {
+		t.Fatalf("并发未命中回源次数 = %d, want 1（应合并为一次）", got)
+	}
+	if cache.puts != 1 {
+		t.Fatalf("puts = %d, want 1", cache.puts)
+	}
+}
+
+func TestCacheMiddlewareFailureNotCoalescedIntoCache(t *testing.T) {
+	cache := &fakeCacheCounting{store: map[string]entry{}}
+	var calls int32
+	stub := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&calls, 1)
+		time.Sleep(50 * time.Millisecond)
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	s := &server{deps: Deps{Cache: cache}, flights: newFlightGroup()}
+	ts := httptest.NewServer(s.cacheMiddleware(stub))
+	defer ts.Close()
+
+	const n = 10
+	var wg sync.WaitGroup
+	wg.Add(n)
+	for i := 0; i < n; i++ {
+		go func() {
+			defer wg.Done()
+			resp, err := http.Get(ts.URL + "/api/v1/feed?limit=30")
+			if err != nil {
+				t.Errorf("get: %v", err)
+				return
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusInternalServerError {
+				t.Errorf("status = %d, want 500", resp.StatusCode)
+			}
+		}()
+	}
+	wg.Wait()
+	if cache.puts != 0 {
+		t.Fatalf("非 200 响应不应进缓存，puts = %d", cache.puts)
+	}
+	if got := atomic.LoadInt32(&calls); got < 2 {
+		t.Fatalf("回源失败后等待者应各自重试，回源次数 = %d, want >= 2", got)
 	}
 }
 

@@ -2,6 +2,7 @@ package mail
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -10,13 +11,16 @@ import (
 	"blogroam/core/port"
 )
 
-// LogNotifier 是 port.Notifier 的日志实现：把「发送」记为结构化日志并视为
-// 成功（站内提示场景：notifications 表的展示由 F-11 的读端点负责，邮件通道
-// 待 Q-09 定案后替换为 SMTP / API provider 实现，不影响 worker 与调用方）。
+// ErrLogOnlyNotDelivered 表示当前是日志模式，消息没有真实投递。
+// worker 见到它会把 outbox 置为 failed（而非 sent），避免「队列显示成功、
+// 用户实际收不到」的静默降级。
+var ErrLogOnlyNotDelivered = errors.New("mail: log-only mode, message not delivered")
+
+// LogNotifier 是 port.Notifier 的本地开发实现：只记录一条结构化日志，
+// 并明确返回 ErrLogOnlyNotDelivered。它不再把「打印日志」当作发送成功。
 //
-// 意义：让 T-2.4 的结构闭环先行可验——serve 注册 worker、crawl 不注册、
-// outbox 状态机可测；换真实邮件通道时只换本包实现，端口与 worker 不动
-// （选型 2.5 / F-11 §6）。
+// 生产模式（APP_ENV=production）不会装配本实现：未配置 SMTP 时 serve 直接
+// 拒绝启动；只有 APP_ENV=development 才允许日志模式（F-11 §6）。
 type LogNotifier struct {
 	log *slog.Logger
 }
@@ -32,15 +36,15 @@ func NewLogNotifier(log *slog.Logger) *LogNotifier {
 	return &LogNotifier{log: log}
 }
 
-// Send 记录一条发送日志。recipient 按 F-11 §4 脱敏：邮箱只保留域名。
+// Send 记录一条「未投递」日志。recipient 按 F-11 §4 脱敏：邮箱只保留域名。
 func (n *LogNotifier) Send(_ context.Context, m *model.OutboxMessage) error {
 	if m == nil {
 		return fmt.Errorf("mail: send nil message")
 	}
-	n.log.Info("mail_log_send", "feature", "F-11",
+	n.log.Warn("mail_log_not_delivered", "feature", "F-11",
 		"outbox_id", m.ID, "kind", string(m.Kind),
 		"recipient", maskRecipient(m.Recipient), "channel", string(m.Channel))
-	return nil
+	return ErrLogOnlyNotDelivered
 }
 
 // maskRecipient 脱敏（X-04 / F-11 §9：邮箱不对外展示、日志脱敏）。

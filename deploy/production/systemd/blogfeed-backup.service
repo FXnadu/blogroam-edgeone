@@ -15,6 +15,11 @@ Group=blogroam
 WorkingDirectory=/opt/blogroam
 EnvironmentFile=-/etc/blogroam.env
 Environment=BLOGROAM_CONFIG=/etc/blogroam.env
+# 与 serve / crawl 同口径的内存上限：VACUUM INTO 期间被自己的 cgroup 杀掉，
+# 只损失这一次快照，总好过它把 serve 一起拖进全局 OOM。GOMEMLIMIT 略低于
+# MemoryMax，让 GC 先于 cgroup 生效。
+Environment=GOMEMLIMIT=400MiB
+MemoryMax=512M
 ExecStart=/usr/local/bin/blogfeed backup /var/backups/blogroam
 StandardOutput=journal
 StandardError=journal

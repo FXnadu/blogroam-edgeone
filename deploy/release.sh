@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # release.sh · 发布新二进制（X-05 §5 / T-5.3 / T-5.4）
 # 用法: release.sh <新二进制路径>
-# 流程: 停 serve -> 备份当前二进制为 .prev -> 替换新二进制 -> migrate up -> 启 serve -> 健康检查
+# 流程: 配置自检 -> 停 serve -> 备份当前二进制为 .prev -> 替换新二进制 -> migrate up -> 启 serve -> 健康检查
 # 任一步失败只打印回滚提示（不自动回滚），由运维执行 rollback.sh。
+# 配置自检在停服务前执行，失败时当前服务保持不动。
 # 注：cmd/admin 真实签名是 `<bin> <子命令>`，usage 里的 "admin" 只是命令组名、
 #     不是参数（脚本此前误加 admin 前缀，T-5.4 修复）。
-# 可覆盖: BLOGROAM_BIN / BLOGROAM_HOME / BLOGROAM_CONFIG / HTTP_PORT / SERVICE
+# 可覆盖: BLOGROAM_BIN / BLOGROAM_HOME / BLOGROAM_CONFIG / HTTP_PORT / SERVICE /
+#         CHECK_CONFIG / BLOGROAM_DOMAIN
 set -euo pipefail
 
 if [ "$#" -ne 1 ]; then
@@ -27,6 +29,20 @@ BLOGROAM_CONFIG="${BLOGROAM_CONFIG:-/etc/blogroam.env}"
 HTTP_PORT="${HTTP_PORT:-8090}"
 SERVICE="${SERVICE:-blogfeed-serve}"
 BASE_URL="http://127.0.0.1:${HTTP_PORT}"
+
+# 0) 配置自检：发布前自动执行 check-config.sh，不再依赖运维记得手动跑。
+# 必须放在停服务之前；配置不合格直接退出，旧版本继续提供服务。
+CHECK_CONFIG="${CHECK_CONFIG:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/production/check-config.sh}"
+if [ ! -f "$CHECK_CONFIG" ]; then
+  echo "错误：找不到配置自检脚本 $CHECK_CONFIG（发布包需包含 deploy/production/check-config.sh）" >&2
+  exit 1
+fi
+echo "== 配置自检：$CHECK_CONFIG =="
+if [ -n "${BLOGROAM_DOMAIN:-}" ]; then
+  bash "$CHECK_CONFIG" "$BLOGROAM_CONFIG" "$BLOGROAM_DOMAIN"
+else
+  bash "$CHECK_CONFIG" "$BLOGROAM_CONFIG"
+fi
 
 on_error() {
   echo "" >&2

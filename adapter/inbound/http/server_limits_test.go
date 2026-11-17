@@ -51,8 +51,8 @@ func TestSecurityHeadersOnEveryResponse(t *testing.T) {
 	for k, want := range map[string]string{
 		"X-Content-Type-Options": "nosniff",
 		"X-Frame-Options":        "DENY",
-		"Referrer-Policy":       "strict-origin-when-cross-origin",
-		"Permissions-Policy":    "camera=(), microphone=(), geolocation=()",
+		"Referrer-Policy":        "strict-origin-when-cross-origin",
+		"Permissions-Policy":     "camera=(), microphone=(), geolocation=()",
 	} {
 		if got := rec.Header().Get(k); got != want {
 			t.Errorf("%s = %q, want %q", k, got, want)
@@ -62,7 +62,7 @@ func TestSecurityHeadersOnEveryResponse(t *testing.T) {
 
 type alwaysHitCache struct{ body []byte }
 
-func (c *alwaysHitCache) Get(string) ([]byte, bool) { return c.body, true }
+func (c *alwaysHitCache) Get(string) ([]byte, bool)    { return c.body, true }
 func (c *alwaysHitCache) Put(string, []byte, []string) {}
 
 func TestCacheHitDeclaresVaryCookie(t *testing.T) {

@@ -41,6 +41,13 @@ type AdminStore interface {
 	SourceByID(ctx context.Context, id model.SourceID) (*model.Source, bool, error)
 	OwnerOf(ctx context.Context, id model.SourceID) (string, bool, error)
 	IDByFeedURL(ctx context.Context, feedURL string) (string, bool, error)
+
+	// 文章审核（迁移 0019）：全局开关 + 待审列表 + 批量通过。
+	ArticleReviewEnabled(ctx context.Context) (bool, error)
+	SetArticleReviewEnabled(ctx context.Context, enabled bool, now int64) error
+	ListPendingArticles(ctx context.Context, cursor string, limit int) ([]*model.Article, error)
+	ApproveArticles(ctx context.Context, ids []model.ArticleID) (int64, error)
+	NamesOf(ctx context.Context, ids []model.BlogID) (map[model.BlogID]string, error)
 }
 
 // HealthOps 是 health.UseCase 对入口层的窄视图（*health.UseCase 结构性满足）。
@@ -509,6 +516,130 @@ func (s *server) handleAdminOfflineSource(w http.ResponseWriter, r *http.Request
 		return
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})
+}
+
+// ---- 文章审核（迁移 0019）：全局开关 / 待审列表 / 批量通过 ----
+
+// GET /api/v1/admin/settings/article-review → { enabled }
+func (s *server) handleGetArticleReviewSetting(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
+	if s.deps.Admin == nil {
+		s.queryFailed(w, r, "E-90-02", errors.New("admin store 未装配"))
+		return
+	}
+	enabled, err := s.deps.Admin.ArticleReviewEnabled(r.Context())
+	if err != nil {
+		s.queryFailed(w, r, "E-90-02", err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"enabled": enabled})
+}
+
+// PATCH /api/v1/admin/settings/article-review body { enabled: bool }
+func (s *server) handleSetArticleReviewSetting(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
+	if s.deps.Admin == nil {
+		s.queryFailed(w, r, "E-90-02", errors.New("admin store 未装配"))
+		return
+	}
+	var body struct {
+		Enabled *bool `json:"enabled"`
+	}
+	decodeBody(r, &body)
+	if body.Enabled == nil {
+		writeError(w, r, http.StatusBadRequest, "E-08-02", "请提供 enabled 开关值", nil)
+		return
+	}
+	if err := s.deps.Admin.SetArticleReviewEnabled(r.Context(), *body.Enabled, s.nowUnix()); err != nil {
+		s.queryFailed(w, r, "E-90-02", err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"enabled": *body.Enabled})
+}
+
+// GET /api/v1/admin/articles/pending?cursor=&limit= → 待审文章一页
+type pendingArticleJSON struct {
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	URL         string `json:"url"`
+	BlogID      string `json:"blog_id"`
+	BlogName    string `json:"blog_name"`
+	PublishedAt string `json:"published_at"`
+}
+
+func (s *server) handleAdminPendingArticles(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
+	if s.deps.Admin == nil {
+		s.queryFailed(w, r, "E-90-02", errors.New("admin store 未装配"))
+		return
+	}
+	q := r.URL.Query()
+	limit := s.parseLimit(q.Get("limit"))
+	items, err := s.deps.Admin.ListPendingArticles(r.Context(), q.Get("cursor"), limit)
+	if err != nil {
+		s.queryFailed(w, r, "E-08-01", err)
+		return
+	}
+	blogIDs := make([]model.BlogID, 0, len(items))
+	for _, a := range items {
+		blogIDs = append(blogIDs, a.BlogID)
+	}
+	names, err := s.deps.Admin.NamesOf(r.Context(), blogIDs)
+	if err != nil {
+		s.queryFailed(w, r, "E-08-01", err)
+		return
+	}
+	out := make([]pendingArticleJSON, 0, len(items))
+	for _, a := range items {
+		out = append(out, pendingArticleJSON{
+			ID: a.ID.String(), Title: a.Title, URL: a.URL,
+			BlogID: a.BlogID.String(), BlogName: names[a.BlogID],
+			PublishedAt: iso(a.PublishedAt),
+		})
+	}
+	var next *string
+	if len(items) > 0 {
+		last := items[len(items)-1]
+		next = pageNext(len(items), limit, last.PublishedAt, last.ID.String())
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"items": out, "next_cursor": next})
+}
+
+// POST /api/v1/admin/articles/approve body { ids: string[] } → { approved: n }
+func (s *server) handleAdminApproveArticles(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAdmin(w, r); !ok {
+		return
+	}
+	if s.deps.Admin == nil {
+		s.queryFailed(w, r, "E-90-02", errors.New("admin store 未装配"))
+		return
+	}
+	var body struct {
+		IDs []string `json:"ids"`
+	}
+	decodeBody(r, &body)
+	ids := make([]model.ArticleID, 0, len(body.IDs))
+	for _, id := range body.IDs {
+		if v := strings.TrimSpace(id); v != "" {
+			ids = append(ids, model.ArticleID(v))
+		}
+	}
+	if len(ids) == 0 {
+		writeError(w, r, http.StatusBadRequest, "E-08-02", "请选择要通过的文章", nil)
+		return
+	}
+	approved, err := s.deps.Admin.ApproveArticles(r.Context(), ids)
+	if err != nil {
+		s.queryFailed(w, r, "E-08-01", err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"approved": approved})
 }
 
 // ---- PATCH /api/v1/blogs/{id}（F-03；名称/站点/简介 + 博客自填分类，不含文章 tag；仅认领人）----

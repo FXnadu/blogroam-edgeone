@@ -14,6 +14,7 @@ import (
 
 	"blogroam/core/model"
 	"blogroam/core/port"
+	applog "blogroam/platform/log"
 )
 
 // EmailResolver 把 user:<id> 收件人解析成邮箱地址（F-11 §4「发送时按前缀
@@ -260,6 +261,32 @@ Feed：%s
 Feed：%s
 
 —— 博客漫游 BlogRoam`, str("blog_name"), str("feed_url"))
+	case model.OutboxKindBugReport:
+		// F-15：方向与前五种相反——这封是「访客 → 站方邮箱」，收件人取
+		// FEEDBACK_TO_EMAIL。正文含用户自填原文，是 F-11 §4「payload 不含正文」
+		// 登记的例外之一；subject 只用服务端生成的编号与白名单类别标签，
+		// 用户文本一律不进头部（X-04 S-06）。
+		subject = "博客漫游 · 问题反馈 · " + str("category_label") + " #" + str("feedback_id")
+		body = fmt.Sprintf(`你收到这封邮件，是因为有人在「博客漫游」提交了问题反馈。
+
+编号：%s
+类别：%s
+提交时间：%s
+页面：%s
+联系方式：%s
+
+正文：
+%s
+
+浏览器：%s
+
+回信时请带上上面的编号，方便对上这条反馈。
+
+—— 博客漫游 BlogRoam`,
+			str("feedback_id"), str("category_label"), formatBeijing(vars["created_at"]),
+			orPlaceholder(str("page_url"), "未填"),
+			orPlaceholder(str("contact"), "未留（匿名反馈）"),
+			str("content"), orPlaceholder(str("user_agent"), "未知"))
 	default:
 		return "", "", fmt.Errorf("mail: unsupported outbox kind: %s", m.Kind)
 	}
@@ -278,4 +305,24 @@ func reasonLine(reason string) string {
 		return ""
 	}
 	return "原因：" + reason + "\n"
+}
+
+// orPlaceholder 给纯文本邮件里的选填字段一个兜底文案，避免出现空值行。
+func orPlaceholder(v, placeholder string) string {
+	if strings.TrimSpace(v) == "" {
+		return placeholder
+	}
+	return v
+}
+
+// formatBeijing 把 payload 里的 unix 秒渲染成北京时间（X-02 §1.2；时区口径
+// 取 platform/log.Beijing，与日志 ts、API 时间输出同源，不在本包再写一份）。
+// encoding/json 把数字解成 float64，这里按整数秒处理；缺失或为 0 时明确写
+// 「未知」，不拿 1970 冒充一个真实时间。
+func formatBeijing(v any) string {
+	sec, _ := v.(float64)
+	if sec <= 0 {
+		return "未知"
+	}
+	return time.Unix(int64(sec), 0).In(applog.Beijing()).Format("2006-01-02 15:04")
 }

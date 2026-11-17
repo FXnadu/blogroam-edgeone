@@ -9,6 +9,7 @@
 #
 # 退出码 0 = 全部自动检查通过；1 = 有阻塞项。GitHub OAuth App 设置、
 # DNS 解析、SPF/DKIM 属于外部系统，脚本只提示、不能代替人工确认。
+# 发布时由 deploy/release.sh 在停服前自动执行；首次安装仍需手动跑一次。
 
 set -uo pipefail
 
@@ -36,7 +37,7 @@ ok "env 文件可读"
 # 0640 / 0600 放行，0644 / 0666 一律判失败。
 env_mode=$(stat -c '%a' "$ENV_FILE" 2>/dev/null || stat -f '%Lp' "$ENV_FILE" 2>/dev/null || true)
 if [ -n "$env_mode" ] && [ $(( 8#$env_mode & 007 )) -ne 0 ]; then
-  bad "env 文件对其他用户可读可写（$env_mode），请执行：chmod 0640 $ENV_FILE && chown blogroam:blogroam $ENV_FILE"
+  bad "env 文件对其他用户可读可写（$env_mode），请执行：chmod 0640 $ENV_FILE && chown root:blogroam $ENV_FILE"
 else
   ok "env 文件权限收紧（${env_mode:-无法判定}）"
 fi
@@ -54,6 +55,10 @@ if [ -n "$leftovers" ]; then
 else
   ok "无 REPLACE_ME / example.* 占位残留"
 fi
+
+app_env=$(get APP_ENV)
+[ "$app_env" = "production" ] && ok "APP_ENV=production" \
+  || bad "APP_ENV 必须为 production，实际为 '${app_env:-<空>}'（development 会跳过生产启动校验）"
 
 expected_base="https://$DOMAIN"
 base=$(get PUBLIC_BASE_URL)
@@ -75,8 +80,16 @@ for key in OAUTH_CLIENT_ID OAUTH_CLIENT_SECRET SMTP_HOST SMTP_USERNAME SMTP_PASS
 done
 
 port=$(get SMTP_PORT)
-[ "${port:-465}" = "465" ] && ok "SMTP_PORT=465（隐式 SSL）" \
-  || warn "SMTP_PORT=${port:-465}：当前实现固定隐式 SSL，非 465 需先确认服务端支持"
+case "${port:-465}" in
+  465)
+    ok "SMTP_PORT=465（隐式 SSL）" ;;
+  # 587 / 25 / 2525 是 STARTTLS 或明文端口，而当前实现固定 WithSSL + AUTH LOGIN，
+  # 握手阶段就会失败，属于「配了但永远发不出去」，直接判阻塞。
+  587|25|2525)
+    bad "SMTP_PORT=$port 是 STARTTLS / 明文端口，当前实现固定隐式 SSL（WithSSL），发信必然失败" ;;
+  *)
+    warn "SMTP_PORT=$port：当前实现固定隐式 SSL，请确认服务端在该端口支持隐式 SSL" ;;
+esac
 
 if [ -r "$DROPIN" ]; then
   dropin_domain=$(grep -E '^[[:space:]]*Environment=BLOGROAM_DOMAIN=' "$DROPIN" | tail -1 | sed 's/.*=//' | tr -d '\r')
@@ -84,6 +97,37 @@ if [ -r "$DROPIN" ]; then
     || bad "Caddy drop-in 域名为 '${dropin_domain:-<空>}'，应为 $DOMAIN"
 else
   bad "Caddy drop-in 不存在或不可读：$DROPIN"
+fi
+
+# Caddyfile 的带宽三件套（X-05 §2.1，2026-11-17 按「1000 人同时打开」复核补的口径）。
+# 这三行没有任何测试覆盖，改坏只会在线上体现为带宽翻倍，所以在这里钉住：
+#   1) encode zstd gzip —— 静态产物与 JSON 全部压缩；
+#   2) 互斥 matcher 的 no-cache（HTML / API）；
+#   3) /_astro/* 的 immutable 长缓存。
+# 「默认 no-cache + 精确覆盖」的写法会让静态资源被后写的通用规则覆盖回 no-cache，
+# 因此第 2、3 条必须成对出现，只有一条同样判 FAIL。
+CADDYFILE="${BLOGROAM_CADDYFILE:-$ROOT/deploy/production/Caddyfile}"
+[ -r "$CADDYFILE" ] || CADDYFILE="$(cd "$(dirname "$0")" && pwd)/Caddyfile"
+if [ -r "$CADDYFILE" ]; then
+  grep -Fq 'encode zstd gzip' "$CADDYFILE" \
+    && ok "Caddyfile 开启传输压缩（encode zstd gzip）" \
+    || bad "Caddyfile 缺 encode zstd gzip：静态产物将以原始体积下发（$CADDYFILE）"
+  if grep -Fq 'Cache-Control "no-cache"' "$CADDYFILE" && grep -Fq 'Cache-Control "public, max-age=31536000, immutable"' "$CADDYFILE"; then
+    ok "Caddyfile 缓存头成对（no-cache + /_astro/* immutable）"
+  else
+    bad "Caddyfile 缓存头不成对：必须同时有 @notStaticAssets 的 no-cache 与 /_astro/* 的 immutable（$CADDYFILE）"
+  fi
+  if command -v caddy >/dev/null 2>&1; then
+    if caddy validate --config "$CADDYFILE" --adapter caddyfile >/dev/null 2>&1; then
+      ok "caddy validate 通过"
+    else
+      bad "caddy validate 失败，请执行：caddy validate --config $CADDYFILE"
+    fi
+  else
+    warn "本机没有 caddy，跳过 caddy validate（生产机应能跑）"
+  fi
+else
+  bad "Caddyfile 不存在或不可读：$CADDYFILE"
 fi
 
 if [ "${CHECK_ARTIFACTS:-0}" = "1" ]; then

@@ -145,7 +145,7 @@ func (r *Repository) BlogArticles(ctx context.Context, id model.BlogID, q direct
 	sqlBuf := `SELECT ` + articleCols + `
 FROM articles a
 JOIN blogs b ON b.id = a.blog_id
-WHERE a.blog_id = ? AND b.status != 'offline'`
+WHERE a.blog_id = ? AND b.status != 'offline' AND a.review_status = 'approved'`
 	args := make([]any, 0, 5)
 	args = append(args, id)
 	if at, curID, ok := port.DecodeCursor(q.Cursor); ok {
