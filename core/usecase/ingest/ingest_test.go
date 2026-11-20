@@ -3,6 +3,7 @@ package ingest
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -193,6 +194,96 @@ func TestIngestSourceEmptyFeedIsHealthy(t *testing.T) {
 	n, err := uc.IngestSource(context.Background(), src("s1"))
 	if err != nil || n != 0 {
 		t.Fatalf("empty feed: n=%d err=%v, want 0 nil", n, err)
+	}
+}
+
+// ---- 认领验证文章筛除（F-05 §4）----
+
+type fakeChallenges struct {
+	tokens map[string][]string
+	err    error
+	calls  []string
+}
+
+func (f *fakeChallenges) ListChallenges(_ context.Context, blogID string) ([]string, error) {
+	f.calls = append(f.calls, blogID)
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.tokens[blogID], nil
+}
+
+func TestIngestSourceSkipsOwnClaimChallengeOnly(t *testing.T) {
+	// 只挡本博客用过的验证码：别的博客的凭证出现在标题里是正常内容，
+	// 且包含口径要与归属验证一致（整串包含，不要求标题等于验证码）。
+	ff := &fakeFetcher{feeds: map[model.SourceID]*port.FetchedFeed{
+		"s1": {Items: []port.FetchedItem{
+			{URL: "https://a/1", NormalizedURL: "https://a/1", Title: "普通文章", PublishedAt: 1},
+			{URL: "https://a/2", NormalizedURL: "https://a/2", Title: "随笔一篇 BR-ownown", PublishedAt: 2},
+			{URL: "https://a/3", NormalizedURL: "https://a/3", Title: "聊聊 BR-other 前缀", PublishedAt: 3},
+		}},
+	}}
+	fw := &fakeWriter{inserted: map[string]bool{"https://a/1": true, "https://a/3": true}}
+	fc := &fakeChallenges{tokens: map[string][]string{"s1": {"BR-ownown"}}}
+	fr := &fakeRepo{}
+	uc := New(fr, ff, fw, &fakeBus{}, &fakeClock{t: testTime}, WithClaimChallenges(fc))
+
+	n, err := uc.IngestSource(context.Background(), src("s1"))
+	if err != nil {
+		t.Fatalf("IngestSource: %v", err)
+	}
+	if n != 2 || len(fw.got) != 2 {
+		t.Fatalf("n=%d items=%d, want 2/2（只挡验证文章）", n, len(fw.got))
+	}
+	for _, it := range fw.got {
+		if strings.Contains(it.Title, "BR-ownown") {
+			t.Fatalf("验证文章仍被入库: %q", it.Title)
+		}
+	}
+	if len(fc.calls) != 1 || fc.calls[0] != "s1" {
+		t.Fatalf("challenge lookups = %v, want [s1]", fc.calls)
+	}
+}
+
+func TestIngestSourceVerificationOnlyFeedIsHealthy(t *testing.T) {
+	// 整份 feed 只有验证文章：不写库、不报错、源仍算健康。
+	ff := &fakeFetcher{feeds: map[model.SourceID]*port.FetchedFeed{
+		"s1": {Items: []port.FetchedItem{
+			{URL: "https://a/1", NormalizedURL: "https://a/1", Title: "BR-ownown", PublishedAt: 1},
+		}},
+	}}
+	fw := &fakeWriter{inserted: map[string]bool{"https://a/1": true}}
+	fr := &fakeRepo{}
+	uc := New(fr, ff, fw, &fakeBus{}, &fakeClock{t: testTime},
+		WithClaimChallenges(&fakeChallenges{tokens: map[string][]string{"s1": {"BR-ownown"}}}))
+
+	n, err := uc.IngestSource(context.Background(), src("s1"))
+	if err != nil || n != 0 {
+		t.Fatalf("n=%d err=%v, want 0 nil", n, err)
+	}
+	if len(fw.got) != 0 {
+		t.Fatalf("writer got %d items, want 0", len(fw.got))
+	}
+	if len(fr.failed) != 0 {
+		t.Fatalf("source marked failed: %v", fr.failed)
+	}
+}
+
+func TestIngestSourceChallengeLookupFailureFailsOpen(t *testing.T) {
+	// 读验证码失败一律放行：宁可多展示一篇验证文章，也不能把源判 abnormal。
+	ff := &fakeFetcher{feeds: map[model.SourceID]*port.FetchedFeed{
+		"s1": {Items: []port.FetchedItem{
+			{URL: "https://a/1", NormalizedURL: "https://a/1", Title: "BR-ownown", PublishedAt: 1},
+		}},
+	}}
+	fw := &fakeWriter{inserted: map[string]bool{"https://a/1": true}}
+	fr := &fakeRepo{}
+	uc := New(fr, ff, fw, &fakeBus{}, &fakeClock{t: testTime},
+		WithClaimChallenges(&fakeChallenges{err: errors.New("db locked")}))
+
+	n, err := uc.IngestSource(context.Background(), src("s1"))
+	if err != nil || n != 1 {
+		t.Fatalf("n=%d err=%v, want 1 nil（fail-open）", n, err)
 	}
 }
 

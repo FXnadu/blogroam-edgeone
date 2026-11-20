@@ -83,7 +83,10 @@ func RunCrawl() error {
 
 	// 抓取纵切用例（结构 §7：ingest.New(sources, fetcher, articles, bus, clock)）。
 	// 图标持久化随迁移 0004 接入：首次抓取时补全 blogs.icon_url。
-	uc := ingest.New(repo, fetcher, repo, bus, clk, ingest.WithIconStore(repo))
+	// 认领验证码筛除随 F-05 §4 接入：为验证归属而发的文章不入库、不上首页。
+	uc := ingest.New(repo, fetcher, repo, bus, clk,
+		ingest.WithIconStore(repo),
+		ingest.WithClaimChallenges(sqlite.NewClaimStore(db)))
 
 	// 通知入队（T-4.6 的源异常 / 恢复接入点）：notify.UseCase 只写
 	// notification_outbox + notifications 表，不注入 port.Notifier，

@@ -20,6 +20,7 @@ import (
 type ClaimStore struct{ db *DB }
 
 var _ claim.Store = (*ClaimStore)(nil)
+var _ port.ChallengeReader = (*ClaimStore)(nil)
 
 // NewClaimStore 构造（组合根装配）。
 func NewClaimStore(db *DB) *ClaimStore { return &ClaimStore{db: db} }
@@ -251,6 +252,30 @@ WHERE status IN ('manual_review', 'pending')`
 		c, err := scanClaim(rows)
 		if err != nil {
 			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// ListChallenges 返回该博客用过的全部认领验证码（port.ChallengeReader，F-10
+// 抓取侧过滤验证文章）。不按 status 收窄：凭证一次性、不挪作他用（C-10），
+// 终态记录里的值同样只可能出现在验证文章里。
+//
+// 单条 blog 的认领记录本就个位数，按 blog_id 点查不走索引也可忽略（X-02 §3
+// 的热路径索引口径不覆盖本查询）。
+func (s *ClaimStore) ListChallenges(ctx context.Context, blogID string) ([]string, error) {
+	rows, err := s.db.Read().QueryContext(ctx,
+		`SELECT challenge FROM claims WHERE blog_id = ? ORDER BY created_at`, blogID)
+	if err != nil {
+		return nil, fmt.Errorf("list challenges for %s: %w", blogID, err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var c string
+		if err := rows.Scan(&c); err != nil {
+			return nil, fmt.Errorf("scan challenge for %s: %w", blogID, err)
 		}
 		out = append(out, c)
 	}

@@ -13,3 +13,13 @@ import (
 type OwnershipPolicy interface {
 	CanClaim(ctx context.Context, blogID string, p *model.Principal) (bool, error)
 }
+
+// ChallengeReader 读取某条博客在认领链路上用过的验证码（F-05 / F-10）。
+// 抓取侧用它把「为验证归属而发的文章」挡在正文流之外：这类标题会一直留在
+// feed 里（认领后定期复查要求验证信息不删），若照常入库就会永久占住首页。
+//
+// 返回该 blog 的全部历史值，不按 status 收窄：凭证一次性、不挪作他用（C-10），
+// 终态记录里的值同样只可能出现在验证文章里。
+type ChallengeReader interface {
+	ListChallenges(ctx context.Context, blogID string) ([]string, error)
+}
