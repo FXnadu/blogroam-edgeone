@@ -15,8 +15,10 @@ type ResponseCache interface {
 	Put(key string, body []byte, tags []string)
 }
 
-// cacheablePaths 是可缓存的公开读端点白名单（F-12 §2 / E-12-06：
+// cacheablePrefixes 是可缓存的公开读端点白名单（F-12 §2 / E-12-06：
 // 白名单制——/auth/*、/admin/*、/notifications* 等用户态响应一律不缓存）。
+// 前端 web/src/lib/api.ts 的 CACHEABLE_PREFIXES 是同一份口径的镜像
+// （F-12 §6.1 会话级读缓存），改这里必须同步改那边。
 var cacheablePrefixes = []string{"/api/v1/feed", "/api/v1/search", "/api/v1/blogs"}
 
 // uncacheablePrefixes 是用户态端点的显式黑名单：即使将来有人把可缓存

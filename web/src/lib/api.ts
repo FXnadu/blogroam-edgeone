@@ -47,12 +47,53 @@ export class ApiError extends Error {
   }
 }
 
-// apiFetch 是唯一出口：真实走 /api/v1/*（契约 X-01 v1.0），mock 走
-// web/public/mock/*.json（与 testdata/api/v1/ 同源的共享样例）。
-async function apiFetch<T>(path: string): Promise<T> {
-  if (USE_MOCK) {
-    return mockFetch<T>(path);
+// ---- 会话级读缓存 ------------------------------------------------------
+// 生产形态是静态 MPA：每次点击导航都是一次全新文档加载，岛重新挂载就重新
+// 请求，内容区于是先出一帧骨架、几百毫秒后整屏换成列表——这就是「切换页面时
+// 内容区重画一下」的来源。nginx 对 /api/ 一律 Cache-Control: no-cache
+// （deploy/host-nginx/nginx/blogroam.sumora.cn），浏览器层拿不到可缓存指令，
+// 所以在 sessionStorage 里自持一份：命中就立刻用缓存渲染、不等网络，同时
+// 后台回源刷新这份缓存，下一次导航拿到的就是新数据。
+//
+// 白名单口径与后端 adapter/inbound/http/cache.go 的 cacheablePrefixes 一致：
+// 只缓存公开读、payload 与用户身份无关的端点。/auth/*、/following*、/blocks
+// 这些用户态响应不进这里，所以登录与退出都不需要清理缓存。后端改白名单时，
+// 上面的常量要跟着同步。
+const CACHEABLE_PREFIXES = ['/api/v1/feed', '/api/v1/search', '/api/v1/blogs'];
+const CACHE_NS = 'blogroam:read:';
+// 10 分钟：够覆盖一次连续浏览，又不至于让隔了很久重进的用户看到过期列表。
+const CACHE_MAX_AGE = 10 * 60 * 1000;
+// 单条上限，超出就不写：实测最大的两条是 feed 约 14KB、search(limit=30) 约 17KB，
+// 离 256KB 很远。将来响应放宽超限也只是「不缓存」，功能不受影响。
+const CACHE_MAX_BYTES = 256 * 1024;
+
+function readCache<T>(key: string): T | undefined {
+  try {
+    const raw = sessionStorage.getItem(CACHE_NS + key);
+    if (!raw) return undefined;
+    const hit = JSON.parse(raw) as { t: number; d: T };
+    if (Date.now() - hit.t > CACHE_MAX_AGE) {
+      sessionStorage.removeItem(CACHE_NS + key);
+      return undefined;
+    }
+    return hit.d;
+  } catch {
+    return undefined;
   }
+}
+
+function writeCache(key: string, data: unknown): void {
+  try {
+    const raw = JSON.stringify({ t: Date.now(), d: data });
+    if (raw.length > CACHE_MAX_BYTES) return;
+    sessionStorage.setItem(CACHE_NS + key, raw);
+  } catch {
+    // 隐私模式或配额已满：缓存不是功能依赖，丢掉即可。
+  }
+}
+
+// requestJson 是唯一的真实出口（契约 X-01 v1.0）。
+async function requestJson<T>(path: string): Promise<T> {
   const res = await fetch(path, { headers: { Accept: 'application/json' } });
   if (!res.ok) {
     // X-03 §1：错误体 {error:{code,message,request_id}}；展示 message。
@@ -68,6 +109,30 @@ async function apiFetch<T>(path: string): Promise<T> {
     throw new ApiError(message, res.status);
   }
   return res.json() as Promise<T>;
+}
+
+// apiFetch 是所有公开读接口的单一出口：mock 走 web/public/mock/*.json
+// （与 testdata/api/v1/ 同源的共享样例），真实请求先查会话级读缓存。
+async function apiFetch<T>(path: string): Promise<T> {
+  if (USE_MOCK) {
+    return mockFetch<T>(path);
+  }
+  if (!CACHEABLE_PREFIXES.some((prefix) => path.startsWith(prefix))) {
+    return requestJson<T>(path);
+  }
+
+  const hit = readCache<T>(path);
+  if (hit !== undefined) {
+    // 后台刷新：失败不惊动用户（这份缓存下次还能用），成功则供下次导航渲染。
+    void requestJson<T>(path).then(
+      (fresh) => writeCache(path, fresh),
+      () => {}
+    );
+    return hit;
+  }
+  const fresh = await requestJson<T>(path);
+  writeCache(path, fresh);
+  return fresh;
 }
 
 export async function fetchFeed(cursor: string | null = null, limit: number = 30): Promise<FeedResponse> {
