@@ -47,8 +47,14 @@ export interface BlogListItem extends Blog {
 
 export interface BlogsResponse {
   items: BlogListItem[];
+  /** 目录按页码翻页（F-03 §6），不再产出游标；恒为 null，只保留通用包络字段。 */
   next_cursor: string | null;
+  /** 本次实际返回的页码：越界页由服务端收敛到最后一页后回显。 */
+  page: number;
+  /** 全目录收录总数，供页首「已收录 N 个博客」；不随 tag / blog_tag / q 变。 */
   total: number;
+  /** 当前筛选条件下的条数，分页器用它算总页数；无筛选时等于 total。 */
+  matched: number;
 }
 
 export interface BlogDetailResponse {

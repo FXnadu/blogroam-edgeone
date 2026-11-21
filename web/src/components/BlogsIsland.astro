@@ -49,9 +49,19 @@
 
   <div id="blogs-list" class="blog-grid"></div>
 
-  <div id="blogs-more" class="more" style="display: none;">
-    <button id="blogs-load-more" class="btn">加载更多</button>
+  {/* 追加式入口（F-03 B-03-09）：页码是目录的默认读法，喜欢一路往下滚的人在列表底部按一次就接上下页。
+      反馈按 F-01 同一条原则放在按钮处——追加时列表顶部和页首错误区都在视口外。 */}
+  <div id="blogs-more" class="more more--stack" style="display: none;">
+    <p id="blogs-more-status" class="more-status" aria-live="polite" tabindex="-1"></p>
+    <button id="blogs-more-btn" type="button" class="btn"></button>
   </div>
+
+  {/* 目录按页码翻：卡片多、要能直接跳页和分享链接。页码少于两页时整块隐藏，
+      第 1 / 1 页这种废话不给用户看。 */}
+  <nav id="blogs-pager" class="pager" aria-label="博客目录分页" style="display: none;">
+    <p id="blogs-pager-status" class="pager-status" role="status"></p>
+    <div id="blogs-pager-nav" class="pager-nav"></div>
+  </nav>
 </div>
 
 <script>
@@ -71,16 +81,32 @@
   const errorEl = document.getElementById('blogs-error') as HTMLElement;
   const listEl = document.getElementById('blogs-list') as HTMLElement;
   const moreEl = document.getElementById('blogs-more') as HTMLElement;
+  const moreStatusEl = document.getElementById('blogs-more-status') as HTMLElement;
+  const moreBtnEl = document.getElementById('blogs-more-btn') as HTMLButtonElement;
+  const pagerEl = document.getElementById('blogs-pager') as HTMLElement;
+  const pagerStatusEl = document.getElementById('blogs-pager-status') as HTMLElement;
+  const pagerNavEl = document.getElementById('blogs-pager-nav') as HTMLElement;
   const totalEl = document.getElementById('blogs-total');
   const updatedEl = document.getElementById('blogs-updated');
-  const loadMoreBtn = document.getElementById('blogs-load-more') as HTMLButtonElement;
   const retryBtn = document.getElementById('blogs-retry') as HTMLButtonElement;
 
   const emptyMsgEl = emptyEl.querySelector('p');
 
-  let nextCursor: string | null = null;
+  // 与后端 DefaultLimit（PAGE_SIZE=30）同值；改这里要一起改请求参数。
+  const PAGE_SIZE = 30;
+  // 吸顶页头 62px + 一点呼吸位：翻页后把列表顶对齐到视口上沿之下。
+  const HEADER_OFFSET = 74;
+
+  // page 是地址栏指向的那一页，不等网络：请求发出就写进历史，失败时「重新加载」
+  // 重试的还是用户点的那一页，地址栏与待加载内容不会各说各话。
+  // 整页替换时 page 就是正在看的页；从底部按钮追加时它是「已加载到的最后一页」，
+  // anchorPage 记下网格里第一张卡属于哪一页，状态行才敢说「第 4–6 页」。
+  let page = 1;
+  let anchorPage = 1;
+  let pages = 1;
+  let matched = 0;
   let isLoading = false;
-  let pendingReset = false;
+  let pending: { page: number; append: boolean } | null = null;
   let currentTag = '';
   let currentBlogTag = '';
   let currentQ = '';
@@ -142,103 +168,244 @@
     `;
   }
 
-  async function loadBlogs(append = false) {
-    if (isLoading) {
-      // 上一次请求未返回时用户又提交了搜索：记下来，完成后重跑一次。
-      if (!append) pendingReset = true;
+  // 页码条：两端常显、当前页左右各留 2 页，断档处补一枚省略号。
+  // 省略号只是「中间还有页」的标记，不给它点击：页码位上的点在所有人的预期里都是死字，
+  // 让它一次跨 5 页是反直觉的。真要直达中间页，地址栏 ?page=N 早就写好了，分享出去也是它。
+  // 当前页渲染成 <span> 而不是禁用按钮——既不给 Tab 添死键，也不会让焦点在重绘后丢失。
+  function pageItems(): string[] {
+    const wanted = new Set([1, pages, page - 2, page - 1, page, page + 1, page + 2]);
+    const nums = [...wanted].filter((n) => n >= 1 && n <= pages).sort((a, b) => a - b);
+    const out: string[] = [];
+    let prev = 0;
+    for (const n of nums) {
+      if (n - prev > 1) out.push('<span class="pager-gap" aria-hidden="true">…</span>');
+      out.push(
+        n === page
+          ? `<span class="btn pager-btn" aria-current="page">${n}</span>`
+          : `<button type="button" class="btn pager-btn" data-page="${n}" aria-label="第 ${n} 页">${n}</button>`
+      );
+      prev = n;
+    }
+    return out;
+  }
+
+  function paintPager() {
+    // 追加过就是区间，只翻一页就是单页——「第 4 / 35 页」配 90 张卡片是句假话。
+    const shown = anchorPage === page ? `${page}` : `${anchorPage}–${page}`;
+    pagerStatusEl.textContent = `第 ${shown} / ${pages} 页 · ${matched} 个博客`;
+    pagerNavEl.innerHTML = [
+      `<button type="button" class="btn pager-btn pager-btn--edge" data-page="${page - 1}"${
+        page <= 1 ? ' disabled' : ''
+      }>上一页</button>`,
+      ...pageItems(),
+      `<button type="button" class="btn pager-btn pager-btn--edge" data-page="${page + 1}"${
+        page >= pages ? ' disabled' : ''
+      }>下一页</button>`,
+    ].join('');
+  }
+
+  function setStatus(text: string, tone: '' | 'error' = '') {
+    moreStatusEl.textContent = text;
+    if (tone) moreStatusEl.dataset.tone = tone;
+    else delete moreStatusEl.dataset.tone;
+  }
+
+  // 追加按钮只在还有下一页时出现；文案照列表页写「加载更多」，报条数是把 PAGE_SIZE 念给用户听。
+  function paintMore() {
+    if (page >= pages) {
+      hide(moreEl);
       return;
     }
+    setStatus('');
+    moreBtnEl.textContent = '加载更多';
+    moreBtnEl.disabled = false;
+    show(moreEl);
+  }
+
+  function blogURL(p: number): string {
+    const params = new URLSearchParams();
+    if (currentQ) params.set('q', currentQ);
+    if (currentTag) params.set('tag', currentTag);
+    if (currentBlogTag) params.set('blog_tag', currentBlogTag);
+    if (p > 1) params.set('page', String(p));
+    const qs = params.toString();
+    return qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+  }
+
+  // 历史条目只在首屏（replace 掉浏览器给的空白条目）和用户操作（push，能后退）时写；
+  // 前进后退由浏览器自己维护，脚本一个都不加。
+  function writeURL(mode: 'push' | 'replace') {
+    const url = blogURL(page);
+    if (mode === 'push') history.pushState({ p: page }, '', url);
+    else history.replaceState({ p: page }, '', url);
+  }
+
+  // 整页换数据后位置要回到列表开头：留在原来的深度会一头栽进页脚。
+  // 已经在列表开头之上就不动，免得把刚搜完的用户往下推。
+  // behavior 显式写 instant：站点开了全局平滑滚动，翻页跟着滑行一秒多不值当。
+  function scrollToResults() {
+    const top = Math.max(0, listEl.getBoundingClientRect().top + window.scrollY - HEADER_OFFSET);
+    if (window.scrollY > top) window.scrollTo({ top, behavior: 'instant' });
+  }
+
+  // append = 就地拼下一页；网格空的时候拼上去只会造出「只有第 5 页」的断档，
+  // 所以直接退化成整页加载，代价只是少了几张上面的卡，用户看还是同一次点击的结果。
+  async function loadBlogs(opts: { append?: boolean; scrollToTop?: boolean } = {}) {
+    if (isLoading) return;
     isLoading = true;
-    loadMoreBtn.disabled = true;
-    if (!append) {
-      nextCursor = null;
+    const append = opts.append === true && listEl.childElementCount > 0;
+    const requested = page;
+    if (append) {
+      setStatus('正在加载…');
+      moreBtnEl.disabled = true;
+    } else {
       listEl.innerHTML = '';
+      anchorPage = requested;
       hide(moreEl);
+      hide(pagerEl);
+      hide(emptyEl);
+      hide(errorEl);
+      show(loadingEl);
     }
-    show(loadingEl);
-    hide(errorEl);
 
     try {
       const data: BlogsResponse = await fetchBlogs(
-        nextCursor || undefined,
+        requested,
         currentTag,
-        30,
+        PAGE_SIZE,
         currentBlogTag,
         currentQ
       );
-      nextCursor = data.next_cursor;
+      // 越界页由服务端收敛（分享出去的 ?page=99 在目录缩小后落到最后一页），回显的是真实页码。
+      page = data.page > 0 ? data.page : requested;
+      matched = typeof data.matched === 'number' ? data.matched : data.items.length;
+      pages = Math.max(1, Math.ceil(matched / PAGE_SIZE));
       if (totalEl && typeof data.total === 'number') {
         totalEl.textContent = String(data.total);
       }
-      // 目录按 last_success_at 倒序，首页第一条有值的就是最近一次抓取成功。
-      // 只在首次加载时写入，翻页返回的更旧数据不覆盖。
-      if (updatedEl && updatedEl.textContent === '—') {
+      // 页首「最近更新」是全目录最新一条，只有第一页拿得到；后面的页不拿更旧的数据覆盖它。
+      if (updatedEl && page === 1 && !append) {
         const latest = data.items.find((blog) => blog.last_success_at)?.last_success_at;
         updatedEl.textContent = latest ? formatRelativeTime(latest) : '暂无';
       }
 
-      if (data.items.length === 0 && !append) {
-        hide(loadingEl);
+      hide(loadingEl);
+      const html = data.items.map(renderBlog).join('');
+      if (append) {
+        if (html) listEl.insertAdjacentHTML('beforeend', html);
+      } else if (data.items.length === 0) {
         if (emptyMsgEl) {
           emptyMsgEl.textContent = currentQ
             ? `没有找到包含「${currentQ}」的成员，换个关键词试试。`
             : '这个条件下还没有收录的博客。';
         }
         show(emptyEl);
-        return;
-      }
-
-      hide(emptyEl);
-      listEl.insertAdjacentHTML('beforeend', data.items.map(renderBlog).join(''));
-      hide(loadingEl);
-      if (nextCursor) {
-        show(moreEl);
       } else {
-        hide(moreEl);
+        listEl.innerHTML = html;
       }
+      if (pages > 1) {
+        show(pagerEl);
+        paintPager();
+      }
+      paintMore();
+      if (page !== requested) writeURL('replace'); // 收敛到最后一页：地址栏跟着改，别让死链留着
+      if (opts.scrollToTop) scrollToResults();
     } catch (err) {
       console.error(err);
       hide(loadingEl);
-      show(errorEl);
+      if (append) {
+        // 反馈按 F-01 放在按钮处：追加时列表顶部和页首错误区都在视口外。
+        // page 退回已加载的最后一页并同步地址栏，往后翻仍从真实位置出发。
+        // 按钮文案不动，下一次点击本来就是同一件事；出问题的是状态行，不是动作。
+        page = Math.max(anchorPage, requested - 1);
+        writeURL('replace');
+        setStatus(`第 ${requested} 页没加载上，再点一次试试`, 'error');
+        moreBtnEl.disabled = false;
+        if (pages > 1) {
+          show(pagerEl);
+          paintPager();
+        }
+      } else {
+        show(errorEl);
+      }
     } finally {
       isLoading = false;
-      loadMoreBtn.disabled = false;
-      if (pendingReset) {
-        pendingReset = false;
-        void loadBlogs(false);
+      if (pending) {
+        // 加载期间用户又点了页码 / 提交了搜索：按最后一次意图重跑一遍。
+        const next = pending;
+        pending = null;
+        goPage(next.page, next.append);
       }
     }
+  }
+
+  function goPage(next: number, append = false) {
+    if (isLoading) {
+      pending = { page: next, append };
+      return;
+    }
+    // 翻页压一条新历史，能后退；追加只是把同一份滚动内容变长，历史条目跟着最后一页走就行。
+    page = next;
+    writeURL(append ? 'replace' : 'push');
+    void loadBlogs({ append, scrollToTop: !append });
   }
 
   formEl.addEventListener('submit', (e) => {
     e.preventDefault();
     currentQ = inputEl.value.trim();
-    loadBlogs(false);
+    goPage(1);
   });
 
-  loadMoreBtn.addEventListener('click', () => loadBlogs(true));
-  retryBtn.addEventListener('click', () => loadBlogs(false));
+  pagerNavEl.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest('button[data-page]') as HTMLButtonElement | null;
+    if (!btn || btn.disabled) return;
+    const next = Number(btn.dataset.page);
+    if (!Number.isFinite(next) || next < 1) return;
+    goPage(next);
+  });
 
-  const query = new URLSearchParams(window.location.search);
-  const tagParam = query.get('tag');
-  const blogTagParam = query.get('blog_tag');
-  const qParam = query.get('q');
-  if (qParam) {
-    currentQ = qParam.trim();
-    inputEl.value = currentQ;
-  }
-  if (tagParam || blogTagParam) {
+  moreBtnEl.addEventListener('click', () => {
+    goPage(page + 1, true);
+  });
+
+  retryBtn.addEventListener('click', () => {
+    // 地址栏本来就指着这一页，重试只补一次网络，不产生新历史条目。
+    if (isLoading) return;
+    void loadBlogs();
+  });
+
+  // 从地址栏恢复筛选与页码：首屏和前进后退读同一份 URL，参数是唯一事实来源。
+  function readURL(): number {
+    const query = new URLSearchParams(window.location.search);
+    const tagParam = query.get('tag');
+    const blogTagParam = query.get('blog_tag');
+    currentQ = (query.get('q') || '').trim();
     currentTag = tagParam || '';
     currentBlogTag = blogTagParam || '';
-    filterNameEl.textContent = [blogTagParam, tagParam].filter(Boolean).join(' · ');
-    filterLabelEl.textContent =
-      blogTagParam && tagParam
-        ? '正在按博客标签与文章标签筛选：'
-        : blogTagParam
-          ? '正在按博客标签筛选：'
-          : '正在按文章标签筛选：';
-    show(filterEl);
+    inputEl.value = currentQ;
+    if (currentTag || currentBlogTag) {
+      filterNameEl.textContent = [currentBlogTag, currentTag].filter(Boolean).join(' · ');
+      filterLabelEl.textContent =
+        currentBlogTag && currentTag
+          ? '正在按博客标签与文章标签筛选：'
+          : currentBlogTag
+            ? '正在按博客标签筛选：'
+            : '正在按文章标签筛选：';
+      show(filterEl);
+    } else {
+      hide(filterEl);
+    }
+    const p = Number(query.get('page'));
+    return Number.isFinite(p) && p >= 1 ? Math.floor(p) : 1;
   }
 
-  loadBlogs();
+  // 前进 / 后退：浏览器已经改好地址栏，重读参数再拉一页，历史条目一个都不写。
+  window.addEventListener('popstate', () => {
+    page = readURL();
+    void loadBlogs();
+  });
+
+  page = readURL();
+  writeURL('replace'); // 把浏览器给的空白条目换成本页的真实参数（?page=abc 这类顺手规范化）
+  void loadBlogs();
 </script>

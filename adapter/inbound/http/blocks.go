@@ -42,15 +42,15 @@ func (s *server) writeBlockError(w http.ResponseWriter, r *http.Request, err err
 	blogID := chi.URLParam(r, "blog_id")
 	switch {
 	case errors.Is(err, relation.ErrBlogNotFound):
-		writeError(w, r, http.StatusNotFound, "E-03-01", "博客不存在", nil)
+		writeError(w, r, http.StatusNotFound, "E-03-01", msgBlogNotFound, nil)
 	case errors.Is(err, relation.ErrBlogOffline):
 		logger().Info("block_rejected_offline", "feature", "F-14", "request_id", requestIDOf(r),
 			"user_id", userID, "blog_id", blogID)
-		writeError(w, r, http.StatusConflict, "E-14-02", "该博客暂不可隐藏", nil)
+		writeError(w, r, http.StatusConflict, "E-14-02", msgBlockBlogUnavailable, nil)
 	case errors.Is(err, relation.ErrLimitReached):
 		logger().Warn("block_limit_reached", "feature", "F-14", "request_id", requestIDOf(r),
 			"user_id", userID, "blog_id", blogID)
-		writeError(w, r, http.StatusConflict, "E-14-01", "已达到隐藏数量上限，请先取消部分隐藏", nil)
+		writeError(w, r, http.StatusConflict, "E-14-01", msgBlockLimitReached, nil)
 	default:
 		s.queryFailed(w, r, "E-90-02", err)
 	}

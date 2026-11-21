@@ -113,8 +113,8 @@ func (s *server) cacheMiddleware(next http.Handler) http.Handler {
 // 参数排序、空白 trim、忽略无关参数；不含 cookie 与用户标识）。
 func cacheKey(r *http.Request) string {
 	q := r.URL.Query()
-	parts := make([]string, 0, 5)
-	for _, name := range []string{"blog_tag", "cursor", "limit", "q", "tag"} { // 字典序 = 排序
+	parts := make([]string, 0, 6)
+	for _, name := range []string{"blog_tag", "cursor", "limit", "page", "q", "tag"} { // 字典序 = 排序
 		if v := strings.TrimSpace(q.Get(name)); v != "" {
 			parts = append(parts, name+"="+v)
 		}

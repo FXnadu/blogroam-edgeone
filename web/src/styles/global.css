@@ -2224,6 +2224,67 @@ body#top .btn {
   }
 }
 
+/* 12.2 博客目录分页器 -------------------------------------------------------
+   目录卡片多，要能直接跳页、页码能分享，所以默认形态是页码条而不是列表页那套 .more；
+   「加载更多」仍然留在列表底部，两种读法共用同一份数据与同一个地址栏口径。
+   数字键复用 .btn 的外观与 hover / disabled，只收成等宽小方块；
+   当前页是 span（不是禁用按钮），不占 Tab 顺序、重绘后焦点不丢；
+   省略号只是断档标记，不给它点击——页码位置上的省略号谁都见过，但它跳页没人预期得到。 */
+.pager {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 26px 0 8px;
+}
+
+.pager-status {
+  margin: 0;
+  color: var(--ink-mute);
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+.pager-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.pager-btn {
+  min-width: 38px;
+  padding: 0 10px;
+}
+
+.pager-btn--edge {
+  padding: 0 14px;
+}
+
+.pager-btn[aria-current='page'] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.pager-gap {
+  min-width: 22px;
+  padding: 0 4px;
+  color: var(--ink-mute);
+  font-size: 13.5px;
+  line-height: 1;
+  text-align: center;
+}
+
+@media (pointer: coarse) {
+  .pager-btn {
+    min-width: 44px;
+    height: 44px;
+  }
+}
+
 /* 12.0 登录页：三张卡片轮流上前 -----------------------------------------------
    tab 条在卡片之外，只负责选方式。卡片是真的三张：当前方式在最前，
    另外两张向右下错位、只露出边。切换时脚本只改 data-depth，位移与内容

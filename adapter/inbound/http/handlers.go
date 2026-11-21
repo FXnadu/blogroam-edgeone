@@ -187,6 +187,16 @@ func (s *server) parseLimit(raw string) int {
 	return n
 }
 
+// parsePage 收敛页码（E-03-04：非数字 / 小于 1 回落第一页，不报 4xx）。
+// 上界不在这里判——要等匹配条数出来才知道最后一页是哪页。
+func parsePage(raw string) int {
+	n, err := strconv.Atoi(raw)
+	if err != nil || n <= 0 {
+		return 1
+	}
+	return n
+}
+
 // ---- GET /api/v1/feed（T-3.1 / F-01）----
 
 func (s *server) handleFeed(w http.ResponseWriter, r *http.Request) {
@@ -242,7 +252,7 @@ func (s *server) handleSearch(w http.ResponseWriter, r *http.Request) {
 	if rl := len([]rune(kw)); rl > 0 && rl < s.deps.Options.MinQueryLen {
 		// X-01 §3：空 q 视为未指定；短于最短长度拒绝（E-02-02）。
 		writeError(w, r, http.StatusBadRequest, "E-02-02",
-			"关键词太短，请至少输入 2 个字符", nil)
+			msgQueryTooShort, nil)
 		return
 	} else if rl > s.deps.Options.MaxQueryLen {
 		kw = string([]rune(kw)[:s.deps.Options.MaxQueryLen]) // 超长截断（E-02-02）
@@ -339,18 +349,34 @@ func (s *server) handleBlogs(w http.ResponseWriter, r *http.Request) {
 		kw = string([]rune(kw)[:s.deps.Options.MaxQueryLen])
 	}
 	lq := directory.ListQuery{
-		Cursor:  q.Get("cursor"),
+		Page:    parsePage(q.Get("page")),
 		Limit:   s.parseLimit(q.Get("limit")),
 		Tag:     strings.TrimSpace(q.Get("tag")),
 		BlogTag: strings.TrimSpace(q.Get("blog_tag")),
 		Q:       kw,
 	}
-	cards, err := s.deps.Directory.List(r.Context(), lq)
+	total, err := s.deps.Directory.Total(r.Context())
 	if err != nil {
 		s.queryFailed(w, r, "E-90-02", err)
 		return
 	}
-	total, err := s.deps.Directory.Total(r.Context())
+	// 分页器要的是「当前筛选下有多少条」；无筛选时它恒等于收录总数，不必多跑一条 COUNT。
+	matched := total
+	if lq.Filtered() {
+		if matched, err = s.deps.Directory.Matched(r.Context(), lq); err != nil {
+			s.queryFailed(w, r, "E-90-02", err)
+			return
+		}
+	}
+	// 越界页收敛到最后一页：分享出去的 ?page=N 在目录缩小后也不该是一页空白。
+	pages := (matched + lq.Limit - 1) / lq.Limit
+	if pages < 1 {
+		pages = 1
+	}
+	if lq.Page > pages {
+		lq.Page = pages
+	}
+	cards, err := s.deps.Directory.List(r.Context(), lq)
 	if err != nil {
 		s.queryFailed(w, r, "E-90-02", err)
 		return
@@ -359,16 +385,14 @@ func (s *server) handleBlogs(w http.ResponseWriter, r *http.Request) {
 	for _, c := range cards {
 		items = append(items, blogToJSON(c))
 	}
-	var next *string
-	if len(cards) >= lq.Limit && len(cards) > 0 {
-		last := cards[len(cards)-1]
-		c := port.EncodeCursor(last.Blog.LastSuccessAt, last.Blog.ID.String())
-		next = &c
-	}
+	// /blogs 按页码翻页后不再产出游标：next_cursor 恒为 null，
+	// 只为守住 X-01 §1.1 的通用列表包络（同 /blocks 的处理）。
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"items":       items,
-		"next_cursor": next,
+		"next_cursor": nil,
+		"page":        lq.Page,
 		"total":       total,
+		"matched":     matched,
 	})
 }
 
@@ -386,7 +410,7 @@ func (s *server) blogCardByParam(r *http.Request, raw string) (*directory.BlogCa
 func (s *server) handleBlogDetail(w http.ResponseWriter, r *http.Request) {
 	card, err := s.blogCardByParam(r, chi.URLParam(r, "id"))
 	if errors.Is(err, directory.ErrNotFound) {
-		writeError(w, r, http.StatusNotFound, "E-03-01", "博客不存在", nil)
+		writeError(w, r, http.StatusNotFound, "E-03-01", msgBlogNotFound, nil)
 		return
 	}
 	if err != nil {
@@ -407,7 +431,7 @@ func (s *server) handleBlogArticles(w http.ResponseWriter, r *http.Request) {
 	card, err := s.blogCardByParam(r, chi.URLParam(r, "id"))
 	if err != nil {
 		if errors.Is(err, directory.ErrNotFound) {
-			writeError(w, r, http.StatusNotFound, "E-03-01", "博客不存在", nil)
+			writeError(w, r, http.StatusNotFound, "E-03-01", msgBlogNotFound, nil)
 			return
 		}
 		s.queryFailed(w, r, "E-90-02", err)
@@ -448,5 +472,5 @@ func (s *server) queryFailed(w http.ResponseWriter, r *http.Request, code string
 		"error_code", code,
 		"error", err.Error(),
 	)
-	writeError(w, r, http.StatusInternalServerError, code, "服务内部错误，请稍后重试", nil)
+	writeError(w, r, http.StatusInternalServerError, code, msgInternalError, nil)
 }

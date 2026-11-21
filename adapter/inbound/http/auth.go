@@ -58,7 +58,7 @@ func Authenticate(uc *account.UseCase) func(http.Handler) http.Handler {
 func (s *server) authUC(w http.ResponseWriter, r *http.Request) (*account.UseCase, bool) {
 	if s.deps.Account == nil {
 		writeError(w, r, http.StatusNotImplemented, "E-90-01",
-			"端点尚未实现：契约见 X-01，本响应为骨架占位",
+			msgNotImplemented,
 			map[string]any{"task": "T-2.1", "contract": "docs/横切/X-01-API契约.md"})
 		return nil, false
 	}
@@ -70,49 +70,49 @@ func (s *server) authUC(w http.ResponseWriter, r *http.Request) (*account.UseCas
 func authError(err error) (status int, code, message string) {
 	switch {
 	case errors.Is(err, account.ErrInvalidEmail):
-		return http.StatusBadRequest, "E-04-05", "请输入有效的邮箱地址"
+		return http.StatusBadRequest, "E-04-05", msgEmailInvalid
 	case errors.Is(err, account.ErrOAuthStateInvalid):
-		return http.StatusBadRequest, "E-04-01", "登录校验失败，请重新登录"
+		return http.StatusBadRequest, "E-04-01", msgOAuthStateRejected
 	case errors.Is(err, account.ErrOAuthStateReplay):
-		return http.StatusBadRequest, "E-04-02", "登录校验失败，请重新登录"
+		return http.StatusBadRequest, "E-04-02", msgOAuthStateRejected
 	case errors.Is(err, account.ErrOAuthRejected):
-		return http.StatusBadRequest, "E-04-03", "授权已失效，请重新登录"
+		return http.StatusBadRequest, "E-04-03", msgOAuthRejected
 	case errors.Is(err, account.ErrOAuthUnavailable):
-		return http.StatusServiceUnavailable, "E-04-04", "GitHub 暂时不可用，请稍后或用邮箱登录"
+		return http.StatusServiceUnavailable, "E-04-04", msgGitHubUnavailable
 	case errors.Is(err, account.ErrOAuthNotConfigured):
-		return http.StatusServiceUnavailable, "E-04-04", "GitHub 登录尚未配置，请稍后或用邮箱登录"
+		return http.StatusServiceUnavailable, "E-04-04", msgGitHubNotConfigured
 	case errors.Is(err, account.ErrMagicTokenReplay), errors.Is(err, account.ErrMagicTokenInvalid):
-		return http.StatusBadRequest, "E-04-08", "验证码或链接已失效，请重新申请"
+		return http.StatusBadRequest, "E-04-08", msgMagicTokenInvalid
 	case errors.Is(err, account.ErrMagicTokenExpired):
-		return http.StatusBadRequest, "E-04-09", "验证码或链接已过期，请重新申请"
+		return http.StatusBadRequest, "E-04-09", msgMagicTokenExpired
 	case errors.Is(err, account.ErrUnauthenticated), errors.Is(err, account.ErrBindForbidden):
-		return http.StatusUnauthorized, "E-04-10", "请先登录"
+		return http.StatusUnauthorized, "E-04-10", msgLoginRequired
 	// F-04 v0.2 登录态绑定 / P0 身份冲突（409，X-03 §1 状态映射）。
 	case errors.Is(err, account.ErrIdentityConflict):
-		return http.StatusConflict, "E-04-16", "该邮箱已注册为另一个账号，请先用邮箱登录，再到账号页绑定 GitHub"
+		return http.StatusConflict, "E-04-16", msgIdentityConflictEmail
 	case errors.Is(err, account.ErrBindConflict):
 		// 目标身份已在另一个 users 行上时，两个账号会双向撞 409、用户没有自助出口。
 		// 文案必须给出两条可执行路径：注销旧账号释放身份，或由维护者人工合并（F-04 §6）。
-		return http.StatusConflict, "E-04-16", "该 GitHub 或邮箱已经绑定在另一个账号上，无法直接绑定到当前账号。如果旧账号里没有要保留的内容：用它登录后在账号设置里注销，释放后再回来绑定；如果两个账号都有内容需要保留：请联系站长人工合并"
+		return http.StatusConflict, "E-04-16", msgBindConflict
 	case errors.Is(err, account.ErrBindAlready):
-		return http.StatusConflict, "E-04-17", "当前账号已绑定该登录方式，无需重复绑定"
+		return http.StatusConflict, "E-04-17", msgBindAlready
 	// F-04 v0.6 密码登录：统一 401 文案防枚举；弱密码 400；改密旧密码错 403。
 	case errors.Is(err, account.ErrPasswordLogin):
-		return http.StatusUnauthorized, "E-04-18", "邮箱或密码不正确"
+		return http.StatusUnauthorized, "E-04-18", msgPasswordFailed
 	case errors.Is(err, account.ErrPasswordWeak):
-		return http.StatusBadRequest, "E-04-19", "密码长度需在 8 到 72 字节之间"
+		return http.StatusBadRequest, "E-04-19", msgPasswordWeak
 	case errors.Is(err, account.ErrPasswordWrong):
-		return http.StatusForbidden, "E-04-20", "当前密码不正确；忘记密码可先用邮箱验证码登录，再到账号设置重设"
+		return http.StatusForbidden, "E-04-20", msgPasswordWrong
 	// F-04 v0.7 账号资料：昵称空 / 超 40 字符 / 含控制字符。
 	case errors.Is(err, account.ErrDisplayNameInvalid):
-		return http.StatusBadRequest, "E-04-21", "昵称需为 1 到 40 个字符"
+		return http.StatusBadRequest, "E-04-21", msgDisplayNameInvalid
 	// F-04 v0.12 自助注销：confirm 缺失 400；最后一个管理员 403。
 	case errors.Is(err, account.ErrDeleteUnconfirmed):
-		return http.StatusBadRequest, "E-04-25", "请先确认注销：重新勾选后再提交"
+		return http.StatusBadRequest, "E-04-25", msgDeleteUnconfirmed
 	case errors.Is(err, account.ErrLastAdmin):
-		return http.StatusForbidden, "E-04-26", "当前是最后一个管理员账号，无法自助注销；如确需注销，请先转移后台权限或联系站长"
+		return http.StatusForbidden, "E-04-26", msgLastAdmin
 	default:
-		return http.StatusInternalServerError, "E-90-02", "服务内部错误，请稍后重试"
+		return http.StatusInternalServerError, "E-90-02", msgInternalError
 	}
 }
 

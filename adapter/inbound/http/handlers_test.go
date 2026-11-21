@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -42,6 +43,7 @@ func (f *fakeReader) SearchResultCapped(context.Context, port.SearchQuery) (bool
 type fakeDirectory struct {
 	cards     []*directory.BlogCard
 	total     int
+	matched   int
 	notFound  map[model.BlogID]bool
 	articles  map[model.BlogID][]*model.Article
 	names     map[model.BlogID]string
@@ -60,6 +62,13 @@ func (f *fakeDirectory) CountBlogs(context.Context) (int, error) {
 		return f.total, nil
 	}
 	return len(f.cards), nil
+}
+
+func (f *fakeDirectory) CountBlogsFiltered(context.Context, directory.ListQuery) (int, error) {
+	if f.matched > 0 {
+		return f.matched, nil
+	}
+	return f.CountBlogs(context.Background())
 }
 
 func (f *fakeDirectory) GetBlog(_ context.Context, id model.BlogID) (*directory.BlogCard, error) {
@@ -317,9 +326,11 @@ func TestHandleBlogsList(t *testing.T) {
 	}
 	defer resp.Body.Close()
 	var body struct {
-		Items []blogJSON `json:"items"`
-		Next  *string    `json:"next_cursor"`
-		Total int        `json:"total"`
+		Items   []blogJSON `json:"items"`
+		Next    *string    `json:"next_cursor"`
+		Page    int        `json:"page"`
+		Total   int        `json:"total"`
+		Matched int        `json:"matched"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
 		t.Fatal(err)
@@ -344,13 +355,75 @@ func TestHandleBlogsList(t *testing.T) {
 	if body.Items[1].LastSuccessAt != nil || body.Items[1].Description != nil {
 		t.Fatalf("空值应为 null: %+v", body.Items[1])
 	}
-	// 未满页 → next_cursor=null
+	// /blogs 按页码翻页，不再产出游标：next_cursor 恒 null，只为守住通用列表包络。
 	if body.Next != nil {
-		t.Fatal("未满页 next_cursor 应为 null")
+		t.Fatal("/blogs 的 next_cursor 应恒为 null")
 	}
-	// 目录收录总数（F-03「已收录 N 个博客」）
+	// 目录收录总数（F-03「已收录 N 个博客」）与筛选后条数（分页器算总页数）
 	if body.Total != 2 {
 		t.Fatalf("total = %d, want 2", body.Total)
+	}
+	if body.Matched != 2 {
+		t.Fatalf("matched = %d, want 2（无筛选时等于 total）", body.Matched)
+	}
+	if body.Page != 1 {
+		t.Fatalf("page = %d, want 1（缺省即第一页）", body.Page)
+	}
+}
+
+// 页码分页（F-03 §6）：page 透传、非法回落第一页、越界收敛到最后一页，
+// 且带筛选时用筛选后的条数算页数（total 仍是全目录收录数）。
+func TestHandleBlogsPaging(t *testing.T) {
+	fr := &fakeReader{}
+	dir := &fakeDirectory{cards: testCards(), total: 100, matched: 35}
+	srv := httptest.NewServer(New(testDeps(t, fr, dir)))
+	defer srv.Close()
+
+	// DefaultOptions 的 limit=30：全目录 100 条 → 4 页；筛到 35 条 → 2 页。
+	cases := []struct {
+		query string
+		want  int // 响应里的 page
+	}{
+		{"", 1},
+		{"?page=2", 2},
+		{"?page=4", 4},
+		{"?page=9", 4},      // 越界 → 最后一页
+		{"?page=0", 1},      // 小于 1 → 第一页
+		{"?page=abc", 1},    // 非数字 → 第一页（E-03-04）
+		{"?q=go&page=9", 2}, // 带筛选 → 用 matched 算页数
+		{"?blog_tag=%E6%8A%80%E6%9C%AF&page=2", 2},
+	}
+	for _, tc := range cases {
+		resp, err := http.Get(srv.URL + "/api/v1/blogs" + tc.query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body struct {
+			Page    int `json:"page"`
+			Total   int `json:"total"`
+			Matched int `json:"matched"`
+		}
+		if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if body.Page != tc.want {
+			t.Fatalf("%q → page = %d, want %d", tc.query, body.Page, tc.want)
+		}
+		if dir.lastQuery.Page != tc.want {
+			t.Fatalf("%q → 下传 page = %d, want %d", tc.query, dir.lastQuery.Page, tc.want)
+		}
+		filtered := strings.Contains(tc.query, "q=") || strings.Contains(tc.query, "blog_tag=")
+		wantMatched := 100
+		if filtered {
+			wantMatched = 35
+		}
+		if body.Matched != wantMatched {
+			t.Fatalf("%q → matched = %d, want %d", tc.query, body.Matched, wantMatched)
+		}
+		if body.Total != 100 {
+			t.Fatalf("%q → total = %d, want 100（全目录收录数不随筛选变）", tc.query, body.Total)
+		}
 	}
 }
 

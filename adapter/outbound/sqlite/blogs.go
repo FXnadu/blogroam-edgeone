@@ -21,27 +21,17 @@ import (
 //   - 目录 tags[] 是派生值：近 BLOG_TAG_WINDOW_DAYS 文章 tag 聚合
 //     （每博客最多 BLOG_TAG_AGG_SAMPLE 篇参与计算，取前 BLOG_TAG_LIMIT
 //     个，按频次降序、同频字典序；不落库，F-03 §4）；
-//   - 目录 cursor 复用 port.EncodeCursor 的不透明编码（复合键
-//     (last_success_at, id)）。
+//   - 目录按页码翻页（q.Page → OFFSET，X-01 §1.2）；博客文章列表仍用
+//     port.EncodeCursor 的不透明复合游标（(published_at, id)）。
 
 var _ directory.Store = (*Repository)(nil)
 
 const blogCols = `b.id, b.no, b.name, b.site_url, b.status, b.description, b.icon_url,
 	b.blog_tags, b.last_success_at, b.created_at, b.origin, b.archived_at`
 
-// ListBlogs 返回目录一页（last_success_at 倒序，无值排最后）。
-func (r *Repository) ListBlogs(ctx context.Context, q directory.ListQuery) ([]*directory.BlogCard, error) {
-	limit := q.Limit
-	if limit <= 0 {
-		limit = defaultFeedLimit
-	}
-	if limit > maxFeedLimit {
-		limit = maxFeedLimit
-	}
-
-	sqlBuf := `SELECT ` + blogCols + `,
-	EXISTS(SELECT 1 FROM claims c WHERE c.blog_id = b.id AND c.status = 'claimed') AS claimed
-FROM blogs b`
+// blogFilter 组装目录的筛选条件（tag / blog_tag / q），不带分页。
+// ListBlogs 与 CountBlogsFiltered 共用同一份，卡片和「共 N 页」才不会各说各话。
+func (r *Repository) blogFilter(q directory.ListQuery) (string, []any) {
 	args := make([]any, 0, 6)
 	conds := make([]string, 0, 3)
 	if q.Tag != "" {
@@ -65,15 +55,28 @@ FROM blogs b`
 		conds = append(conds, `(b.name LIKE ? ESCAPE '\' OR b.site_url LIKE ? ESCAPE '\' OR ifnull(b.description, '') LIKE ? ESCAPE '\')`)
 		args = append(args, like, like, like)
 	}
-	if at, id, ok := port.DecodeCursor(q.Cursor); ok {
-		conds = append(conds, `(ifnull(b.last_success_at, 0) < ? OR (ifnull(b.last_success_at, 0) = ? AND b.id < ?))`)
-		args = append(args, at, at, id)
+	if len(conds) == 0 {
+		return "", nil
 	}
-	if len(conds) > 0 {
-		sqlBuf += ` WHERE ` + strings.Join(conds, ` AND `)
+	return ` WHERE ` + strings.Join(conds, ` AND `), args
+}
+
+// ListBlogs 返回目录一页（last_success_at 倒序，无值排最后）。
+func (r *Repository) ListBlogs(ctx context.Context, q directory.ListQuery) ([]*directory.BlogCard, error) {
+	limit := q.Limit
+	if limit <= 0 {
+		limit = defaultFeedLimit
 	}
-	sqlBuf += ` ORDER BY ifnull(b.last_success_at, 0) DESC, b.id DESC LIMIT ?`
-	args = append(args, limit)
+	if limit > maxFeedLimit {
+		limit = maxFeedLimit
+	}
+
+	where, args := r.blogFilter(q)
+	sqlBuf := `SELECT ` + blogCols + `,
+	EXISTS(SELECT 1 FROM claims c WHERE c.blog_id = b.id AND c.status = 'claimed') AS claimed
+FROM blogs b` + where + `
+ORDER BY ifnull(b.last_success_at, 0) DESC, b.id DESC LIMIT ? OFFSET ?`
+	args = append(args, limit, blogOffset(q.Page, limit))
 
 	rows, err := r.db.Read().QueryContext(ctx, sqlBuf, args...)
 	if err != nil {
@@ -94,12 +97,32 @@ FROM blogs b`
 	return r.attachDerivedTags(ctx, out)
 }
 
+// blogOffset 把页码换算成 OFFSET；页码小于 1 与失效 cursor 同口径回落第一页
+// （E-03-04，不报 4xx）。越界页由 inbound 依匹配条数先收敛，这里不会算出天文数字。
+func blogOffset(page, limit int) int {
+	if page < 1 {
+		page = 1
+	}
+	return (page - 1) * limit
+}
+
 // CountBlogs 返回目录收录的博客总数（含 offline 保留记录，与 ListBlogs
-// 的目录口径一致；不受 tag / cursor 影响）。
+// 的目录口径一致；不受 tag / page 影响）。
 func (r *Repository) CountBlogs(ctx context.Context) (int, error) {
 	var n int
 	if err := r.db.Read().QueryRowContext(ctx, `SELECT COUNT(*) FROM blogs`).Scan(&n); err != nil {
 		return 0, fmt.Errorf("count blogs: %w", err)
+	}
+	return n, nil
+}
+
+// CountBlogsFiltered 返回与 ListBlogs 同一套筛选条件命中的条数（忽略分页），
+// 供目录分页器算总页数；无筛选时与 CountBlogs 同值。
+func (r *Repository) CountBlogsFiltered(ctx context.Context, q directory.ListQuery) (int, error) {
+	where, args := r.blogFilter(q)
+	var n int
+	if err := r.db.Read().QueryRowContext(ctx, `SELECT COUNT(*) FROM blogs b`+where, args...).Scan(&n); err != nil {
+		return 0, fmt.Errorf("count filtered blogs: %w", err)
 	}
 	return n, nil
 }

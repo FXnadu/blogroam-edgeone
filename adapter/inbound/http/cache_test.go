@@ -155,6 +155,18 @@ func TestCacheKeyAndTagsUseBlogTag(t *testing.T) {
 	}
 }
 
+func TestCacheKeyIncludesPage(t *testing.T) {
+	// page 不进 key 的话，第 2 页起全部命中第 1 页的缓存响应——翻页看起来"坏掉"了。
+	first := cacheKey(httptest.NewRequest(http.MethodGet, "/api/v1/blogs?limit=30", nil))
+	second := cacheKey(httptest.NewRequest(http.MethodGet, "/api/v1/blogs?limit=30&page=2", nil))
+	if first == second {
+		t.Fatalf("page 没进缓存 key：两页共用 %q", first)
+	}
+	if want := "GET /api/v1/blogs?limit=30&page=2"; second != want {
+		t.Fatalf("cacheKey = %q, want %q", second, want)
+	}
+}
+
 func TestCacheMiddlewareCoalescesConcurrentMisses(t *testing.T) {
 	cache := &fakeCacheCounting{store: map[string]entry{}}
 	var calls int32

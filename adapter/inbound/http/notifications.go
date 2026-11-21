@@ -66,7 +66,7 @@ func (s *server) handleMarkReadNotification(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if !okRead {
-		writeError(w, r, http.StatusForbidden, "E-11-04", "无权操作该通知", nil)
+		writeError(w, r, http.StatusForbidden, "E-11-04", msgNoNotificationAccess, nil)
 		return
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})

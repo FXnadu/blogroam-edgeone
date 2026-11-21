@@ -70,7 +70,7 @@ type Notifications interface {
 func (s *server) requireLogin(w http.ResponseWriter, r *http.Request) (*model.Principal, bool) {
 	p, ok := PrincipalFrom(r.Context())
 	if !ok {
-		writeError(w, r, http.StatusUnauthorized, "E-04-10", "请先登录", nil)
+		writeError(w, r, http.StatusUnauthorized, "E-04-10", msgLoginRequired, nil)
 		return nil, false
 	}
 	return p, true
@@ -87,7 +87,7 @@ func (s *server) requireAdmin(w http.ResponseWriter, r *http.Request) (*model.Pr
 		return nil, false
 	}
 	if p.Role != model.RoleAdmin || p.Scope != model.ScopeConsole {
-		writeError(w, r, http.StatusForbidden, "E-08-01", "无权访问", nil)
+		writeError(w, r, http.StatusForbidden, "E-08-01", msgForbidden, nil)
 		return nil, false
 	}
 	return p, true
@@ -106,7 +106,7 @@ func (s *server) ownedBlog(w http.ResponseWriter, r *http.Request, p *model.Prin
 		return false
 	}
 	if !found {
-		writeError(w, r, http.StatusNotFound, "E-03-01", "博客不存在", nil)
+		writeError(w, r, http.StatusNotFound, "E-03-01", msgBlogNotFound, nil)
 		return false
 	}
 	owner, claimed, err := s.deps.Admin.OwnerOf(r.Context(), model.SourceID(id))
@@ -117,7 +117,7 @@ func (s *server) ownedBlog(w http.ResponseWriter, r *http.Request, p *model.Prin
 	// 授权口径集中在 claim.CanOperateBlog（port/claim.go「判定不散落在
 	// handler」），handler 只保留查库与错误映射。
 	if !claim.CanOperateBlog(claimed, owner, p) {
-		writeError(w, r, http.StatusForbidden, "E-07-01", "无权操作该博客", nil)
+		writeError(w, r, http.StatusForbidden, "E-07-01", msgNoBlogAccess, nil)
 		return false
 	}
 	return true
@@ -366,36 +366,36 @@ func (s *server) handleAdminAddSource(w http.ResponseWriter, r *http.Request) {
 	var body addSourceRequest
 	decodeBody(r, &body)
 	if body.Tags != nil {
-		writeError(w, r, http.StatusBadRequest, "E-08-04", "文章 tag 由 feed 生成，不可写入；博客标签请用 blog_tags", nil)
+		writeError(w, r, http.StatusBadRequest, "E-08-04", msgArticleTagReadOnly, nil)
 		return
 	}
 	blogTags, err := submission.NormalizeBlogTags(body.BlogTags)
 	if err != nil {
-		writeError(w, r, http.StatusBadRequest, "E-08-02", "博客标签格式不正确（最多 6 个、单个不超过 40 字）", nil)
+		writeError(w, r, http.StatusBadRequest, "E-08-02", msgBlogTagLimit, nil)
 		return
 	}
 	body.BlogName = strings.TrimSpace(body.BlogName)
 	body.SiteURL = strings.TrimSpace(body.SiteURL)
 	body.FeedURL = strings.TrimSpace(body.FeedURL)
 	if body.BlogName == "" || !validHTTPURL(body.SiteURL) || !validHTTPURL(body.FeedURL) {
-		writeError(w, r, http.StatusBadRequest, "E-08-02", "请填写有效的博客名称 / 站点 / Feed 地址", nil)
+		writeError(w, r, http.StatusBadRequest, "E-08-02", msgBlogFieldsRequired, nil)
 		return
 	}
 	// 名称与简介沿用 X-01 §3 的公开资料上限，和入驻申请保持同一口径。
 	if len([]rune(body.BlogName)) > 100 {
-		writeError(w, r, http.StatusBadRequest, "E-08-02", "博客名称最多 100 字", nil)
+		writeError(w, r, http.StatusBadRequest, "E-08-02", msgBlogNameTooLong, nil)
 		return
 	}
 	description := strings.TrimSpace(body.Description)
 	if len([]rune(description)) > 500 {
-		writeError(w, r, http.StatusBadRequest, "E-08-02", "博客简介最多 500 字", nil)
+		writeError(w, r, http.StatusBadRequest, "E-08-02", msgBlogIntroTooLong, nil)
 		return
 	}
 	// 加源与入驻共用同一套自动检查（F-08 §4 / E-08-02）。
 	if s.deps.FeedCheck != nil {
 		res, err := s.deps.FeedCheck.Check(r.Context(), body.SiteURL, body.FeedURL)
 		if err != nil || !res.Passed() {
-			writeError(w, r, http.StatusBadRequest, "E-08-02", "Feed 无法解析："+feedCheckReason(res, err), nil)
+			writeError(w, r, http.StatusBadRequest, "E-08-02", msgFeedUnparsablePrefix+feedCheckReason(res, err), nil)
 			return
 		}
 		if res.NormalizedFeed != "" {
@@ -408,13 +408,13 @@ func (s *server) handleAdminAddSource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if taken {
-		writeError(w, r, http.StatusConflict, "E-08-03", "该 Feed 已收录", nil)
+		writeError(w, r, http.StatusConflict, "E-08-03", msgFeedIncluded, nil)
 		return
 	}
 	id := idgen.New()
 	if err := s.deps.Admin.AddSource(r.Context(), id, body.BlogName, body.SiteURL,
 		body.FeedURL, description, blogTags, s.nowUnix()); err != nil {
-		writeError(w, r, http.StatusConflict, "E-08-03", "该 Feed 已收录", nil)
+		writeError(w, r, http.StatusConflict, "E-08-03", msgFeedIncluded, nil)
 		return
 	}
 	writeJSON(w, r, http.StatusCreated, map[string]any{"blog_id": id})
@@ -434,14 +434,14 @@ func (s *server) handleAdminPatchSource(w http.ResponseWriter, r *http.Request) 
 	var raw map[string]any
 	decodeBody(r, &raw)
 	if _, has := raw["tags"]; has {
-		writeError(w, r, http.StatusBadRequest, "E-08-04", "文章 tag 由 feed 生成，不可写入；博客标签请用 blog_tags", nil)
+		writeError(w, r, http.StatusBadRequest, "E-08-04", msgArticleTagReadOnly, nil)
 		return
 	}
 	patch := map[string]any{}
 
 	// 博客自填分类单独规范化后写入，避免原始分隔符直接进入 DB。
 	if err := applyClassificationPatch(raw, patch); err != nil {
-		writeError(w, r, http.StatusBadRequest, "E-08-02", "博客标签最多 6 个、单个不超过 40 字", nil)
+		writeError(w, r, http.StatusBadRequest, "E-08-02", msgBlogTagLimit, nil)
 		return
 	}
 	// feed_url 单独走 health.ChangeFeed 的即时验证（F-07 §6「同 feed 自改」），
@@ -454,7 +454,7 @@ func (s *server) handleAdminPatchSource(w http.ResponseWriter, r *http.Request) 
 	if v, ok := raw["feed_url"]; ok {
 		feed, _ := v.(string)
 		if strings.TrimSpace(feed) == "" {
-			writeError(w, r, http.StatusBadRequest, "E-07-03", "新地址无法解析，原地址保持不变", nil)
+			writeError(w, r, http.StatusBadRequest, "E-07-03", msgNewFeedUnparsable, nil)
 			return
 		}
 		if s.deps.Health == nil {
@@ -462,10 +462,10 @@ func (s *server) handleAdminPatchSource(w http.ResponseWriter, r *http.Request) 
 		} else {
 			if _, err := s.deps.Health.ChangeFeed(r.Context(), model.SourceID(id), feed, "manual"); err != nil {
 				if errors.Is(err, health.ErrFeedInvalid) {
-					writeError(w, r, http.StatusBadRequest, "E-07-03", "新地址无法解析，原地址保持不变", nil)
+					writeError(w, r, http.StatusBadRequest, "E-07-03", msgNewFeedUnparsable, nil)
 					return
 				}
-				writeError(w, r, http.StatusNotFound, "E-07-07", "源不存在", nil)
+				writeError(w, r, http.StatusNotFound, "E-07-07", msgSourceNotFound, nil)
 				return
 			}
 		}
@@ -477,7 +477,7 @@ func (s *server) handleAdminPatchSource(w http.ResponseWriter, r *http.Request) 
 	}
 	if !changed {
 		// 空 patch 时 PatchSource 仍回报源是否存在（E-07-07）。
-		writeError(w, r, http.StatusNotFound, "E-07-07", "源不存在", nil)
+		writeError(w, r, http.StatusNotFound, "E-07-07", msgSourceNotFound, nil)
 		return
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})
@@ -495,7 +495,7 @@ func (s *server) handleAdminRetrySource(w http.ResponseWriter, r *http.Request) 
 	}
 	status, err := s.deps.Health.Retry(r.Context(), model.SourceID(chi.URLParam(r, "id")))
 	if err != nil {
-		writeError(w, r, http.StatusNotFound, "E-07-07", "源不存在", nil)
+		writeError(w, r, http.StatusNotFound, "E-07-07", msgSourceNotFound, nil)
 		return
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"status": string(status)})
@@ -512,7 +512,7 @@ func (s *server) handleAdminOfflineSource(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if err := s.deps.Health.Offline(r.Context(), model.SourceID(chi.URLParam(r, "id"))); err != nil {
-		writeError(w, r, http.StatusNotFound, "E-07-07", "源不存在", nil)
+		writeError(w, r, http.StatusNotFound, "E-07-07", msgSourceNotFound, nil)
 		return
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})
@@ -551,7 +551,7 @@ func (s *server) handleSetArticleReviewSetting(w http.ResponseWriter, r *http.Re
 	}
 	decodeBody(r, &body)
 	if body.Enabled == nil {
-		writeError(w, r, http.StatusBadRequest, "E-08-02", "请提供 enabled 开关值", nil)
+		writeError(w, r, http.StatusBadRequest, "E-08-02", msgEnabledRequired, nil)
 		return
 	}
 	if err := s.deps.Admin.SetArticleReviewEnabled(r.Context(), *body.Enabled, s.nowUnix()); err != nil {
@@ -631,7 +631,7 @@ func (s *server) handleAdminApproveArticles(w http.ResponseWriter, r *http.Reque
 		}
 	}
 	if len(ids) == 0 {
-		writeError(w, r, http.StatusBadRequest, "E-08-02", "请选择要通过的文章", nil)
+		writeError(w, r, http.StatusBadRequest, "E-08-02", msgApproveArticlesRequired, nil)
 		return
 	}
 	approved, err := s.deps.Admin.ApproveArticles(r.Context(), ids)
@@ -656,7 +656,7 @@ func (s *server) handlePatchBlog(w http.ResponseWriter, r *http.Request) {
 	var raw map[string]any
 	decodeBody(r, &raw)
 	if _, has := raw["tags"]; has {
-		writeError(w, r, http.StatusBadRequest, "E-08-04", "文章 tag 由 feed 生成，不可写入；博客标签请用 blog_tags", nil)
+		writeError(w, r, http.StatusBadRequest, "E-08-04", msgArticleTagReadOnly, nil)
 		return
 	}
 	patch := map[string]any{}
@@ -666,7 +666,7 @@ func (s *server) handlePatchBlog(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := applyClassificationPatch(raw, patch); err != nil {
-		writeError(w, r, http.StatusBadRequest, "E-03-10", "博客标签最多 6 个、单个不超过 40 字", nil)
+		writeError(w, r, http.StatusBadRequest, "E-03-10", msgBlogTagLimit, nil)
 		return
 	}
 	changed, err := s.deps.Admin.PatchSource(r.Context(), id, patch, s.nowUnix())
@@ -675,7 +675,7 @@ func (s *server) handlePatchBlog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !changed {
-		writeError(w, r, http.StatusNotFound, "E-03-01", "博客不存在", nil)
+		writeError(w, r, http.StatusNotFound, "E-03-01", msgBlogNotFound, nil)
 		return
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"ok": true})
@@ -702,16 +702,16 @@ func (s *server) handleChangeFeed(w http.ResponseWriter, r *http.Request) {
 	decodeBody(r, &body)
 	body.FeedURL = strings.TrimSpace(body.FeedURL)
 	if !validHTTPURL(body.FeedURL) {
-		writeError(w, r, http.StatusBadRequest, "E-07-02", "该地址不允许", nil)
+		writeError(w, r, http.StatusBadRequest, "E-07-02", msgAddressNotAllowed, nil)
 		return
 	}
 	status, err := s.deps.Health.ChangeFeed(r.Context(), model.SourceID(id), body.FeedURL, "self")
 	if err != nil {
 		if errors.Is(err, health.ErrFeedInvalid) {
-			writeError(w, r, http.StatusBadRequest, "E-07-03", "新地址无法解析，原地址保持不变", nil)
+			writeError(w, r, http.StatusBadRequest, "E-07-03", msgNewFeedUnparsable, nil)
 			return
 		}
-		writeError(w, r, http.StatusNotFound, "E-07-07", "源不存在", nil)
+		writeError(w, r, http.StatusNotFound, "E-07-07", msgSourceNotFound, nil)
 		return
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"status": string(status), "verified": true})
@@ -721,16 +721,16 @@ func (s *server) handleChangeFeed(w http.ResponseWriter, r *http.Request) {
 
 func feedCheckReason(res port.FeedCheckResult, err error) string {
 	if err != nil {
-		return "检查超时或服务不可用"
+		return msgFeedCheckUnavailable
 	}
 	if !res.SiteReachable {
-		return "站点不可达"
+		return msgFeedSiteUnreachable
 	}
 	if !res.FeedParseable {
-		return "Feed 无法解析"
+		return msgFeedUnparsableReason
 	}
 	if res.ArticleCount == 0 {
-		return "Feed 中无有效文章"
+		return msgFeedNoArticles
 	}
 	return res.Reason
 }

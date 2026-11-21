@@ -29,31 +29,31 @@ type decideRequest struct {
 func (s *server) submissionError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, submission.ErrInvalidInput):
-		writeError(w, r, http.StatusBadRequest, "E-06-01", "请填写有效的站点 / Feed 地址与博客名称", nil)
+		writeError(w, r, http.StatusBadRequest, "E-06-01", msgSubmissionFieldsRequired, nil)
 	case errors.Is(err, submission.ErrFeedCheck):
-		writeError(w, r, http.StatusBadRequest, "E-06-02", "自动检查无法完成，请稍后重试", nil)
+		writeError(w, r, http.StatusBadRequest, "E-06-02", msgAutoCheckFailed, nil)
 	case errors.Is(err, submission.ErrDuplicateFeed):
-		writeError(w, r, http.StatusConflict, "E-06-05", "该 Feed 已在审核或已收录", nil)
+		writeError(w, r, http.StatusConflict, "E-06-05", msgFeedDuplicateOrInReview, nil)
 	case errors.Is(err, submission.ErrForbidden):
-		writeError(w, r, http.StatusForbidden, "E-06-04", "无权操作该申请", nil)
+		writeError(w, r, http.StatusForbidden, "E-06-04", msgNoApplicationAccess, nil)
 	case errors.Is(err, submission.ErrNotFound):
-		writeError(w, r, http.StatusNotFound, "E-06-07", "申请不存在", nil)
+		writeError(w, r, http.StatusNotFound, "E-06-07", msgApplicationNotFound, nil)
 	case errors.Is(err, submission.ErrInvalidState):
-		writeError(w, r, http.StatusConflict, "E-06-06", "当前状态不可修改", nil)
+		writeError(w, r, http.StatusConflict, "E-06-06", msgApplicationStateLocked, nil)
 	case errors.Is(err, submission.ErrNeedReason):
-		writeError(w, r, http.StatusBadRequest, "E-06-07", "请填写拒绝原因", nil)
+		writeError(w, r, http.StatusBadRequest, "E-06-07", msgApplicationRejectReasonRequired, nil)
 	case errors.Is(err, submission.ErrAlreadyDecided):
-		writeError(w, r, http.StatusConflict, "E-06-07", "该申请已处理", nil)
+		writeError(w, r, http.StatusConflict, "E-06-07", msgApplicationHandled, nil)
 	case errors.Is(err, submission.ErrDomainMismatch):
 		writeError(w, r, http.StatusBadRequest, "E-06-12",
-			"站点与 Feed 地址不属于同一域名，请改成同域 Feed 后再提交", nil)
+			msgDomainMismatch, nil)
 	case errors.Is(err, submission.ErrOwnershipUnverified):
 		writeError(w, r, http.StatusConflict, "E-06-13",
-			"该申请尚未完成归属验证，不能通过审核", nil)
+			msgOwnershipUnverified, nil)
 	case errors.Is(err, submission.ErrOwnershipFetchFailed):
-		writeError(w, r, http.StatusBadRequest, "E-06-14", "归属验证抓取失败，请稍后重试", nil)
+		writeError(w, r, http.StatusBadRequest, "E-06-14", msgOwnershipFetchFailed, nil)
 	case errors.Is(err, submission.ErrInvalidMethod):
-		writeError(w, r, http.StatusBadRequest, "E-06-01", "归属验证方式非法", nil)
+		writeError(w, r, http.StatusBadRequest, "E-06-01", msgOwnershipMethodInvalid, nil)
 	default:
 		s.queryFailed(w, r, "E-90-02", err)
 	}
@@ -94,7 +94,7 @@ func (s *server) handleCreateSubmission(w http.ResponseWriter, r *http.Request) 
 	var body formRequest
 	decodeBody(r, &body)
 	if body.Tags != nil || body.BlogName == "" {
-		writeError(w, r, http.StatusBadRequest, "E-06-01", "请填写有效的站点 / Feed 地址与博客名称", nil)
+		writeError(w, r, http.StatusBadRequest, "E-06-01", msgSubmissionFieldsRequired, nil)
 		return
 	}
 	x, cr, err := s.deps.Submissions.Create(r.Context(), p, formInput(body))
@@ -184,7 +184,7 @@ func (s *server) handleIssueSubmissionOwnership(w http.ResponseWriter, r *http.R
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"id": x.ID, "status": string(x.Status),
 		"ownership_method": x.ChallengeMethod, "challenge": x.Challenge,
-		"instructions": "方式一：发布一篇标题含验证码的 RSS 文章；方式二：在首页 <head> 加入值为该验证码的 meta 标签。放置完成后调用校验接口。",
+		"instructions": msgSubmissionInstructions,
 	})
 }
 
@@ -234,7 +234,7 @@ func (s *server) handlePatchSubmission(w http.ResponseWriter, r *http.Request) {
 	var raw map[string]any
 	decodeBody(r, &raw)
 	if _, has := raw["tags"]; has {
-		writeError(w, r, http.StatusBadRequest, "E-06-01", "文章 tag 由 feed 生成，不可写入；博客标签请用 blog_tags", nil)
+		writeError(w, r, http.StatusBadRequest, "E-06-01", msgArticleTagReadOnly, nil)
 		return
 	}
 	fields := map[string]string{}

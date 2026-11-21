@@ -189,7 +189,7 @@ func handlePlaceholder(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeError(w, r, http.StatusNotImplemented, "E-90-01",
-		"端点尚未实现：契约见 X-01，本响应为骨架占位",
+		msgNotImplemented,
 		map[string]any{"task": task, "contract": "docs/横切/X-01-API契约.md"})
 }
 
@@ -257,7 +257,7 @@ func recoverPanics(next http.Handler) http.Handler {
 				)
 				// 响应头可能已写出，尽力而为
 				writeError(w, r, http.StatusInternalServerError, "E-90-02",
-					"服务内部错误，请稍后重试", nil)
+					msgInternalError, nil)
 			}
 		}()
 		next.ServeHTTP(w, r)

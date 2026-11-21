@@ -98,15 +98,15 @@ func (s *server) writeFollowError(w http.ResponseWriter, r *http.Request, err er
 	blogID := chi.URLParam(r, "blog_id")
 	switch {
 	case errors.Is(err, follow.ErrBlogNotFound):
-		writeError(w, r, http.StatusNotFound, "E-03-01", "博客不存在", nil)
+		writeError(w, r, http.StatusNotFound, "E-03-01", msgBlogNotFound, nil)
 	case errors.Is(err, follow.ErrBlogOffline):
 		logger().Info("follow_rejected_offline", "feature", "F-13", "request_id", requestIDOf(r),
 			"user_id", userID, "blog_id", blogID)
-		writeError(w, r, http.StatusConflict, "E-13-02", "该博客已下架，无法关注", nil)
+		writeError(w, r, http.StatusConflict, "E-13-02", msgFollowBlogOffline, nil)
 	case errors.Is(err, follow.ErrLimitReached):
 		logger().Warn("follow_limit_reached", "feature", "F-13", "request_id", requestIDOf(r),
 			"user_id", userID, "blog_id", blogID)
-		writeError(w, r, http.StatusConflict, "E-13-01", "关注数量已达上限，请先取消部分关注", nil)
+		writeError(w, r, http.StatusConflict, "E-13-01", msgFollowLimitReached, nil)
 	default:
 		s.queryFailed(w, r, "E-90-02", err)
 	}

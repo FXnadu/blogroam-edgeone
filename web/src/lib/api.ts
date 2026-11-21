@@ -157,16 +157,18 @@ export async function searchArticles(
 }
 
 /** tag = 文章派生标签；blogTag = 博客自填标签（两套数据源，可叠加）；
- *  q = 成员搜索关键词（博客名 / 域名 / 简介，独立于 /search 的文章搜索）。 */
+ *  q = 成员搜索关键词（博客名 / 域名 / 简介，独立于 /search 的文章搜索）；
+ *  page = 目录页码，从 1 开始：目录要能直接跳页、页码能分享（F-03 §6），
+ *  所以用页码而不是 cursor——第一页不带 page 参数，保持 URL 干净。 */
 export async function fetchBlogs(
-  cursor: string | null = null,
+  page: number = 1,
   tag: string = '',
   limit: number = 30,
   blogTag: string = '',
   q: string = ''
 ): Promise<BlogsResponse> {
   const params = new URLSearchParams();
-  if (cursor) params.set('cursor', cursor);
+  if (page > 1) params.set('page', String(page));
   if (tag) params.set('tag', tag);
   if (blogTag) params.set('blog_tag', blogTag);
   if (q) params.set('q', q);

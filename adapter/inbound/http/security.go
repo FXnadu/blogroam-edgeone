@@ -178,7 +178,7 @@ func (s *server) rejectRateLimited(w http.ResponseWriter, r *http.Request, code,
 		"class", class, "limit", limit, "ip_hash", ipFingerprint(ip),
 		"path", r.URL.Path, "request_id", requestIDOf(r))
 	writeError(w, r, http.StatusTooManyRequests, code,
-		"请求过于频繁，请稍后再试", map[string]any{"class": class, "limit": limit})
+		msgRateLimited, map[string]any{"class": class, "limit": limit})
 }
 
 // rateLimitErrorCode 用已有编号优先：搜索限流在 F-02 已定 E-02-06，
@@ -329,7 +329,7 @@ func (s *server) authAttemptGuard(next http.Handler) http.Handler {
 			// 413 暂沿用已登记的 E-90-03（X-03 §2），用 details.reason 区分，
 			// 不新造未登记编号。
 			writeError(w, r, http.StatusRequestEntityTooLarge, "E-90-03",
-				"请求体过大", map[string]any{"reason": "body_too_large"})
+				msgBodyTooLarge, map[string]any{"reason": "body_too_large"})
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))
@@ -389,9 +389,9 @@ func (s *server) rejectAuthAttempt(w http.ResponseWriter, r *http.Request, reaso
 	w.Header().Set("Retry-After", "900")
 	logger().Warn("auth_attempt_capped", "feature", "X-04",
 		"reason", reason, "path", r.URL.Path, "request_id", requestIDOf(r))
-	message := "尝试次数过多，请稍后再试或重新申请验证码"
+	message := msgAuthAttemptCapped
 	if reason == "apply_capped" {
-		message = "验证码申请过于频繁，请稍后再试"
+		message = msgCodeApplyCapped
 	}
 	writeError(w, r, http.StatusTooManyRequests, "E-90-03",
 		message, map[string]any{"class": "strict"})
@@ -480,7 +480,7 @@ func (s *server) rejectOrigin(w http.ResponseWriter, r *http.Request, reason str
 	logger().Warn("csrf_rejected", "feature", "X-04",
 		"reason", reason, "path", r.URL.Path, "request_id", requestIDOf(r))
 	writeError(w, r, http.StatusForbidden, "E-90-04",
-		"请求来源校验失败，请从本站发起操作", map[string]any{"reason": reason})
+		msgSameOriginRejected, map[string]any{"reason": reason})
 }
 
 // hostOnly 去掉 scheme / 端口，只留主机名（反代后 Go 看到的 Host 可能带

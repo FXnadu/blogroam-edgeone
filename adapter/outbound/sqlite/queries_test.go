@@ -224,6 +224,94 @@ func TestListBlogs(t *testing.T) {
 	}
 }
 
+// 目录按页码翻页：逐页拼接 = 整表顺序（不重不漏），越界页返回空，
+// 非法页按第一页（E-03-04，与失效 cursor 同口径）。
+func TestListBlogsPages(t *testing.T) {
+	_, repo := openTestDB(t)
+	seedDirectoryData(t, repo)
+	ctx := context.Background()
+
+	full, err := repo.ListBlogs(ctx, directory.ListQuery{Limit: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paged []string
+	for page := 1; ; page++ {
+		cards, err := repo.ListBlogs(ctx, directory.ListQuery{Page: page, Limit: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cards) == 0 {
+			break
+		}
+		if page > len(full) {
+			t.Fatal("翻页不收敛： OFFSET 没有生效")
+		}
+		paged = append(paged, idsOf(cards)...)
+	}
+	if len(paged) != len(full) {
+		t.Fatalf("逐页拼出 %d 条，整表 %d 条", len(paged), len(full))
+	}
+	for i := range full {
+		if paged[i] != full[i].Blog.ID.String() {
+			t.Fatalf("第 %d 条不一致：逐页 %s，整表 %s", i+1, paged[i], full[i].Blog.ID)
+		}
+	}
+	if cards, _ := repo.ListBlogs(ctx, directory.ListQuery{Page: 99, Limit: 2}); len(cards) != 0 {
+		t.Fatalf("越界页应为空，得到 %v", idsOf(cards))
+	}
+	first, err := repo.ListBlogs(ctx, directory.ListQuery{Page: 0, Limit: 2})
+	if err != nil || len(first) != 2 || first[0].Blog.ID != full[0].Blog.ID {
+		t.Fatalf("page=0 应等于第一页: %v / %v", idsOf(first), err)
+	}
+}
+
+// 分页器的「共 N 页」用筛选后的条数，必须与 ListBlogs 同一套条件；
+// CountBlogs 不受筛选影响，继续供页首「已收录 N 个博客」。
+func TestCountBlogsFiltered(t *testing.T) {
+	db, repo := openTestDB(t)
+	seedDirectoryData(t, repo)
+	ctx := context.Background()
+	if _, err := db.Write().Exec(`UPDATE blogs SET blog_tags='技术随笔' WHERE id='b2'`); err != nil {
+		t.Fatal(err)
+	}
+
+	total, err := repo.CountBlogs(ctx)
+	if err != nil || total != 5 {
+		t.Fatalf("CountBlogs = %d / %v, want 5", total, err)
+	}
+	for _, tc := range []struct {
+		q    directory.ListQuery
+		want int
+	}{
+		{directory.ListQuery{}, total},
+		{directory.ListQuery{Tag: "Go"}, 1},
+		{directory.ListQuery{Tag: "go"}, 0}, // 原样精确，同 ListBlogs
+		{directory.ListQuery{BlogTag: "技术随笔"}, 1},
+		{directory.ListQuery{Q: "n-b1"}, 1},
+		{directory.ListQuery{Q: "%"}, 0}, // 通配符按字面量
+		{directory.ListQuery{Q: "不存在的成员"}, 0},
+		{directory.ListQuery{Q: "n-b1", Tag: "Rust"}, 0}, // 条件叠加同样口径
+	} {
+		n, err := repo.CountBlogsFiltered(ctx, tc.q)
+		if err != nil {
+			t.Fatalf("%+v: %v", tc.q, err)
+		}
+		if n != tc.want {
+			t.Fatalf("%+v → %d 条, want %d", tc.q, n, tc.want)
+		}
+		q := tc.q
+		q.Limit = 50
+		cards, err := repo.ListBlogs(ctx, q)
+		if err != nil {
+			t.Fatalf("%+v: %v", tc.q, err)
+		}
+		if len(cards) != n {
+			t.Fatalf("%+v → 计数 %d 条、列表 %v：两条口径分家了", tc.q, n, idsOf(cards))
+		}
+	}
+}
+
 // 成员搜索：博客名 / 站点地址 / 简介任一命中；与 tag/type 可叠加，且
 // LIKE 通配符按字面量处理（与文章搜索同一 escapeLike 口径）。
 func TestListBlogsSearchQuery(t *testing.T) {

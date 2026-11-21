@@ -23,21 +23,21 @@ import (
 func (s *server) claimError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, claim.ErrBlogNotFound):
-		writeError(w, r, http.StatusNotFound, "E-05-03", "博客不存在或已下架", nil)
+		writeError(w, r, http.StatusNotFound, "E-05-03", msgClaimTargetMissing, nil)
 	case errors.Is(err, claim.ErrAlreadyClaimed):
-		writeError(w, r, http.StatusConflict, "E-05-02", "该博客已被认领", nil)
+		writeError(w, r, http.StatusConflict, "E-05-02", msgClaimTaken, nil)
 	case errors.Is(err, claim.ErrClaimNotFound):
-		writeError(w, r, http.StatusNotFound, "E-05-04", "认领记录不存在", nil)
+		writeError(w, r, http.StatusNotFound, "E-05-04", msgClaimNotFound, nil)
 	case errors.Is(err, claim.ErrForbidden):
-		writeError(w, r, http.StatusForbidden, "E-05-04", "无权操作该认领", nil)
+		writeError(w, r, http.StatusForbidden, "E-05-04", msgClaimForbidden, nil)
 	case errors.Is(err, claim.ErrInvalidMethod):
-		writeError(w, r, http.StatusBadRequest, "E-05-01", "验证方式非法", nil)
+		writeError(w, r, http.StatusBadRequest, "E-05-01", msgClaimMethodInvalid, nil)
 	case errors.Is(err, claim.ErrInvalidState):
-		writeError(w, r, http.StatusConflict, "E-05-05", "当前状态不可执行该操作", nil)
+		writeError(w, r, http.StatusConflict, "E-05-05", msgClaimStateConflict, nil)
 	case errors.Is(err, claim.ErrNeedReason):
-		writeError(w, r, http.StatusBadRequest, "E-05-05", "拒绝必须填写原因", nil)
+		writeError(w, r, http.StatusBadRequest, "E-05-05", msgClaimRejectReasonRequired, nil)
 	case errors.Is(err, claim.ErrAlreadyDecided):
-		writeError(w, r, http.StatusConflict, "E-05-05", "该认领已处理", nil)
+		writeError(w, r, http.StatusConflict, "E-05-05", msgClaimHandled, nil)
 	default:
 		s.queryFailed(w, r, "E-90-02", err)
 	}
@@ -79,7 +79,7 @@ func (s *server) handleCreateClaim(w http.ResponseWriter, r *http.Request) {
 		"claim_id": c.ID, "id": c.ID, "blog_id": c.BlogID,
 		"method": string(c.Method), "challenge": c.Challenge,
 		"status": string(c.Status), "created_at": iso(c.CreatedAt),
-		"instructions": "方式一：发布一篇标题含验证码的 RSS 文章；方式二：在首页 <head> 加入值为该验证码的 meta 标签",
+		"instructions": msgClaimInstructions,
 	})
 }
 

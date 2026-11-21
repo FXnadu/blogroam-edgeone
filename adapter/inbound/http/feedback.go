@@ -45,20 +45,20 @@ func (s *server) handleCreateFeedback(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		switch {
 		case errors.Is(err, feedback.ErrCategoryInvalid):
-			writeError(w, r, http.StatusBadRequest, "E-15-01", "请选择反馈类别", nil)
+			writeError(w, r, http.StatusBadRequest, "E-15-01", msgFeedbackCategoryRequired, nil)
 		case errors.Is(err, feedback.ErrContentInvalid):
 			writeError(w, r, http.StatusBadRequest, "E-15-02",
-				"反馈内容需 10–2000 字，且不含控制字符", nil)
+				msgFeedbackContentInvalid, nil)
 		case errors.Is(err, feedback.ErrContactInvalid):
 			writeError(w, r, http.StatusBadRequest, "E-15-03",
-				"联系邮箱格式不正确（留空即为匿名反馈）", nil)
+				msgFeedbackContactInvalid, nil)
 		case errors.Is(err, feedback.ErrPageURLInvalid):
 			writeError(w, r, http.StatusBadRequest, "E-15-04",
-				"页面地址过长（上限 500 字符）", nil)
+				msgFeedbackPageURLTooLong, nil)
 		case errors.Is(err, feedback.ErrNotConfigured):
 			// 装配缺陷：反馈没有去处。明确 503，不静默收下（那等于丢信）。
 			writeError(w, r, http.StatusServiceUnavailable, "E-15-05",
-				"反馈服务暂不可用，请直接邮件联系", nil)
+				msgFeedbackUnavailable, nil)
 		default:
 			s.queryFailed(w, r, "E-90-02", err)
 		}
