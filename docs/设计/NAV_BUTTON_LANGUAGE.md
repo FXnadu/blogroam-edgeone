@@ -1,6 +1,7 @@
 # 导航按钮设计语言：曲率 × 形状
 
-> 主导航按钮（文章 / 博客目录 / 标签 / 关注 / 提交博客）的不规则轮廓规范。
+> 主导航按钮（文章 / 成员 / 标签 / 关注 / 入驻）的不规则轮廓规范。
+> 按钮名按 `Nav.astro` 的现行文案，2026-11-21 顺手订正了此处的旧称「博客目录 / 提交博客」。
 > 母形体系见 `brand/LOGO_DESIGN.md`，形状延展算法见
 > `brand/SHAPE_SCALING.md`，本文只讲导航按钮的组合规则。
 
@@ -142,19 +143,29 @@ A、B 曲率交替，形状强度按「克制 → 温和 → 强烈 → 中等 �
 - 示例中的 `border-radius: 14px 11px 8px 12px` 仅对应文章按钮的 A0 状态，不得作为所有按钮的公共值；其余按钮必须按第 4 节分别设置 `border-radius` 和 `transform`。
 - 梯形/倒梯形的 `perspective`、`rotateX`、`skewX` 必须按第 4 节写在同一个完整 `transform` 声明中，不得省略复合错切。
 
-## 6. 间距微差
+## 6. 间距：一律等距
 
-按钮间距也做轻微不规则，避免机械等距：
+按钮之间固定 4px，间距不参与不规则：
 
 ```css
-.nav-links li { margin-right: 3px; }
-.nav-links li:nth-child(2) { margin-right: 1px; }
-.nav-links li:nth-child(3) { margin-right: 4px; }
-.nav-links li:nth-child(4) { margin-right: 2px; }
-.nav-links li:last-child { margin-right: 0; }
+.nav-links {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
 ```
 
-间距序列 `3 / 1 / 4 / 2 px`，差值在 1–3px，配合形状差异形成节奏。
+> **2026-11-21 修订（用户裁决「形状可以不一致，距离一定要一样」）**：本节原先写的是
+> 「间距微差 `3 / 1 / 4 / 2 px`，避免机械等距」。实测下来它只做坏了一件事——最窄的 1px
+> 落在「成员 → 标签」之间，而 active 态的深色底铺满整个 54px 盒子（`::before` 是
+> `inset: 0`），两个按钮看起来像贴在一起，读起来是 bug 而不是风格。不规则感全部交给
+> 第 1–4 节的曲率与形状变换，间距一律等值。
+>
+> 连带：账户区与最后一个导航项之间的距离由 `.account-slot { margin-left: -18px }` 改成
+> `-16px`（外层 gap 20px 抵成同一个 4px）；`@media (max-width: 620px)` 块里去掉
+> `.nav-links { gap: 0 }`、补偿量 `-12px → -8px`。该块对页头其实够不着——`mobile.css`
+> 在 ≤767px 就把 `.site-header` 整块隐藏，手机端主导航是底部栏的等宽格子——改它只是不
+> 给将来留一个贴在一起的坑。
 
 ## 7. 代码位置
 

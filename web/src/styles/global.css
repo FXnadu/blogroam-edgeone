@@ -290,12 +290,20 @@ svg {
   display: block;
 }
 
+/* 词标改上下两行：中文为主、拉丁为辅，与页脚「词标 + 说明」同一套读法。
+   两行合计约 30px，正好与 .brand-mark 同高，页头 62px 的垂直节奏不动。 */
+.brand-text {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
 .brand-word {
   color: var(--ink);
   font-size: 16.5px;
   font-weight: 600;
   letter-spacing: 0.02em;
-  line-height: 1;
+  line-height: 1.15;
   transition: color 0.15s ease;
 }
 
@@ -305,24 +313,25 @@ svg {
   color: var(--accent-text);
 }
 
+/* 拉丁行按辅助信息处理：10px + 0.22em 字距。原样给的 4px（≈0.4em）在 10px 字号上
+   会把一行拉成一条虚线，这里收到 0.22em；大写只发生在呈现层，DOM 里仍是品牌拼写
+   BlogRoam（页脚词标、favicon 与 docs/设计/brand 用的都是这个大小写）。 */
 .brand-latin {
-  margin-left: 2px;
-  padding-left: 12px;
-  border-left: 1px solid var(--line);
+  margin-top: 2px;
   color: var(--ink-mute);
-  font-family: var(--font-serif);
-  font-size: 13.5px;
-  font-style: italic;
-  letter-spacing: 0.01em;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.22em;
   line-height: 1;
+  text-transform: uppercase;
 }
 
 .header-inner nav {
   margin-left: auto;
 }
 
-/* 账户区与导航项间距对齐：外层 gap 20px 减去登录链接自身 13px + 导航 gap 2px 的差，
-   使「登录」与「提交博客」的文字间距和导航项之间一致。
+/* 账户区与导航项间距对齐：`.header-inner` 的外层 gap 是 20px，用 -16px 抵成 4px，
+   与 `.nav-links` 的 gap 同值，账户区盒子与最后一个导航项之间才是同一个节奏。
    min-width + flex-end：账号区是 CSR，静态外壳只有 54px 的「登录」，/auth/me 返回
    后才换成头像 + 退出（1920 与 1440 视口实测都是 101px）。而 .header-inner nav 用
    margin-left:auto 定位，于是每次切页约 400ms 后整条主导航被左推 47px——页头那一下
@@ -330,7 +339,7 @@ svg {
    同一块几何（右边界恒为页头内容区右沿），导航行不再移动，未登录的「登录」仍贴右边。
    窄屏（≤767px）桌面页头整块不显示，主导航在底部栏的等宽格子里，不受本条影响。 */
 .account-slot {
-  margin-left: -18px;
+  margin-left: -16px;
   min-width: 104px;
   justify-content: flex-end;
 }
@@ -367,24 +376,17 @@ svg {
   object-fit: cover;
 }
 
+/* 间距一律等宽：形状各自不对称是刻意的（呼应品牌标记的轻不对称），距离不齐会被读成写错了。
+   原先按 3 / 1 / 4 / 2 px 排微差，实测「成员 → 标签」只剩 1px，而 active 态的深色底铺满
+   整个 54px 盒子（::before 是 inset: 0），两个按钮看起来就是贴在一起的。 */
 .nav-links {
   display: flex;
   align-items: center;
-  gap: 0;
+  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-
-.nav-links li {
-  margin-right: 3px;
-}
-
-/* 间距微差：1 / 3 / 2 / 4 px，让排列不那么机械。 */
-.nav-links li:nth-child(2) { margin-right: 1px; }
-.nav-links li:nth-child(3) { margin-right: 4px; }
-.nav-links li:nth-child(4) { margin-right: 2px; }
-.nav-links li:last-child { margin-right: 0; }
 
 .nav-link {
   position: relative;
@@ -681,7 +683,7 @@ html.js .theme-toggle:hover {
   align-items: center;
   gap: 9px;
   /* 吃掉 footer-bottom 的剩余空间：版权靠左，外观与签名一起靠右，
-     不把「Curated by hand」从原来的右下角位置挤走。 */
+     不把「Roaming between posts」从原来的右下角位置挤走。 */
   margin-left: auto;
   color: var(--ink-mute);
   font-size: 12.5px;
@@ -3377,18 +3379,17 @@ body#top .state:not(.state--error) .state-icon {
     font-size: 16px;
   }
 
-  .brand-latin {
-    display: none;
-  }
+  /* 词标现在是上下两行，窄屏不再隐藏拉丁行——藏掉第二行会让上下结构变成孤行。
+     （本块对页头实际够不着：mobile.css 在 ≤767px 就把 .site-header 整块 display:none。） */
 
   .nav-links {
     margin-left: auto;
-    gap: 0;
   }
 
-  /* 窄屏 gap 与链接内边距都变小，补偿量相应调整为 -12px。 */
+  /* 窄屏只把外层 gap 降到 12px、链接内边距降到 10px；导航项之间仍是 4px，
+     补偿量随之改成 -8px，账户区与最后一个导航项之间保持同一个距离。 */
   .account-slot {
-    margin-left: -12px;
+    margin-left: -8px;
   }
 
   .account-avatar {

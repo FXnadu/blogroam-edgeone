@@ -62,7 +62,7 @@ const year = new Date().getFullYear();
   </div>
   <div class="footer-bottom">
     <span class="footer-copy">
-      © <span data-year>{year}</span> 博客漫游 · 文章内容版权归原作者
+      © <span data-year>{year}</span> 博客漫游 · 文章版权归原作者
     </span>
     {/* 三态完整入口；页头图标按钮是它的快捷方式，两者共用同一控制器。
         默认 display:none，只有引导脚本加上 html.js 后才出现。 */}
@@ -74,6 +74,7 @@ const year = new Date().getFullYear();
         <button type="button" class="appearance-choice" data-theme-choice="dark" aria-pressed="false">深色</button>
       </div>
     </div>
-    <span class="footer-meta">Curated by hand</span>
+    {/* 页脚签名写的是产品动作——只把人送到原文，不落地正文；带 lang=en，否则读屏会用中文语音念英文。 */}
+    <span class="footer-meta" lang="en">Roaming between posts</span>
   </div>
 </footer>
