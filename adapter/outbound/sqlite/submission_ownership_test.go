@@ -21,7 +21,7 @@ func TestSubmissionStoreIssueAndVerifyOwnership(t *testing.T) {
 	now := clk.t.Unix()
 
 	x := &submission.Submission{
-		ID: "s-own", UserID: "u1", BlogName: "归属测试",
+		ID: "s-own", OwnerEmail: "u1", BlogName: "归属测试",
 		SiteURL: "https://own.invalid/", FeedURL: "https://own.invalid/feed.xml",
 		Status: submission.StatusPendingOwnership, CreatedAt: now,
 	}
@@ -47,7 +47,7 @@ func TestSubmissionStoreIssueAndVerifyOwnership(t *testing.T) {
 	}
 	// C-10：同一个 token 不能挂到两条申请上。
 	other := &submission.Submission{
-		ID: "s-own-2", UserID: "u1", BlogName: "重复凭证",
+		ID: "s-own-2", OwnerEmail: "u1", BlogName: "重复凭证",
 		SiteURL: "https://own2.invalid/", FeedURL: "https://own2.invalid/feed.xml",
 		Status: submission.StatusPendingOwnership, Challenge: "BR-token-1", CreatedAt: now,
 	}
@@ -93,7 +93,7 @@ func TestSubmissionStoreApproveReusesRealChallenge(t *testing.T) {
 	now := clk.t.Unix()
 
 	x := &submission.Submission{
-		ID: "s-real", UserID: "u1", BlogName: "真实凭证",
+		ID: "s-real", OwnerEmail: "u1", BlogName: "真实凭证",
 		SiteURL: "https://real.invalid/", FeedURL: "https://real.invalid/feed.xml",
 		Status:          submission.StatusPendingReview,
 		ChallengeMethod: submission.MethodMetaTag, Challenge: "BR-real-token",
@@ -107,7 +107,7 @@ func TestSubmissionStoreApproveReusesRealChallenge(t *testing.T) {
 	}
 
 	var method, token, status string
-	if err := db.Read().QueryRow(`SELECT method, challenge, status FROM claims WHERE user_id='u1'`).
+	if err := db.Read().QueryRow(`SELECT method, challenge, status FROM claims WHERE owner_email='u1'`).
 		Scan(&method, &token, &status); err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestSubmissionStoreApproveReusesRealChallenge(t *testing.T) {
 
 	// 历史行没有凭证：回落合成值，保证 C-10 唯一约束下仍能收录。
 	legacy := &submission.Submission{
-		ID: "s-legacy", UserID: "u1", BlogName: "历史申请",
+		ID: "s-legacy", OwnerEmail: "u1", BlogName: "历史申请",
 		SiteURL: "https://legacy.invalid/", FeedURL: "https://legacy.invalid/feed.xml",
 		Status: submission.StatusPendingReview, CreatedAt: now,
 	}
@@ -131,7 +131,7 @@ func TestSubmissionStoreApproveReusesRealChallenge(t *testing.T) {
 		t.Fatalf("approve legacy = (%v,%v)", ok, err)
 	}
 	var legacyMethod, legacyToken string
-	if err := db.Read().QueryRow(`SELECT method, challenge FROM claims WHERE user_id='u1' AND challenge LIKE 'SUB-%'`).
+	if err := db.Read().QueryRow(`SELECT method, challenge FROM claims WHERE owner_email='u1' AND challenge LIKE 'SUB-%'`).
 		Scan(&legacyMethod, &legacyToken); err != nil {
 		t.Fatalf("历史行应回落合成凭证: %v", err)
 	}
@@ -150,7 +150,7 @@ func TestSubmissionFeedTakenCountsPendingOwnership(t *testing.T) {
 	const feed = "https://dup.invalid/feed.xml"
 
 	x := &submission.Submission{
-		ID: "s-dup", UserID: "u1", BlogName: "占位",
+		ID: "s-dup", OwnerEmail: "u1", BlogName: "占位",
 		SiteURL: "https://dup.invalid/", FeedURL: feed,
 		Status: submission.StatusPendingOwnership, CreatedAt: clk.t.Unix(),
 	}

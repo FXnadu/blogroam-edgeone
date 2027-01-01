@@ -54,7 +54,7 @@ export function safeHttpUrl(value: unknown): string {
 }
 
 /**
- * 账号头像内容（F-04 v0.9）：有外链头像时叠加真实图片，加载失败自动移除，
+ * 博客头像内容：有外链头像时叠加真实图片，加载失败自动移除，
  * 露出底下的首字兜底。返回的 HTML 可直接放进 .account-avatar / .mine-avatar
  * 等容器（容器负责裁剪与定位），外链只放行绝对 http(s)。
  */

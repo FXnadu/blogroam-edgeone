@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # local-dev.sh · 用「本地可用」参数启动后端 serve（2026-11-14 补，v2 支持配置文件）
 #
-# 背景：config.Load 的默认值为 APP_ENV=production、PUBLIC_BASE_URL=""、
-# COOKIE_SECURE=true。生产启动校验会拒绝空 PUBLIC_BASE_URL / 缺 SMTP 的配置，
+# 背景：config.Load 的默认值为 APP_ENV=production、PUBLIC_BASE_URL=""。
+# 生产启动校验会拒绝空 PUBLIC_BASE_URL / 缺 SMTP / 缺 ADMIN_EMAILS 的配置，
 # 所以本地必须显式切到 development（本脚本已默认导出），否则 serve 会拒绝启动。
 #
 # v2 变化：
@@ -60,15 +60,14 @@ if [ -f "$ENV_FILE" ]; then
   echo "配置：$ENV_FILE（经 BLOGROAM_CONFIG 读取；shell 环境变量仍优先）"
 else
   export PUBLIC_BASE_URL="${PUBLIC_BASE_URL:-http://127.0.0.1:4321}"
-  export COOKIE_SECURE=false
-  echo "配置：无 .env.local，回落内置默认 PUBLIC_BASE_URL=$PUBLIC_BASE_URL COOKIE_SECURE=false"
+  echo "配置：无 .env.local，回落内置默认 PUBLIC_BASE_URL=$PUBLIC_BASE_URL"
 fi
 
 # 本地开发显式开关：只有 APP_ENV=development 才豁免生产校验、允许未配 SMTP 时的
 # 日志邮件模式。已有的旧 .env.local 没有这一项，所以在这里兜底导出（shell 已显式
 # 设置 APP_ENV 时尊重原值）。
 export APP_ENV="${APP_ENV:-development}"
-echo "环境：APP_ENV=$APP_ENV（production 会强制校验 SMTP / OAuth / PUBLIC_BASE_URL）"
+echo "环境：APP_ENV=$APP_ENV（production 会强制校验 SMTP / ADMIN_EMAILS / PUBLIC_BASE_URL）"
 
 # ---- Go 工具链 ----
 GO_BIN="${GO_BIN:-}"

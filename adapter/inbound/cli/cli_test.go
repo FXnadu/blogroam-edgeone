@@ -197,56 +197,6 @@ func TestArgsValidation(t *testing.T) {
 	}
 }
 
-// ---- set-role 枚举 + 落库（Q-10）----
-
-func TestSetRoleValidationAndPersistence(t *testing.T) {
-	ctx := context.Background()
-	env := newTestEnv(t, nil)
-
-	// 非法 role 一律拒绝（cli 层枚举校验，不写库）。
-	for _, bad := range []string{"superadmin", "Admin", "root", ""} {
-		if err := Run(ctx, []string{"set-role", "u1", bad}, env.deps); err == nil {
-			t.Fatalf("非法 role %q 应报错", bad)
-		}
-	}
-
-	// 插入用户（满足 X-02 C-01：github_id / email 至少一个非空）。
-	if _, err := env.db.Write().ExecContext(ctx,
-		`INSERT INTO users (id, github_id, display_name, role, status, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		"u1", "gh-u1", "用户1", "blogger", "active", 1000); err != nil {
-		t.Fatalf("insert user: %v", err)
-	}
-
-	// blogger → admin。
-	if err := Run(ctx, []string{"set-role", "u1", "admin"}, env.deps); err != nil {
-		t.Fatalf("set-role admin: %v", err)
-	}
-	if got := roleOf(t, env, "u1"); got != "admin" {
-		t.Fatalf("role=%q, want admin", got)
-	}
-	// admin → blogger。
-	if err := Run(ctx, []string{"set-role", "u1", "blogger"}, env.deps); err != nil {
-		t.Fatalf("set-role blogger: %v", err)
-	}
-	if got := roleOf(t, env, "u1"); got != "blogger" {
-		t.Fatalf("role=%q, want blogger", got)
-	}
-	// 不存在的用户。
-	if err := Run(ctx, []string{"set-role", "nobody", "admin"}, env.deps); err == nil {
-		t.Fatal("不存在的用户应报错（E-07-07）")
-	}
-}
-
-func roleOf(t *testing.T, env *testEnv, id string) string {
-	t.Helper()
-	var role string
-	if err := env.db.Read().QueryRowContext(context.Background(),
-		`SELECT role FROM users WHERE id = ?`, id).Scan(&role); err != nil {
-		t.Fatalf("read role: %v", err)
-	}
-	return role
-}
-
 // ---- edit 非法 field（含 tags，F-08 E-08-04）与非法 status 值 ----
 
 func TestEditFieldValidation(t *testing.T) {
@@ -468,8 +418,8 @@ func TestVerifyBackupOK(t *testing.T) {
 		"== verify-backup",
 		"PRAGMA integrity_check = ok",
 		"PRAGMA foreign_key_check = 0 处异常",
-		"schema_migrations.MAX(version) = 20", // 0020：outbox 允许 bug_report（F-15）
-		"blogs", "articles", "users", "sessions",
+		"schema_migrations.MAX(version) = 22", // 0022：去账号 + email_tokens
+		"blogs", "articles", "email_tokens",
 		"行数=",
 		"数据读回样例",
 		"结论：快照校验通过",
@@ -499,20 +449,16 @@ func TestVerifyBackupOK(t *testing.T) {
 	}
 }
 
-// mustSeedVerifyData 插入用户/会话/源/文章各一行，让关键表读回有真实数据且外键完整。
+// mustSeedVerifyData 插入令牌/源/文章各一行，让关键表读回有真实数据且外键完整。
 func mustSeedVerifyData(t *testing.T, env *testEnv) {
 	t.Helper()
 	ctx := context.Background()
 	w := env.db.Write()
 	if _, err := w.ExecContext(ctx,
-		`INSERT INTO users (id, github_id, display_name, role, status, created_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		"u-drill", "gh-drill", "演练用户", "blogger", "active", 1000); err != nil {
-		t.Fatalf("insert user: %v", err)
-	}
-	if _, err := w.ExecContext(ctx,
-		`INSERT INTO sessions (id, user_id, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)`,
-		"s-drill", "u-drill", "hash-drill", 1000, 2000); err != nil {
-		t.Fatalf("insert session: %v", err)
+		`INSERT INTO email_tokens (id, token_hash, email, purpose, redirect_to, created_at, expires_at)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		"et-drill", "hash-drill", "admin@example.com", "admin", "/admin", 1000, 2000); err != nil {
+		t.Fatalf("insert email token: %v", err)
 	}
 	mustSaveSource(t, env, &model.Source{
 		ID: model.SourceID("b-drill"), Name: "演练源",

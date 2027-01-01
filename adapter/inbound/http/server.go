@@ -1,5 +1,5 @@
 // Package httpapi 是 driving 适配器：chi 路由、/healthz 与 /api/v1/*。
-// 契约以《docs/横切/X-01-API契约.md》v1.0 为准；错误体以 X-03 §1 为准。
+// 契约以《docs/横切/X-01-API契约.md》v2.0 为准；错误体以 X-03 §1 为准。
 // 目录名按结构 §4 为 http，包名 httpapi 避开标准库冲突（结构 §7 示例即 httpapi.New）。
 package httpapi
 
@@ -28,10 +28,8 @@ var taskHints = []struct {
 }{
 	{"/api/v1/claims", "T-4.3"},
 	{"/api/v1/submissions", "T-4.1"},
-	{"/api/v1/notifications", "T-2.4"},
-	{"/api/v1/following", "T-7.1"},
-	{"/api/v1/blocks", "T-8.1"},
 	{"/api/v1/feedback", "T-9.1"},
+	{"/api/v1/email-apply", "T-4.1"},
 	{"/api/v1/admin", "T-5.1"},
 }
 
@@ -64,12 +62,8 @@ func New(deps Deps) http.Handler {
 	// F-12 / T-3.6：Cache 为 nil 时零开销透传。必须排在限流 / 同源 / 猜测
 	// 上限**之后**：命中会直接 return，放在最前面等于给白名单 GET 开了一条
 	// 绕开限流的通道。仍排在 Authenticate 之前，保持公开读缓存命中零查库；
-	// 这也意味着白名单端点一律不得依赖 Principal（当前 5 个均无状态）。
+	// 这也意味着白名单端点一律不得依赖身份状态（当前 5 个均无状态）。
 	r.Use(s.cacheMiddleware)
-	// 认证态注入 request context，受保护端点用 PrincipalFrom 读取。
-	if deps.Account != nil {
-		r.Use(Authenticate(deps.Account))
-	}
 
 	r.Get("/healthz", handleHealthz)
 
@@ -80,25 +74,14 @@ func New(deps Deps) http.Handler {
 	r.Get("/api/v1/blogs/{id}", s.handleBlogDetail)
 	r.Get("/api/v1/blogs/{id}/articles", s.handleBlogArticles)
 
-	// 认证（F-04 / T-2.1~T-2.3）：回调与申请匿名，/me、/logout 需登录。
-	r.Get("/api/v1/auth/github/start", s.handleGitHubStart)
-	r.Get("/api/v1/auth/github/callback", s.handleGitHubCallback)
-	r.Post("/api/v1/auth/magic-link", s.handleMagicLink)
-	r.Get("/api/v1/auth/magic-link/verify", s.handleMagicLinkVerify)
-	r.Post("/api/v1/auth/magic-link/verify-code", s.handleMagicLinkVerifyCode) // F-04 v0.4
-	r.Post("/api/v1/auth/password/login", s.handlePasswordLogin)               // F-04 v0.6 密码登录
-	r.Post("/api/v1/auth/password", s.handlePasswordSet)                       // F-04 v0.6 设置/修改密码（需登录）
-	r.Post("/api/v1/auth/logout", s.handleLogout)
-	r.Get("/api/v1/auth/me", s.handleMe)
-	r.Patch("/api/v1/auth/me", s.handleUpdateMe)                             // F-04 v0.7：修改昵称（首字即头像）
-	r.Post("/api/v1/account/delete/request", s.handleRequestAccountDeletion) // F-04 v0.13：申请注销（冷静期）
-	r.Post("/api/v1/account/delete/cancel", s.handleCancelAccountDeletion)   // F-04 v0.13：取消注销
-	// F-04 v0.2 登录态绑定：两个入口需登录；回调复用上方 callback / verify。
-	r.Get("/api/v1/auth/github/bind/start", s.handleGitHubBindStart)
-	r.Post("/api/v1/auth/email/bind", s.handleEmailBind)
-	// F-04 v0.11 换绑邮箱：先验旧身份，再向新邮箱发确认链接。
-	r.Post("/api/v1/auth/email/change/code", s.handleEmailChangeCode)
-	r.Post("/api/v1/auth/email/change", s.handleEmailChange)
+	// 身份（v0.3 邮箱一次性令牌，无账号 / 无会话 / 无 Cookie）。
+	// 申请端一律 202 同响应防枚举；校验端用后即焚并链式续期。
+	r.Post("/api/v1/email/verify", s.handleEmailVerify)
+	r.Get("/api/v1/edit/{token}", s.handleEditToken)
+	r.Post("/api/v1/admin/session", s.handleAdminSession)
+	if deps.Identity != nil && deps.Admin != nil {
+		r.Post("/api/v1/blogs/{id}/edit-link", s.handleEditLink)
+	}
 
 	// ---- T-4.x / T-5.1：认领 / 入驻 / 通知 / 改资料 / 管理端 ----
 	// 关键：新端点只在对应用例注入时注册。骨架 New(Deps{})（server_test.go /
@@ -126,31 +109,16 @@ func New(deps Deps) http.Handler {
 		r.Post("/api/v1/submissions/{id}/decide", s.handleDecideSubmission)                    // 任务别名
 		r.Post("/api/v1/admin/submissions/{id}/decide", s.handleDecideSubmission)              // X-01 §2
 	}
-	if deps.Notify != nil {
-		r.Get("/api/v1/notifications", s.handleListNotifications)
-		r.Post("/api/v1/notifications/{id}/read", s.handleMarkReadNotification)  // X-01 §2
-		r.Patch("/api/v1/notifications/{id}/read", s.handleMarkReadNotification) // 任务别名
-	}
-	// F-13 关注：全部需登录、用户态响应不进缓存。静态路由 /articles 先注册。
-	if deps.Follow != nil {
-		r.Get("/api/v1/following", s.handleListFollowing)
-		r.Get("/api/v1/following/articles", s.handleFollowingArticles)
-		r.Get("/api/v1/following/{blog_id}", s.handleFollowStatus)
-		r.Post("/api/v1/following/{blog_id}", s.handleFollow)
-		r.Delete("/api/v1/following/{blog_id}", s.handleUnfollow)
-	}
-	// F-14 隐藏：全部需登录、用户态响应不进缓存（与 /following 并列）。
-	if deps.Blocks != nil {
-		r.Get("/api/v1/blocks", s.handleListBlocks)
-		r.Post("/api/v1/blocks/{blog_id}", s.handleBlock)
-		r.Delete("/api/v1/blocks/{blog_id}", s.handleUnblock)
-	}
 	if deps.Health != nil {
 		r.Patch("/api/v1/blogs/{id}/feed", s.handleChangeFeed)
 	}
 	// F-15 问题反馈：匿名可提（不 requireLogin），严格档限流见 security.go。
 	if deps.Feedback != nil {
 		r.Post("/api/v1/feedback", s.handleCreateFeedback)
+	}
+	// 邮件提交入驻：匿名可提（不 requireLogin），严格档限流见 security.go。
+	if deps.EmailApply != nil {
+		r.Post("/api/v1/email-apply", s.handleCreateEmailApply)
 	}
 	if deps.Admin != nil {
 		r.Patch("/api/v1/blogs/{id}", s.handlePatchBlog)

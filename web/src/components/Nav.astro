@@ -1,12 +1,10 @@
 ---
-import AccountIsland from './AccountIsland.astro';
-
 const { pathname } = Astro.url;
+// v0.3 去账号：无登录 / 关注 / 个人中心，读者匿名可读，入驻需邮件令牌。
 const links = [
   { href: '/', label: '文章' },
   { href: '/blogs', label: '成员' },
   { href: '/search', label: '标签' },
-  { href: '/following', label: '关注' },
   { href: '/submit', label: '入驻' },
 ];
 
@@ -57,10 +55,8 @@ function isActive(href: string): boolean {
         ))}
       </ul>
     </nav>
-    <AccountIsland />
     {/* 外观快捷按钮：三态循环（跟随系统 → 深色 → 浅色），图标表示当前生效外观。
-        完整的三态选择在页脚；两者由 Layout 引入的 lib/theme.ts 统一同步。
-        放在账户区之后，不干扰 .account-slot 的 -18px 间距补偿。 */}
+        完整的三态选择在页脚；两者由 Layout 引入的 lib/theme.ts 统一同步。 */}
     <button
       type="button"
       class="theme-toggle"

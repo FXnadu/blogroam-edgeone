@@ -1,5 +1,5 @@
 ---
-// 问题反馈表单（F-15 / T-9.1）：匿名可提，不确认登录态、不读 cookie。
+// 问题反馈表单（F-15 / v0.3 去账号）：匿名可提，无登录态与 Cookie。
 // 静态外壳直接给出完整表单，脚本只负责校验、提交与成功态切换；禁用 JS 时
 // 页面用 noscript 说明并给出邮件兜底入口。
 import { CONTACT_EMAIL } from '../lib/legal';
@@ -19,8 +19,8 @@ const categories = [
   },
   {
     value: 'account',
-    title: '账号与登录',
-    desc: '登录、绑定、认领或注销',
+    title: '邮箱令牌与认领',
+    desc: '验证邮件、认领或解除归属',
     checked: false,
   },
   {
@@ -38,7 +38,7 @@ const categories = [
       <p class="fb-eyebrow">Send a note</p>
       <h2 class="fb-title">告诉我们出了什么问题</h2>
       <p class="fb-sub">
-        不需要登录。提交后会通过邮件送到站方邮箱；留下联系邮箱才能收到回信，留空就是匿名反馈。
+        无需登录。提交后会通过邮件送到站方邮箱；留下联系邮箱才能收到回信，留空就是匿名反馈。
       </p>
     </div>
 

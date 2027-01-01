@@ -1,5 +1,5 @@
 // Package model 只放跨能力共用、语义一致的领域实体（《项目结构设计 v0.2》§4.1）：
-// Source、Article、Blog、Tag、Principal、OutboxMessage。
+// Source、Article、Blog、Tag、OutboxMessage。
 // 能力专属类型（Claim / Submission / FeedQuery / SearchQuery 等）不放在这里。
 //
 // 约定：时间字段一律 int64 unix 秒（UTC，X-02 §1.2），0 表示「无值」；
@@ -16,11 +16,7 @@ type SourceID string
 // ArticleID 是 articles 表主键。
 type ArticleID string
 
-// UserID 是 users 表主键。
-type UserID string
-
 // String 转回裸字符串（用于日志、URL 路径参数等边界处）。
 func (id BlogID) String() string    { return string(id) }
 func (id SourceID) String() string  { return string(id) }
 func (id ArticleID) String() string { return string(id) }
-func (id UserID) String() string    { return string(id) }

@@ -22,10 +22,6 @@ func TestClaimStoreListMine(t *testing.T) {
 		}
 	}
 	now := clk.t.Unix()
-	mustExec(`INSERT INTO users (id, email, display_name, created_at) VALUES (?, ?, ?, ?)`,
-		"u-mine", "mine@example.com", "Mine", now)
-	mustExec(`INSERT INTO users (id, email, display_name, created_at) VALUES (?, ?, ?, ?)`,
-		"u-other", "other@example.com", "Other", now)
 	mustExec(`INSERT INTO blogs (id, name, site_url, feed_url, status, created_at) VALUES (?, ?, ?, ?, 'normal', ?)`,
 		"b-old", "Old Blog", "https://old.invalid/", "https://old.invalid/feed.xml", now)
 	mustExec(`INSERT INTO blogs (id, name, site_url, feed_url, status, created_at) VALUES (?, ?, ?, ?, 'normal', ?)`,
@@ -33,20 +29,20 @@ func TestClaimStoreListMine(t *testing.T) {
 	mustExec(`INSERT INTO blogs (id, name, site_url, feed_url, status, created_at) VALUES (?, ?, ?, ?, 'normal', ?)`,
 		"b-other", "Other Blog", "https://other.invalid/", "https://other.invalid/feed.xml", now)
 
-	mustExec(`INSERT INTO claims (id, blog_id, user_id, method, challenge, status, created_at, verified_at)
+	mustExec(`INSERT INTO claims (id, blog_id, owner_email, method, challenge, status, created_at, verified_at)
 		VALUES (?, ?, ?, 'rss_challenge', ?, 'claimed', ?, ?)`,
-		"c-old", "b-old", "u-mine", "BR-old", now-3600, now-3000)
-	mustExec(`INSERT INTO claims (id, blog_id, user_id, method, challenge, status, created_at)
+		"c-old", "b-old", "mine@example.com", "BR-old", now-3600, now-3000)
+	mustExec(`INSERT INTO claims (id, blog_id, owner_email, method, challenge, status, created_at)
 		VALUES (?, ?, ?, 'rss_challenge', ?, 'claimed', ?)`,
-		"c-new", "b-new", "u-mine", "BR-new", now-60)
-	mustExec(`INSERT INTO claims (id, blog_id, user_id, method, challenge, status, created_at)
+		"c-new", "b-new", "mine@example.com", "BR-new", now-60)
+	mustExec(`INSERT INTO claims (id, blog_id, owner_email, method, challenge, status, created_at)
 		VALUES (?, ?, ?, 'rss_challenge', ?, 'pending', ?)`,
-		"c-pending", "b-old", "u-mine", "BR-pending", now)
-	mustExec(`INSERT INTO claims (id, blog_id, user_id, method, challenge, status, created_at)
+		"c-pending", "b-old", "mine@example.com", "BR-pending", now)
+	mustExec(`INSERT INTO claims (id, blog_id, owner_email, method, challenge, status, created_at)
 		VALUES (?, ?, ?, 'rss_challenge', ?, 'claimed', ?)`,
-		"c-other", "b-other", "u-other", "BR-other", now)
+		"c-other", "b-other", "other@example.com", "BR-other", now)
 
-	items, err := store.ListMine(ctx, "u-mine", "", 10)
+	items, err := store.ListMine(ctx, "mine@example.com", "", 10)
 	if err != nil {
 		t.Fatalf("ListMine: %v", err)
 	}
@@ -65,12 +61,12 @@ func TestClaimStoreListMine(t *testing.T) {
 	}
 
 	// 复合游标：limit=1 后拿下一页，不应重复。
-	first, err := store.ListMine(ctx, "u-mine", "", 1)
+	first, err := store.ListMine(ctx, "mine@example.com", "", 1)
 	if err != nil || len(first) != 1 {
 		t.Fatalf("首页: %+v err=%v", first, err)
 	}
 	cursor := port.EncodeCursor(first[0].ClaimedAt, first[0].ClaimID)
-	second, err := store.ListMine(ctx, "u-mine", cursor, 1)
+	second, err := store.ListMine(ctx, "mine@example.com", cursor, 1)
 	if err != nil {
 		t.Fatalf("翻页: %v", err)
 	}

@@ -86,7 +86,7 @@ func (n *fakeReviewNotifier) Notify(_ context.Context, kind model.OutboxKind, _,
 }
 
 func claimed(id string) *Claim {
-	return &Claim{ID: id, BlogID: "b-" + id, UserID: "u-1",
+	return &Claim{ID: id, BlogID: "b-" + id, OwnerEmail: "u-1",
 		Method: MethodRSSChallenge, Challenge: "BR-" + id, Status: StatusClaimed}
 }
 

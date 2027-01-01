@@ -7,6 +7,9 @@
 //   - RunServe：起 HTTP + 后台发信 worker + API 响应缓存，启动自动 MigrateUp；
 //   - RunCrawl：跑一轮抓取后退出，不注册发信 worker、不注入 Notifier；
 //   - RunAdmin：对 migrate 子命令不自动 MigrateUp（down 后不被重新推上去）。
+//
+// v0.3 去账号：无 OAuth / session / cookie / role；身份由邮箱一次性令牌证明，
+// 令牌通过 outbox 发信，链式续期靠响应头 X-Email-Token。
 package app
 
 import (
@@ -28,21 +31,19 @@ import (
 	"blogroam/adapter/outbound/clock"
 	"blogroam/adapter/outbound/mail"
 	"blogroam/adapter/outbound/memory"
-	"blogroam/adapter/outbound/oauth"
 	"blogroam/adapter/outbound/rss"
 	"blogroam/adapter/outbound/sqlite"
 	"blogroam/core/event"
 	"blogroam/core/model"
 	"blogroam/core/port"
-	"blogroam/core/usecase/account"
 	"blogroam/core/usecase/claim"
 	"blogroam/core/usecase/directory"
+	"blogroam/core/usecase/emailapply"
 	"blogroam/core/usecase/feed"
 	"blogroam/core/usecase/feedback"
-	"blogroam/core/usecase/follow"
 	"blogroam/core/usecase/health"
+	"blogroam/core/usecase/identity"
 	"blogroam/core/usecase/notify"
-	"blogroam/core/usecase/relation"
 	"blogroam/core/usecase/search"
 	"blogroam/core/usecase/submission"
 	"blogroam/platform/config"
@@ -61,9 +62,9 @@ func RunServe() error {
 	if err != nil {
 		return fmt.Errorf("load config: %w", err)
 	}
-	// 生产模式启动前校验必填项：PUBLIC_BASE_URL / OAuth 三项 / COOKIE_SECURE / SMTP。
+	// 生产模式启动前校验必填项：PUBLIC_BASE_URL / ADMIN_EMAILS / SMTP。
 	// development 由 APP_ENV=development 显式豁免；配错时宁可起不来，也不要带着
-	// 收不到验证码或回调地址错误的配置上线。
+	// 发不出邮件或后台无人可管的配置上线。
 	if err := cfg.Validate(); err != nil {
 		return fmt.Errorf("validate config: %w", err)
 	}
@@ -100,22 +101,15 @@ func RunServe() error {
 	outbox := sqlite.NewOutboxStore(db, clk) // port.OutboxWriter（F-11）
 	runStore := sqlite.NewCrawlRunStore(db, clk)
 
-	// ---- T-2.1~T-2.3：认证（账号 / session / role）----
-	// 邮件实际发送由下方 worker 完成；这里把 notify.UseCase 作为
-	// port.OutboxWriter 注入 account.UseCase（F-04 §7 / F-11），
-	// 魔法链接申请只写 notification_outbox，不发网络请求。
-	accountStore := sqlite.NewAccountStore(db)
-	githubClient := oauth.New(cfg.OAuthClientID, cfg.OAuthClientSecret, cfg.OAuthRedirectURI)
-	notifyUC := notify.New(outbox, sqlite.NewNotificationStore(db), clk)
-	accountUC := account.New(accountStore, githubClient, notifyUC, clk, account.Config{
-		MagicLinkTTL:   cfg.MagicLinkTTL,
-		OAuthStateTTL:  cfg.OAuthStateTTL,
-		SessionTTLDays: cfg.SessionTTLDays,
-		CookieSecure:   cfg.CookieSecure,
-		PublicBaseURL:  cfg.PublicBaseURL,
-	})
-	logger.Info("serve_auth_ready", "feature", "F-04",
-		"oauth_configured", githubClient.Configured(), "cookie_secure", cfg.CookieSecure)
+	// ---- v0.3：邮箱一次性令牌身份（verify_email / edit_blog / admin）----
+	// 邮件实际发送由下方 worker 完成；identity.UseCase 只把含链接的邮件写进
+	// notification_outbox，绝不直接发网络请求。令牌落 email_tokens 表，只存哈希。
+	notifyUC := notify.New(outbox, clk)
+	tokenStore := sqlite.NewTokenStore(db)
+	identityUC := identity.New(tokenStore, notifyUC, cfg.AdminEmails,
+		cfg.EmailTokenTTL, cfg.PublicBaseURL, clk)
+	logger.Info("serve_identity_ready", "feature", "F-04",
+		"admin_emails", len(cfg.AdminEmails), "token_ttl", cfg.EmailTokenTTL.String())
 
 	// 读路径用例（T-3.1 / T-3.3 / T-3.4，B）。
 	feedUC := feed.New(repo)
@@ -148,14 +142,13 @@ func RunServe() error {
 	claimUC := claim.New(claimStore, probe, notifyUC, idgen.New, clk)
 	submissionUC := submission.New(submissionStore, probe, probe, notifyUC, idgen.New, clk)
 	healthUC := health.New(repo, notifyUC, bus, probe, cfg.SourceFailureThreshold, clk)
-	// F-13 / F-14：关注与隐藏共用同一张 user_blog_states（C-16），因此两个
-	// 用例注入同一个 repo；写操作在仓储层收敛到同一对 SetState / ClearState。
-	followUC := follow.New(repo, follow.Config{MaxFollowing: cfg.FollowMaxCount})
-	blocksUC := relation.New(repo, relation.Config{MaxBlocked: cfg.BlockMaxCount})
 	// F-15 问题反馈：不建业务表，一条反馈 = 一条 kind=bug_report 的 outbox，
 	// 由下方 worker 投到站方邮箱（FEEDBACK_TO_EMAIL）。入队仍只走 notifyUC
 	// （结构 §8：用例不碰 SMTP）。
 	feedbackUC := feedback.New(notifyUC, cfg.FeedbackTo, idgen.New, clk)
+	// 邮件提交入驻：与 feedback 同构的「访客 → 站方」投递，收件人复用
+	// FEEDBACK_TO_EMAIL（本站唯一联系邮箱）。不建表、不发验证码。
+	emailApplyUC := emailapply.New(notifyUC, cfg.FeedbackTo, idgen.New, clk)
 	// T-4.4：认领定期复查。调度只在常驻的 serve 进程注册（与发信 worker 同
 	// 模式），crawl 是一次性抓取进程、不持有认领用例，结构与 F-09 不冲突。
 	claimReviewer := claim.NewReviewer(claimStore, probe, notifyUC, clk).
@@ -163,15 +156,9 @@ func RunServe() error {
 	go runClaimReviewLoop(ctx, claimReviewer, cfg.ClaimReviewInterval, logger)
 	logger.Info("serve_claim_submission_health_ready", "feature", "T-4.x/T-5.1")
 
-	// F-04 v0.13：注销冷静期执行循环。用户申请注销后账号进入 7 天冷静期，
-	// 到期由该循环逐个执行真正匿名化（DeleteAccountData）。
-	go runDeletionExecutionLoop(ctx, accountUC, cfg.DeletionScanInterval, logger)
-
-	// X-02 §7：一次性凭证与终态会话的保留期清理。TTL 一直是逻辑判定，行本身
-	// 不随之消失；没有这一步，magic_links / oauth_states / sessions 只增不删，
-	// 按邮箱查候选凭证行（ConsumeMagicLinkByCode）会随年限越来越慢。
-	go runAuthPurgeLoop(ctx, accountStore, cfg.AuthPurgeInterval,
-		time.Duration(cfg.AuthRetentionDays)*24*time.Hour, logger)
+	// X-02 §7：TTL 是逻辑判定，令牌行本身不随之消失；后台定期清理过期 /
+	// 已用行，避免 email_tokens 随年限单调增长。
+	go runTokenPurgeLoop(ctx, identityUC, cfg.TokenPurgeInterval, logger)
 
 	// 事件订阅（结构 §8：订阅者只做进程内、无网络 I/O 的工作）。
 	// 新增订阅 = 在组合根加一行，core 现有包零改动（T-1.3 完成条件）。
@@ -186,8 +173,7 @@ func RunServe() error {
 
 	// ---- T-2.4：后台发信 worker（只在 serve 注册；crawl 不注入 Notifier）。
 	// Q-09 落地（2026-11-14）：SMTP 凭据齐备（SMTP_HOST/USERNAME/PASSWORD）即走
-	// 真实发信（wneessen/go-mail，选型 2.5；user:<id> 收件人经 accountStore
-	// 解析邮箱，纯 GitHub 账号自动跳过邮件、站内提示照常）。
+	// 真实发信（wneessen/go-mail，选型 2.5；v0.3 收件人统一为 email:<addr>）。
 	// 生产模式未配置 SMTP 已在 Validate 阶段拒绝启动；这里仅 development 允许
 	// LogNotifier，且它会把消息返回为「未投递」，worker 不会记成 sent。
 	var notifier port.Notifier
@@ -197,8 +183,8 @@ func RunServe() error {
 			Host: cfg.SmtpHost, Port: cfg.SmtpPort,
 			Username: cfg.SmtpUsername, Password: cfg.SmtpPassword,
 			From: cfg.SmtpFrom, FromName: cfg.SmtpFromName,
-			MagicLinkTTL: cfg.MagicLinkTTL, Resolver: accountStore,
-			Logger: logger,
+			EmailTokenTTL: cfg.EmailTokenTTL,
+			Logger:        logger,
 		})
 		if err != nil {
 			return fmt.Errorf("new smtp notifier: %w", err)
@@ -235,7 +221,7 @@ func RunServe() error {
 		Feed:      feedUC,
 		Search:    searchUC,
 		Directory: dirUC,
-		Account:   accountUC,
+		Identity:  identityUC,
 		Options: httpapi.Options{
 			DefaultLimit: cfg.PageSize,
 			MaxLimit:     cfg.MaxPageSize,
@@ -247,14 +233,12 @@ func RunServe() error {
 		// （骨架 Deps{} 仍保持 501 + taskHints，既有测试口径不变）。
 		Claims:      claimUC,
 		Submissions: submissionUC,
-		Notify:      notifyUC,
 		Health:      healthUC,
 		Admin:       repo,
 		FeedCheck:   probe,
 		Clock:       clk,
-		Follow:      followUC,
-		Blocks:      blocksUC,
 		Feedback:    feedbackUC,
+		EmailApply:  emailApplyUC,
 		// T-3.3 剩余 / X-04：四档限流 + 单 IP 总量闸（X-01 §3 v1.16）+ 写操作同源校验。
 		// 反代后浏览器 Origin 是公共域名，故把 PUBLIC_BASE_URL 登记为额外可信来源。
 		Security: httpapi.SecurityConfig{
@@ -333,12 +317,13 @@ func runClaimReviewLoop(ctx context.Context, r *claim.Reviewer, interval time.Du
 	}
 }
 
-// runDeletionExecutionLoop 周期性执行已到期的注销（F-04 v0.13 冷静期）。
-// 每轮调用 accountUC.ExecuteScheduledDeletions，逐个匿名化到期账号。
-// 单轮失败只记日志，下一轮重试（与 claim review / mail worker 同语义）。
-func runDeletionExecutionLoop(ctx context.Context, uc *account.UseCase, interval time.Duration, logger *slog.Logger) {
+// runTokenPurgeLoop 周期性删除过期或已用的一次性令牌行（X-02 §7）。
+// 单轮失败只记日志、下一轮重试（与 claim review / mail worker 同语义）；
+// 首扫等一个间隔再做，删除没有时效要求，不必占启动窗口。
+func runTokenPurgeLoop(ctx context.Context, uc *identity.UseCase,
+	interval time.Duration, logger *slog.Logger) {
 	if interval <= 0 {
-		interval = config.DefaultDeletionScanInterval
+		interval = config.DefaultTokenPurgeInterval
 	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
@@ -347,51 +332,15 @@ func runDeletionExecutionLoop(ctx context.Context, uc *account.UseCase, interval
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			done, err := uc.ExecuteScheduledDeletions(ctx, time.Now().Unix())
+			rows, err := uc.PurgeExpired(ctx)
 			if err != nil {
-				logger.Warn("account_deletion_scan_failed", "feature", "F-04", "error", err.Error())
-				continue
-			}
-			if done > 0 {
-				logger.Info("account_deletion_exec_finished", "feature", "F-04", "deleted", done)
-			}
-		}
-	}
-}
-
-// runAuthPurgeLoop 周期性删除过了保留期的会话与一次性凭证行（X-02 §7）。
-// 每轮调 AccountStore.PurgeExpired，cutoff = now - retention。单轮失败只记
-// 日志、下一轮重试（与 claim review / 注销执行循环同语义）。
-// 首扫等一个间隔再做：这三张表的删除没有时效要求，不必占启动窗口。
-func runAuthPurgeLoop(ctx context.Context, store *sqlite.AccountStore,
-	interval, retention time.Duration, logger *slog.Logger) {
-	if interval <= 0 {
-		interval = config.DefaultAuthPurgeInterval
-	}
-	if retention <= 0 {
-		retention = time.Duration(config.DefaultAuthRetentionDays) * 24 * time.Hour
-	}
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			cutoff := time.Now().Add(-retention).Unix()
-			rows, err := store.PurgeExpired(ctx, cutoff)
-			if err != nil {
-				// 停机时正在跑的这一轮会以 context.Canceled 收场，不是故障
-				// （与 mail worker 的 sweep 同口径）。
 				if !errors.Is(err, context.Canceled) {
-					logger.Warn("auth_purge_failed", "feature", "F-04", "error", err.Error())
+					logger.Warn("token_purge_failed", "feature", "F-04", "error", err.Error())
 				}
 				continue
 			}
-			if rows.Sessions+rows.MagicLinks+rows.OAuthStates > 0 {
-				logger.Info("auth_purge_finished", "feature", "F-04",
-					"sessions", rows.Sessions, "magic_links", rows.MagicLinks,
-					"oauth_states", rows.OAuthStates)
+			if rows > 0 {
+				logger.Info("token_purge_finished", "feature", "F-04", "rows", rows)
 			}
 		}
 	}

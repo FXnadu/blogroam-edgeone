@@ -6,8 +6,7 @@
 // 唯一保留的行内 style 是显隐开关（display），由下面的脚本控制。
 //
 // 2026-11-16：原 /ops 运营跟踪页并入本页。四项统计只保留这里的一份，
-// 旧的 #ops-stats 锚点保留在统计区；运营目标区块已移除，旧 /ops 地址由
-// pages/ops.astro 跳转到页面顶部。
+// 旧的 #ops-stats 锚点保留在统计区；运营目标区块已移除。
 ---
 
 <div id="admin-app">
@@ -18,12 +17,12 @@
     <div class="skeleton skeleton-row"></div>
   </div>
 
-  <!-- 401 / 403：会话中途失效的二次防线（首屏误入由 ConsoleLayout 门控拦下） -->
+  <!-- 401 / 403：令牌中途失效的二次防线（首屏由 ConsoleLayout 门控拦下） -->
   <div id="admin-need-login" class="state" style="display: none;">
     <span class="state-icon state-icon--dot"></span>
-    <p>管理员登录状态已失效</p>
+    <p>管理员令牌已失效</p>
     <p style="font-size: 13px; color: var(--ink-mute); margin: 2px 0 0;">
-      请到<a href="/login" class="btn-link">登录页</a>重新登录。
+      请<a href="/admin" class="btn-link">刷新后台</a>重新申请管理员邮件链接。
     </p>
   </div>
 
@@ -593,7 +592,7 @@
 
   /**
    * 读取四项统计。非鉴权失败只写概览局部提示并返回 true（队列继续加载）；
-   * 401/403 返回 false，由 loadAll 统一切到重新登录提示。
+   * 401/403 返回 false，由 loadAll 统一切到「需重新申请管理员令牌」提示。
    */
   async function loadStats(): Promise<boolean> {
     try {
@@ -977,8 +976,8 @@
   });
 
   // 首屏加载交给布局层的身份门控：非管理员误入时由 ConsoleLayout 显示说明页，
-  // 这里不启动任何 /api/v1/admin/* 请求，也不会显示第二套「请先登录」提示。
-  // 原有的 401/403 处理继续作为会话中途失效的二次防线。
+  // 这里不启动任何 /api/v1/admin/* 请求，也不会显示第二套「需管理员令牌」提示。
+  // 原有的 401/403 处理继续作为令牌中途失效的二次防线。
   void resolveConsoleAccess().then((access) => {
     if (access.state === 'granted') void loadAll(true);
   });

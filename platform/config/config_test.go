@@ -94,16 +94,13 @@ func TestFeedbackToDefault(t *testing.T) {
 func TestValidate(t *testing.T) {
 	valid := func() *Config {
 		return &Config{
-			AppEnv:            AppEnvProduction,
-			PublicBaseURL:     "https://blogroam.sumora.cn",
-			OAuthClientID:     "client-id",
-			OAuthClientSecret: "client-secret",
-			OAuthRedirectURI:  "https://blogroam.sumora.cn/api/v1/auth/github/callback",
-			CookieSecure:      true,
-			SmtpHost:          "smtp.qq.com",
-			SmtpUsername:      "me@qq.com",
-			SmtpPassword:      "auth-code",
-			FeedbackTo:        DefaultFeedbackTo,
+			AppEnv:        AppEnvProduction,
+			PublicBaseURL: "https://blogroam.sumora.cn",
+			AdminEmails:   []string{"admin@blogroam.com"},
+			SmtpHost:      "smtp.qq.com",
+			SmtpUsername:  "me@qq.com",
+			SmtpPassword:  "auth-code",
+			FeedbackTo:    DefaultFeedbackTo,
 		}
 	}
 
@@ -119,12 +116,8 @@ func TestValidate(t *testing.T) {
 		{"缺 PUBLIC_BASE_URL", func(c *Config) { c.PublicBaseURL = "" }, "PUBLIC_BASE_URL"},
 		{"PUBLIC_BASE_URL 非 https", func(c *Config) { c.PublicBaseURL = "http://blogroam.sumora.cn" }, "PUBLIC_BASE_URL"},
 		{"PUBLIC_BASE_URL 尾斜杠", func(c *Config) { c.PublicBaseURL += "/" }, "PUBLIC_BASE_URL"},
-		{"OAuth 缺一项", func(c *Config) { c.OAuthClientSecret = "" }, "OAUTH_CLIENT_SECRET"},
-		{"OAuth 回调非 https", func(c *Config) { c.OAuthRedirectURI = "http://x/cb" }, "OAUTH_REDIRECT_URI"},
-		{"OAuth 回调不在 PUBLIC_BASE_URL 下", func(c *Config) {
-			c.OAuthRedirectURI = "https://blogroam.com/api/v1/auth/github/callback"
-		}, "OAUTH_REDIRECT_URI"},
-		{"COOKIE_SECURE=false", func(c *Config) { c.CookieSecure = false }, "COOKIE_SECURE"},
+		{"缺 ADMIN_EMAILS", func(c *Config) { c.AdminEmails = nil }, "ADMIN_EMAILS"},
+		{"ADMIN_EMAILS 含非法邮箱", func(c *Config) { c.AdminEmails = []string{"not-an-email"} }, "ADMIN_EMAILS"},
 		{"缺 SMTP", func(c *Config) { c.SmtpPassword = "" }, "SMTP"},
 		{"反馈收件邮箱非法", func(c *Config) { c.FeedbackTo = "not-an-email" }, "FEEDBACK_TO_EMAIL"},
 	}

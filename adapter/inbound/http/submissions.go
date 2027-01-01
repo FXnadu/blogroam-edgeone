@@ -60,6 +60,8 @@ func (s *server) submissionError(w http.ResponseWriter, r *http.Request, err err
 }
 
 // formRequest 是入驻表单（**没有文章 tag**；有博客自填分类）。
+// Email 是免注册入驻新增字段：未登录提交时用它静默建号并发送验证码邮件；
+// 已登录会话在场时忽略此字段，身份一律以会话为准（防冒用他人邮箱建号）。
 type formRequest struct {
 	BlogName    string `json:"blog_name"`
 	SiteURL     string `json:"site_url"`
@@ -69,7 +71,8 @@ type formRequest struct {
 	Description string `json:"description"`
 	Contact     string `json:"contact"`
 	BlogTags    string `json:"blog_tags"`
-	Tags        any    `json:"tags"` // 文章 tag 出现即拒绝（F-2.5），与自填分类不同
+	Email       string `json:"email"` // v0.3 起忽略：身份只认令牌，不接受自报邮箱
+	Tags        any    `json:"tags"`  // 文章 tag 出现即拒绝（F-2.5），与自填分类不同
 }
 
 func formInput(b formRequest) submission.Input {
@@ -83,10 +86,6 @@ func formInput(b formRequest) submission.Input {
 // ---- POST /api/v1/submissions（提交入驻，同步自动检查）----
 
 func (s *server) handleCreateSubmission(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.requireLogin(w, r)
-	if !ok {
-		return
-	}
 	if s.deps.Submissions == nil {
 		s.queryFailed(w, r, "E-90-02", errors.New("submission useCase 未装配"))
 		return
@@ -95,6 +94,14 @@ func (s *server) handleCreateSubmission(w http.ResponseWriter, r *http.Request) 
 	decodeBody(r, &body)
 	if body.Tags != nil || body.BlogName == "" {
 		writeError(w, r, http.StatusBadRequest, "E-06-01", msgSubmissionFieldsRequired, nil)
+		return
+	}
+
+	// v0.3：无账号、无静默建号。申请人先在 /email/verify 拿验证链接，
+	// 点开后由 /edit/{token} 换取令牌，随本次请求出示；body.email 一律忽略
+	// （防冒用他人邮箱建归属）。
+	p, ok := s.requireLogin(w, r)
+	if !ok {
 		return
 	}
 	x, cr, err := s.deps.Submissions.Create(r.Context(), p, formInput(body))
@@ -151,7 +158,7 @@ func (s *server) handleGetSubmission(w http.ResponseWriter, r *http.Request) {
 		s.submissionError(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, submissionToJSON(x, x.UserID == p.ID.String()))
+	writeJSON(w, r, http.StatusOK, submissionToJSON(x, x.OwnerEmail == p.Email))
 }
 
 // ---- POST /api/v1/submissions/{id}/ownership（发起归属验证，签发一次性凭证）----
@@ -292,7 +299,7 @@ func (s *server) handleDecideSubmission(w http.ResponseWriter, r *http.Request) 
 	if body.BlogTags != nil {
 		classification = &submission.Classification{BlogTags: body.BlogTags}
 	}
-	x, err := s.deps.Submissions.DecideWithClassification(r.Context(), chi.URLParam(r, "id"), p.ID.String(),
+	x, err := s.deps.Submissions.DecideWithClassification(r.Context(), chi.URLParam(r, "id"), p.Email,
 		body.Approve, body.Reason, classification)
 	if err != nil {
 		s.submissionError(w, r, err)

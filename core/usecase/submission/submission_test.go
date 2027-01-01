@@ -150,7 +150,7 @@ func newUCFull(st *fakeSubStore, ck *fakeChecker, nt *fakeNotifier, vv *fakeVeri
 // advanceToQueue 走完「发起归属验证 → 放置验证码 → 服务端校验」，把申请推进到
 // pending_review，供既有主路径用例复用（归属链路的专项断言见 TestOwnership*）。
 func advanceToQueue(t *testing.T, ctx context.Context, uc *UseCase, st *fakeSubStore,
-	vv *fakeVerifier, p *model.Principal, id string,
+	vv *fakeVerifier, p model.Identity, id string,
 ) {
 	t.Helper()
 	if _, err := uc.IssueOwnership(ctx, p, id, MethodRSSChallenge); err != nil {
@@ -163,8 +163,8 @@ func advanceToQueue(t *testing.T, ctx context.Context, uc *UseCase, st *fakeSubS
 	}
 }
 
-func principal(id string, role model.Role) *model.Principal {
-	return &model.Principal{ID: model.UserID(id), Role: role}
+func principal(id string, role string) model.Identity {
+	return model.Identity{Email: id + "@example.com", IsAdmin: role == "admin"}
 }
 
 func passedResult() port.FeedCheckResult {
@@ -181,7 +181,7 @@ func validInput() Input {
 // 状态机主路径 + 自动检查三项：三项全通过才入队，否则保持草稿。
 func TestCreateStateMachineAndAutoCheck(t *testing.T) {
 	ctx := context.Background()
-	p := principal("user-1", model.RoleBlogger)
+	p := principal("user-1", "blogger")
 
 	// 检查不通过（0 篇）→ 保持 draft，不入队。
 	st := newFakeSubStore()
@@ -259,7 +259,7 @@ func TestDecideApproveNotifyAndResubmit(t *testing.T) {
 	ck := &fakeChecker{res: passedResult()}
 	nt := &fakeNotifier{}
 	uc, vv, _ := newUCFull(st, ck, nt, newFakeVerifier())
-	p := principal("user-1", model.RoleBlogger)
+	p := principal("user-1", "blogger")
 
 	x, _, err := uc.Create(ctx, p, validInput())
 	if err != nil {
@@ -299,7 +299,7 @@ func TestDecideApproveNotifyAndResubmit(t *testing.T) {
 	}
 	c := nt.calls[0]
 	if c.kind != model.OutboxKindSubmissionResult || c.channel != model.OutboxChannelBoth ||
-		c.recipient != "user:user-1" || c.refID != x.ID {
+		c.recipient != "email:user-1@example.com" || c.refID != x.ID {
 		t.Fatalf("通知载荷 = %+v", c)
 	}
 
@@ -339,12 +339,12 @@ func TestPatchForbidden(t *testing.T) {
 	ctx := context.Background()
 	st := newFakeSubStore()
 	uc, _ := newUC(st, &fakeChecker{res: passedResult()}, &fakeNotifier{})
-	x, _, err := uc.Create(ctx, principal("user-1", model.RoleBlogger), validInput())
+	x, _, err := uc.Create(ctx, principal("user-1", "blogger"), validInput())
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	// pending_review 不可编辑，先用他人身份触发归属校验优先。
-	if _, err := uc.Patch(ctx, principal("user-2", model.RoleBlogger), x.ID,
+	if _, err := uc.Patch(ctx, principal("user-2", "blogger"), x.ID,
 		map[string]string{"blog_name": "篡改"}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("patch err = %v, want ErrForbidden", err)
 	}
@@ -394,7 +394,7 @@ func repeatRune(r rune, n int) string {
 
 func TestSubmissionIconCreatePatchAndValidation(t *testing.T) {
 	ctx := context.Background()
-	p := principal("user-1", model.RoleBlogger)
+	p := principal("user-1", "blogger")
 	st := newFakeSubStore()
 	uc, _ := newUC(st, &fakeChecker{res: passedResult()}, &fakeNotifier{})
 
@@ -435,7 +435,7 @@ func TestSubmissionIconCreatePatchAndValidation(t *testing.T) {
 
 func TestBlogTagsCreatePatchAndDecideOverride(t *testing.T) {
 	ctx := context.Background()
-	p := principal("user-1", model.RoleBlogger)
+	p := principal("user-1", "blogger")
 	st := newFakeSubStore()
 	uc, vv, _ := newUCFull(st, &fakeChecker{res: passedResult()}, &fakeNotifier{}, newFakeVerifier())
 
@@ -466,7 +466,7 @@ func TestBlogTagsCreatePatchAndDecideOverride(t *testing.T) {
 
 	// PATCH 可修改与清空标签（草稿 / 被拒状态）；文章 tag 字段依旧不存在。
 	draft := &Submission{
-		ID: "draft-1", UserID: "user-1", BlogName: "草稿", SiteURL: "https://example.com",
+		ID: "draft-1", OwnerEmail: "user-1@example.com", BlogName: "草稿", SiteURL: "https://example.com",
 		FeedURL: "https://example.com/feed.xml", Status: StatusDraft,
 		BlogTags: "旧标签", CreatedAt: 1,
 	}
@@ -492,7 +492,7 @@ func TestOwnershipRequiresSameDomain(t *testing.T) {
 	st := newFakeSubStore()
 	ck := &fakeChecker{res: passedResult()}
 	uc, _ := newUC(st, ck, &fakeNotifier{})
-	p := principal("user-1", model.RoleBlogger)
+	p := principal("user-1", "blogger")
 
 	cases := []struct {
 		name          string
@@ -530,7 +530,7 @@ func TestOwnershipIssueAndVerify(t *testing.T) {
 	st := newFakeSubStore()
 	ck := &fakeChecker{res: passedResult()}
 	uc, vv, _ := newUCFull(st, ck, &fakeNotifier{}, newFakeVerifier())
-	p := principal("user-1", model.RoleBlogger)
+	p := principal("user-1", "blogger")
 
 	x, _, err := uc.Create(ctx, p, validInput())
 	if err != nil {
@@ -588,7 +588,7 @@ func TestOwnershipFetchFailureKeepsPending(t *testing.T) {
 	ck := &fakeChecker{res: passedResult()}
 	vv := newFakeVerifier()
 	uc, _, _ := newUCFull(st, ck, &fakeNotifier{}, vv)
-	p := principal("user-1", model.RoleBlogger)
+	p := principal("user-1", "blogger")
 
 	x, _, err := uc.Create(ctx, p, validInput())
 	if err != nil {
@@ -612,7 +612,7 @@ func TestOwnershipInvalidatedByURLEdit(t *testing.T) {
 	st := newFakeSubStore()
 	ck := &fakeChecker{res: passedResult()}
 	uc, vv, _ := newUCFull(st, ck, &fakeNotifier{}, newFakeVerifier())
-	p := principal("user-1", model.RoleBlogger)
+	p := principal("user-1", "blogger")
 
 	x, _, err := uc.Create(ctx, p, validInput())
 	if err != nil {
@@ -661,11 +661,11 @@ func TestOwnershipForbiddenForOtherUser(t *testing.T) {
 	st := newFakeSubStore()
 	ck := &fakeChecker{res: passedResult()}
 	uc, _ := newUC(st, ck, &fakeNotifier{})
-	x, _, err := uc.Create(ctx, principal("user-1", model.RoleBlogger), validInput())
+	x, _, err := uc.Create(ctx, principal("user-1", "blogger"), validInput())
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	other := principal("user-2", model.RoleBlogger)
+	other := principal("user-2", "blogger")
 	if _, err := uc.IssueOwnership(ctx, other, x.ID, MethodRSSChallenge); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("issue err = %v, want ErrForbidden", err)
 	}

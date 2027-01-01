@@ -89,10 +89,10 @@ func RunCrawl() error {
 		ingest.WithClaimChallenges(sqlite.NewClaimStore(db)))
 
 	// 通知入队（T-4.6 的源异常 / 恢复接入点）：notify.UseCase 只写
-	// notification_outbox + notifications 表，不注入 port.Notifier，
+	// notification_outbox 表，不注入 port.Notifier，
 	// 因此 crawl 侧没有发信 I/O（F-11 / 结构 §8）。
 	outbox := sqlite.NewOutboxStore(db, clk)
-	notices := notify.New(outbox, sqlite.NewNotificationStore(db), clk)
+	notices := notify.New(outbox, clk)
 
 	// 源健康状态机 + 自动重新发现（T-2.12 / T-2.13）：与抓取共用同一个
 	// rss.Client（F-09 §6 唯一外呼通道），候选生成与验证都过 SSRF 白名单。

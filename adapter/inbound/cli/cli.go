@@ -72,12 +72,10 @@ type FeedVerifier interface {
 	VerifyFeed(ctx context.Context, feedURL string) (bool, error)
 }
 
-// AdminStore 是 edit / set-role / 读源对持久化的窄视图（*sqlite.Repository
-// 结构性满足：SourceByID / Save 既有，SetRole 在 adapter/outbound/sqlite/cli_admin.go 补）。
+// AdminStore 是 edit / 读源对持久化的窄视图（*sqlite.Repository 结构性满足）。
 type AdminStore interface {
 	SourceByID(ctx context.Context, id model.SourceID) (*model.Source, bool, error)
 	Save(ctx context.Context, s *model.Source) error
-	SetRole(ctx context.Context, id model.UserID, role model.Role) (bool, error)
 }
 
 // Deps 注入 admin 命令所需的全部具体实现（组合根装配）。
@@ -118,7 +116,6 @@ const usage = `blogroam admin · 运维命令
   admin retry <blog_id>            手动重试异常源（当前 feed 可解析即恢复，否则自动发现）—— T-5.5
   admin list-abnormal              列出 status=abnormal 的源 —— T-5.5
   admin edit <blog_id> <field> <value>   编辑字段 name|site|description|feed|status（不含 tag，F-08）—— T-5.5
-  admin set-role <user_id> <blogger|admin>   设置 role（Q-10）—— T-5.5
 
 配置键见 docs/横切/X-05 第 1 节。`
 
@@ -145,8 +142,6 @@ func Run(ctx context.Context, args []string, d Deps) error {
 		return runListAbnormal(ctx, rest, d)
 	case "edit":
 		return runEdit(ctx, rest, d)
-	case "set-role":
-		return runSetRole(ctx, rest, d)
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		return fmt.Errorf("未知子命令 %q", cmd)
@@ -344,7 +339,7 @@ func cleanOldBackups(dir string, now time.Time, retentionDays int) (int, error) 
 // verifyTables 是恢复演练要求存在的关键表（X-05 §4「数据完整、约束/索引齐全」）。
 // 0001 冻结基线建表 + 迁移器维护的 schema_migrations 版本表；任一缺失即判快照不可用。
 var verifyTables = []string{
-	"users", "sessions", "blogs", "articles",
+	"blogs", "articles", "email_tokens",
 	"schema_migrations", "crawl_runs", "notification_outbox",
 }
 
@@ -665,31 +660,3 @@ func runEdit(ctx context.Context, args []string, d Deps) error {
 	return nil
 }
 
-// runSetRole 设置用户 role（Q-10 / X-05 §2：v1 无界面，由 admin 运维命令提升）。
-// 只改 users.role；枚举在 cli 层校验，schema CHECK（X-02 C-02）是第二道。
-func runSetRole(ctx context.Context, args []string, d Deps) error {
-	if len(args) != 2 {
-		fmt.Fprint(os.Stderr, usage)
-		return fmt.Errorf("set-role 需要 <user_id> <blogger|admin> 两个参数")
-	}
-	userID, role := model.UserID(args[0]), model.Role(args[1])
-	switch role {
-	case model.RoleBlogger, model.RoleAdmin:
-	default:
-		fmt.Fprint(os.Stderr, usage)
-		return fmt.Errorf("非法 role %q（仅 blogger|admin，X-02 C-02）", args[1])
-	}
-	if err := requireAdminDeps(d); err != nil {
-		return err
-	}
-	found, err := d.Admin.SetRole(ctx, userID, role)
-	if err != nil {
-		return fmt.Errorf("设置 role 失败: %w", err)
-	}
-	if !found {
-		return fmt.Errorf("用户 %s 不存在（E-07-07）", userID)
-	}
-	d.log().Info("admin_set_role", "feature", "T-5.5", "user_id", userID.String(), "role", string(role))
-	fmt.Printf("已设置：user_id=%s role=%s（Q-10）\n", userID.String(), role)
-	return nil
-}

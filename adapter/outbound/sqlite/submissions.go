@@ -24,7 +24,7 @@ var _ submission.Store = (*SubmissionStore)(nil)
 // NewSubmissionStore 构造（组合根装配）。
 func NewSubmissionStore(db *DB) *SubmissionStore { return &SubmissionStore{db: db} }
 
-const submissionCols = `id, user_id, blog_name, site_url, feed_url, icon_url, author_name,
+const submissionCols = `id, owner_email, blog_name, site_url, feed_url, icon_url, author_name,
 	description, contact, blog_tags, status, auto_check_result, reject_reason, reviewed_by, reviewed_at, created_at,
 	challenge_method, challenge, ownership_verified_at`
 
@@ -33,7 +33,7 @@ func scanSubmission(s scanner) (*submission.Submission, error) {
 	var icon, author, description, contact, autoCheck, rejectReason, reviewedBy sql.NullString
 	var reviewedAt, verifiedAt sql.NullInt64
 	var challengeMethod, challenge sql.NullString
-	if err := s.Scan(&x.ID, &x.UserID, &x.BlogName, &x.SiteURL, &x.FeedURL,
+	if err := s.Scan(&x.ID, &x.OwnerEmail, &x.BlogName, &x.SiteURL, &x.FeedURL,
 		&icon, &author, &description, &contact, &x.BlogTags, &x.Status, &autoCheck, &rejectReason,
 		&reviewedBy, &reviewedAt, &x.CreatedAt,
 		&challengeMethod, &challenge, &verifiedAt); err != nil {
@@ -57,7 +57,7 @@ func (s *SubmissionStore) Create(ctx context.Context, x *submission.Submission) 
 	_, err := s.db.Write().ExecContext(ctx, `
 INSERT INTO submissions (`+submissionCols+`)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		x.ID, x.UserID, x.BlogName, x.SiteURL, x.FeedURL,
+		x.ID, x.OwnerEmail, x.BlogName, x.SiteURL, x.FeedURL,
 		nullIfEmpty(x.IconURL), nullIfEmpty(x.AuthorName), nullIfEmpty(x.Description), nullIfEmpty(x.Contact),
 		x.BlogTags,
 		string(x.Status), nullIfEmpty(x.AutoCheckResult), nullIfEmpty(x.RejectReason),
@@ -90,7 +90,7 @@ func (s *SubmissionStore) Save(ctx context.Context, x *submission.Submission) er
 INSERT INTO submissions (`+submissionCols+`)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (id) DO UPDATE SET
-	user_id = excluded.user_id, blog_name = excluded.blog_name,
+	owner_email = excluded.owner_email, blog_name = excluded.blog_name,
 	site_url = excluded.site_url, feed_url = excluded.feed_url, icon_url = excluded.icon_url,
 	author_name = excluded.author_name, description = excluded.description,
 	contact = excluded.contact, blog_tags = excluded.blog_tags,
@@ -99,7 +99,7 @@ ON CONFLICT (id) DO UPDATE SET
 	reviewed_by = excluded.reviewed_by, reviewed_at = excluded.reviewed_at,
 	challenge_method = excluded.challenge_method, challenge = excluded.challenge,
 	ownership_verified_at = excluded.ownership_verified_at`,
-		x.ID, x.UserID, x.BlogName, x.SiteURL, x.FeedURL,
+		x.ID, x.OwnerEmail, x.BlogName, x.SiteURL, x.FeedURL,
 		nullIfEmpty(x.IconURL), nullIfEmpty(x.AuthorName), nullIfEmpty(x.Description), nullIfEmpty(x.Contact),
 		x.BlogTags,
 		string(x.Status), nullIfEmpty(x.AutoCheckResult), nullIfEmpty(x.RejectReason),
@@ -112,8 +112,8 @@ ON CONFLICT (id) DO UPDATE SET
 }
 
 // ListMine 我的申请（复合 cursor，时间倒序）。
-func (s *SubmissionStore) ListMine(ctx context.Context, userID, cursor string, limit int) ([]*submission.Submission, error) {
-	return s.listSubmissions(ctx, `user_id = ?`, []any{userID}, cursor, limit)
+func (s *SubmissionStore) ListMine(ctx context.Context, ownerEmail, cursor string, limit int) ([]*submission.Submission, error) {
+	return s.listSubmissions(ctx, `owner_email = ?`, []any{ownerEmail}, cursor, limit)
 }
 
 // ListQueue 待人工审核队列（复合 cursor，时间倒序）。
@@ -250,9 +250,9 @@ VALUES (?, ?, ?, ?, ?, 'normal', ?, ?, ?, ?, ?)`,
 		method, token = "rss_challenge", "SUB-"+idgen.New()
 	}
 	if _, err := tx.ExecContext(ctx, `
-INSERT INTO claims (id, blog_id, user_id, method, challenge, status, verified_at, created_at)
+INSERT INTO claims (id, blog_id, owner_email, method, challenge, status, verified_at, created_at)
 VALUES (?, ?, ?, ?, ?, 'claimed', ?, ?)`,
-		idgen.New(), blogID, x.UserID, method, token, now, now); err != nil {
+		idgen.New(), blogID, x.OwnerEmail, method, token, now, now); err != nil {
 		return false, fmt.Errorf("approve insert claim: %w", err)
 	}
 

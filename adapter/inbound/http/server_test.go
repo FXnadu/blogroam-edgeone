@@ -38,12 +38,10 @@ func TestAPIPlaceholderReturns501WithTaskHint(t *testing.T) {
 	defer srv.Close()
 
 	for path, wantTask := range map[string]string{
-		"/api/v1/claims/x":      "T-4.3",
-		"/api/v1/submissions":   "T-4.1",
-		"/api/v1/notifications": "T-2.4",
-		"/api/v1/auth/me":       "T-2.1",
-		"/api/v1/admin/stats":   "T-5.1",
-		"/api/v1/whatever/new":  "T-3.x",
+		"/api/v1/claims/x":     "T-4.3",
+		"/api/v1/submissions":  "T-4.1",
+		"/api/v1/admin/stats":  "T-5.1",
+		"/api/v1/whatever/new": "T-3.x",
 	} {
 		resp, err := http.Get(srv.URL + path)
 		if err != nil {

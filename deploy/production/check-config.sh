@@ -7,7 +7,7 @@
 # 可用环境变量覆盖路径：BLOGROAM_DROPIN、BLOGROAM_RELEASE_ROOT；
 # 设 CHECK_ARTIFACTS=1 时额外检查已上传的产物目录。
 #
-# 退出码 0 = 全部自动检查通过；1 = 有阻塞项。GitHub OAuth App 设置、
+# 退出码 0 = 全部自动检查通过；1 = 有阻塞项。管理员邮箱白名单、
 # DNS 解析、SPF/DKIM 属于外部系统，脚本只提示、不能代替人工确认。
 # 发布时由 deploy/release.sh 在停服前自动执行；首次安装仍需手动跑一次。
 
@@ -32,7 +32,7 @@ if [ ! -r "$ENV_FILE" ]; then
 fi
 ok "env 文件可读"
 
-# 生产 env 含 SMTP 授权码与 GitHub OAuth client_secret（X-04 S-07）。
+# 生产 env 含 SMTP 授权码等凭据（X-04 S-07）。
 # 其他用户可读等于凭据泄露，权限必须收紧到 0640 或更严；只查「other」位，
 # 0640 / 0600 放行，0644 / 0666 一律判失败。
 env_mode=$(stat -c '%a' "$ENV_FILE" 2>/dev/null || stat -f '%Lp' "$ENV_FILE" 2>/dev/null || true)
@@ -65,16 +65,11 @@ base=$(get PUBLIC_BASE_URL)
 [ "$base" = "$expected_base" ] && ok "PUBLIC_BASE_URL = $base" \
   || bad "PUBLIC_BASE_URL 应为 $expected_base，实际为 '${base:-<空>}'"
 
-expected_cb="$expected_base/api/v1/auth/github/callback"
-cb=$(get OAUTH_REDIRECT_URI)
-[ "$cb" = "$expected_cb" ] && ok "OAUTH_REDIRECT_URI 与域名一致" \
-  || bad "OAUTH_REDIRECT_URI 应为 $expected_cb，实际为 '${cb:-<空>}'"
+admins=$(get ADMIN_EMAILS)
+[ -n "$admins" ] && ok "ADMIN_EMAILS 已填写（$admins）" \
+  || bad "ADMIN_EMAILS 未填写：v0.3 无账号体系，管理员邮箱白名单是唯一后台权限边界"
 
-secure=$(get COOKIE_SECURE)
-[ "$secure" = "true" ] && ok "COOKIE_SECURE=true" \
-  || bad "COOKIE_SECURE 必须为 true，实际为 '${secure:-<空>}'"
-
-for key in OAUTH_CLIENT_ID OAUTH_CLIENT_SECRET SMTP_HOST SMTP_USERNAME SMTP_PASSWORD SMTP_FROM; do
+for key in SMTP_HOST SMTP_USERNAME SMTP_PASSWORD SMTP_FROM; do
   value=$(get "$key")
   [ -n "$value" ] && ok "$key 已填写" || bad "$key 未填写"
 done
@@ -144,7 +139,7 @@ else
   warn "未检查产物目录（需要时设 CHECK_ARTIFACTS=1）"
 fi
 
-warn "人工确认：域名 A/AAAA 已指向本机、GitHub OAuth App 的 Homepage/callback 已是 $DOMAIN、发信域 SPF/DKIM/DMARC 已生效"
+warn "人工确认：域名 A/AAAA 已指向本机、ADMIN_EMAILS 为本人实际邮箱且能收信、发信域 SPF/DKIM/DMARC 已生效"
 
 printf '\n'
 if [ "$fail" -ne 0 ]; then

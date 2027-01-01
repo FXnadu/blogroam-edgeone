@@ -8,7 +8,7 @@ package httpapi
 //     /api/v1/* 占位返回 501 + taskHints，server_test.go / auth_test.go 不变。
 //   - httpapi 只依赖 core/* 里定义的窄接口，绝不 import adapter/outbound/sqlite，
 //     具体实现由 cmd/serve 组合根注入（结构 §5 依赖方向）。
-//   - 所有 /admin/* 在服务端校验 role=admin（X-04），不靠前端隐藏按钮。
+//   - 所有 /admin/* 在服务端校验 ADMIN_EMAILS 白名单 + purpose=admin 令牌（X-04 S-11），不靠前端隐藏按钮。
 
 import (
 	"context"
@@ -25,7 +25,6 @@ import (
 	"blogroam/core/port"
 	"blogroam/core/usecase/claim"
 	"blogroam/core/usecase/health"
-	"blogroam/core/usecase/notify"
 	"blogroam/core/usecase/submission"
 	"blogroam/platform/idgen"
 )
@@ -58,44 +57,11 @@ type HealthOps interface {
 	Offline(ctx context.Context, id model.SourceID) error
 }
 
-// Notifications 是 notify.UseCase 对入口层的窄视图（*notify.UseCase 结构性满足）。
-type Notifications interface {
-	List(ctx context.Context, userID model.UserID, limit int) ([]notify.Notification, int, error)
-	MarkRead(ctx context.Context, userID model.UserID, id string) (bool, error)
-}
-
 // ---- 共用辅助 ----
-
-// requireLogin：所有写端点从 PrincipalFrom 取身份；未登录 401 E-04-10。
-func (s *server) requireLogin(w http.ResponseWriter, r *http.Request) (*model.Principal, bool) {
-	p, ok := PrincipalFrom(r.Context())
-	if !ok {
-		writeError(w, r, http.StatusUnauthorized, "E-04-10", msgLoginRequired, nil)
-		return nil, false
-	}
-	return p, true
-}
-
-// requireAdmin：管理端一律先登录、再同时校验 role=admin 与「从后台入口
-// 签发的会话」（scope=console），否则 403 E-08-01。
-// 2026-11-15 入口隔离：管理员账号在前台登录会被签发层拒绝；即便存在历史
-// reader 会话，也拿不到任何 /api/v1/admin/* 数据。展示层门控不是权限边界，
-// 这里才是。
-func (s *server) requireAdmin(w http.ResponseWriter, r *http.Request) (*model.Principal, bool) {
-	p, ok := s.requireLogin(w, r)
-	if !ok {
-		return nil, false
-	}
-	if p.Role != model.RoleAdmin || p.Scope != model.ScopeConsole {
-		writeError(w, r, http.StatusForbidden, "E-08-01", msgForbidden, nil)
-		return nil, false
-	}
-	return p, true
-}
 
 // ownedBlog 校验「认领人本人 / 管理员」；返回 false 时已写好错误体。
 // 未认领或不存在 → 404 / 403，越权统一 403（E-07-01 / E-03-01）。
-func (s *server) ownedBlog(w http.ResponseWriter, r *http.Request, p *model.Principal, id string) bool {
+func (s *server) ownedBlog(w http.ResponseWriter, r *http.Request, p model.Identity, id string) bool {
 	if s.deps.Admin == nil {
 		s.queryFailed(w, r, "E-90-02", errors.New("admin store 未装配"))
 		return false
@@ -195,7 +161,7 @@ func submissionToJSON(x *submission.Submission, reveal bool) submissionJSON {
 type claimJSON struct {
 	ID        string `json:"id"`
 	BlogID    string `json:"blog_id"`
-	UserID    string `json:"user_id"`
+	OwnerEmail string `json:"owner_email"`
 	Method    string `json:"method"`
 	Status    string `json:"status"`
 	Challenge string `json:"challenge"`
@@ -204,7 +170,7 @@ type claimJSON struct {
 
 func claimToJSON(c *claim.Claim) claimJSON {
 	return claimJSON{
-		ID: c.ID, BlogID: c.BlogID, UserID: c.UserID, Method: string(c.Method),
+		ID: c.ID, BlogID: c.BlogID, OwnerEmail: c.OwnerEmail, Method: string(c.Method),
 		Status: string(c.Status), Challenge: c.Challenge, CreatedAt: iso(c.CreatedAt),
 	}
 }

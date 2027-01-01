@@ -86,10 +86,9 @@ func TestRateLimitLooseBucket(t *testing.T) {
 func TestRateLimitStrictClassAndSearchCode(t *testing.T) {
 	classes := map[string]string{
 		"/api/v1/search":                 "search", // v1.15：公开搜索独立成档
-		"/api/v1/auth/magic-link":        "strict",
-		"/api/v1/auth/magic-link/verify": "strict",
-		"/api/v1/auth/password/login":    "strict", // F-04 v0.6
-		"/api/v1/auth/password":          "strict", // F-04 v0.6
+		"/api/v1/email/verify":           "strict",
+		"/api/v1/admin/session":          "strict",
+		"/api/v1/blogs/b1/edit-link":     "strict",
 		"/api/v1/submissions":            "strict",
 		"/api/v1/feedback":               "strict", // F-15：匿名可提，严格档是唯一灌水成本
 		"/api/v1/admin/stats":            "medium",
@@ -119,12 +118,12 @@ func TestRateLimitStrictClassAndSearchCode(t *testing.T) {
 		Enabled: true, Strict: 1, Medium: 50, Loose: 50,
 	}}))
 	defer srv.Close()
-	first := doGet(t, srv.URL+"/api/v1/auth/magic-link/verify", nil)
+	first := doGet(t, srv.URL+"/api/v1/email/verify", nil)
 	first.Body.Close()
 	if first.StatusCode != http.StatusNotImplemented {
 		t.Fatalf("首次请求 = %d, want 501", first.StatusCode)
 	}
-	second := doGet(t, srv.URL+"/api/v1/auth/magic-link/verify", nil)
+	second := doGet(t, srv.URL+"/api/v1/email/verify", nil)
 	if second.StatusCode != http.StatusTooManyRequests {
 		t.Fatalf("严格档第二次应 429，实际 %d", second.StatusCode)
 	}
@@ -164,10 +163,10 @@ func TestRateLimitSearchTier(t *testing.T) {
 	}
 
 	// 搜索桶用满不影响认证端点：严格档独立计数。
-	login := doGet(t, limSrv.URL+"/api/v1/auth/magic-link/verify", nil)
+	login := doGet(t, limSrv.URL+"/api/v1/email/verify", nil)
 	defer login.Body.Close()
 	if login.StatusCode != http.StatusNotImplemented {
-		t.Fatalf("认证端点首次 = %d, want 501（搜索档不应影响严格档）", login.StatusCode)
+		t.Fatalf("邮箱令牌申请首次 = %d, want 501（搜索档不应影响严格档）", login.StatusCode)
 	}
 }
 
@@ -264,15 +263,11 @@ func TestSameOriginGuard(t *testing.T) {
 		t.Fatalf("可信来源应放行，实际 %d", resp.StatusCode)
 	}
 
-	// 非浏览器客户端：无来源头且无会话 cookie → 放行；带 cookie → 拒绝。
+	// 非浏览器客户端：无来源头 → 放行（v0.3 无 cookie，跨站写请求靠令牌 + Origin）。
 	resp = doPost(t, url, nil, nil)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusNotImplemented {
-		t.Fatalf("无来源头且无 cookie 应放行，实际 %d", resp.StatusCode)
-	}
-	resp = doPost(t, url, nil, &http.Cookie{Name: sessionCookieName, Value: "abc"})
-	if code := errorCode(t, resp); code != "E-90-04" {
-		t.Fatalf("带 cookie 的跨站写请求码 = %q, want E-90-04", code)
+		t.Fatalf("无来源头应放行，实际 %d", resp.StatusCode)
 	}
 
 	// GET 不做同源校验。

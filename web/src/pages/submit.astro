@@ -12,7 +12,7 @@ import SubmitIsland from '../components/SubmitIsland.astro';
       <noscript>
         <div class="state state--error">
           <span class="state-icon state-icon--alert"></span>
-          <p>提交入驻需要启用 JavaScript 才能确认登录状态并与服务端通信，请在浏览器中开启后重试。</p>
+          <p>提交入驻需要启用 JavaScript 才能与服务端通信，请在浏览器中开启后重试。</p>
         </div>
       </noscript>
 
@@ -23,8 +23,7 @@ import SubmitIsland from '../components/SubmitIsland.astro';
 
 <style>
   .submit-layout {
-    /* 与关注页（following.astro）同一内容宽度：两页的登录门槛卡片共用
-       一个组件，容器宽度取两页原宽度的中间值（896），卡片才不会一宽一窄。 */
+    /* 入驻页容器宽度：与站内长表单页保持同一阅读节奏。 */
     max-width: 896px;
     margin: 0 auto;
     padding-top: 48px;

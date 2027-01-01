@@ -20,17 +20,15 @@ func TestClaimReviewStore(t *testing.T) {
 			t.Fatalf("exec: %v\nSQL: %s", err, q)
 		}
 	}
-	mustExec(`INSERT INTO users (id, email, display_name, created_at) VALUES (?, ?, ?, ?)`,
-		"u-review", "review@example.com", "Reviewer", clk.t.Unix())
 	mustExec(`INSERT INTO blogs (id, name, site_url, feed_url, status, created_at)
 		VALUES (?, ?, ?, ?, 'normal', ?)`,
 		"b-review", "Review Blog", "https://review.invalid/", "https://review.invalid/feed.xml", clk.t.Unix())
-	mustExec(`INSERT INTO claims (id, blog_id, user_id, method, challenge, status, created_at)
+	mustExec(`INSERT INTO claims (id, blog_id, owner_email, method, challenge, status, created_at)
 		VALUES (?, ?, ?, 'rss_challenge', ?, 'claimed', ?)`,
-		"c-review", "b-review", "u-review", "BR-review", clk.t.Unix())
-	mustExec(`INSERT INTO claims (id, blog_id, user_id, method, challenge, status, created_at)
+		"c-review", "b-review", "review@example.com", "BR-review", clk.t.Unix())
+	mustExec(`INSERT INTO claims (id, blog_id, owner_email, method, challenge, status, created_at)
 		VALUES (?, ?, ?, 'rss_challenge', ?, 'pending', ?)`,
-		"c-pending", "b-review", "u-review", "BR-pending", clk.t.Unix())
+		"c-pending", "b-review", "review@example.com", "BR-pending", clk.t.Unix())
 
 	list, err := store.ListClaimed(ctx, 10)
 	if err != nil {

@@ -51,7 +51,7 @@ const (
 // BlogTags 是**博客自填标签**，与文章 tag 是两套数据（迁移 0016）。
 type Submission struct {
 	ID              string
-	UserID          string
+	OwnerEmail      string
 	BlogName        string
 	SiteURL         string
 	FeedURL         string // 规范化值（C-11 唯一键）
@@ -167,7 +167,7 @@ type Store interface {
 	Get(ctx context.Context, id string) (*Submission, bool, error)
 	// Save 全字段 upsert（PATCH / 重提等非关键路径；关键状态迁移用条件更新）。
 	Save(ctx context.Context, s *Submission) error
-	ListMine(ctx context.Context, userID, cursor string, limit int) ([]*Submission, error)
+	ListMine(ctx context.Context, ownerEmail, cursor string, limit int) ([]*Submission, error)
 	ListQueue(ctx context.Context, cursor string, limit int) ([]*Submission, error)
 	// FeedTaken 命中 C-11（submissions 待审）+ C-05（blogs 已收录）读侧。
 	// excludeID 用于「重提」时排除自身。
@@ -211,7 +211,7 @@ func New(store Store, checker FeedChecker, verifier ChallengeVerifier, notices N
 // 三项全通过才进 S-06-5 待验证归属（**不再直接进人工队列**）；
 // 检查失败保持 S-06-1 草稿可编辑。
 // 返回 CheckResult 供「当场提示具体原因」（B-06-01 / E-06-02）。
-func (uc *UseCase) Create(ctx context.Context, p *model.Principal, in Input) (*Submission, *CheckResult, error) {
+func (uc *UseCase) Create(ctx context.Context, p model.Identity, in Input) (*Submission, *CheckResult, error) {
 	if err := validate(in); err != nil {
 		return nil, nil, err
 	}
@@ -235,7 +235,7 @@ func (uc *UseCase) Create(ctx context.Context, p *model.Principal, in Input) (*S
 		return nil, nil, ErrInvalidInput
 	}
 	s := &Submission{
-		ID: uc.newID(), UserID: p.ID.String(),
+		ID: uc.newID(), OwnerEmail: p.Email,
 		BlogName: strings.TrimSpace(in.BlogName), SiteURL: strings.TrimSpace(in.SiteURL),
 		FeedURL: feedURL, IconURL: strings.TrimSpace(in.IconURL), AuthorName: strings.TrimSpace(in.AuthorName),
 		Description: strings.TrimSpace(in.Description), Contact: strings.TrimSpace(in.Contact),
@@ -254,7 +254,7 @@ func (uc *UseCase) Create(ctx context.Context, p *model.Principal, in Input) (*S
 // Patch 编辑草稿 / 待验证归属 / 被拒申请（F-06 §6 / E-06-04 / E-06-06）。
 // fields 只含允许的表单键（**不含文章 tag**，但含博客自填分类）；
 // 不含 feed_url 时复用原值。改动 site_url / feed_url 会使归属验证作废。
-func (uc *UseCase) Patch(ctx context.Context, p *model.Principal, id string, fields map[string]string) (*Submission, error) {
+func (uc *UseCase) Patch(ctx context.Context, p model.Identity, id string, fields map[string]string) (*Submission, error) {
 	s, err := uc.ownedEditable(ctx, p, id)
 	if err != nil {
 		return nil, err
@@ -313,7 +313,7 @@ func (uc *UseCase) Patch(ctx context.Context, p *model.Principal, id string, fie
 
 // Resubmit 修改后重提（F-06 §6 / E-06-06）：重跑自动检查 → 通过回到 S-06-5
 // 待验证归属。重提一律作废既有凭证，归属必须按当前的 site / feed 重新验一次。
-func (uc *UseCase) Resubmit(ctx context.Context, p *model.Principal, id string) (*Submission, *CheckResult, error) {
+func (uc *UseCase) Resubmit(ctx context.Context, p model.Identity, id string) (*Submission, *CheckResult, error) {
 	s, err := uc.ownedEditable(ctx, p, id)
 	if err != nil {
 		return nil, nil, err
@@ -346,8 +346,8 @@ func (uc *UseCase) Resubmit(ctx context.Context, p *model.Principal, id string) 
 }
 
 // ListMine 我的申请（F-06 §6）。
-func (uc *UseCase) ListMine(ctx context.Context, p *model.Principal, cursor string, limit int) ([]*Submission, error) {
-	return uc.store.ListMine(ctx, p.ID.String(), cursor, limit)
+func (uc *UseCase) ListMine(ctx context.Context, p model.Identity, cursor string, limit int) ([]*Submission, error) {
+	return uc.store.ListMine(ctx, p.Email, cursor, limit)
 }
 
 // ListQueue 人工审核队列（管理端 GET /admin/queues?type=submission）。
@@ -356,7 +356,7 @@ func (uc *UseCase) ListQueue(ctx context.Context, cursor string, limit int) ([]*
 }
 
 // Get 查看申请（本人 / 管理员），供 GET /submissions/{id} 使用。
-func (uc *UseCase) Get(ctx context.Context, p *model.Principal, id string) (*Submission, error) {
+func (uc *UseCase) Get(ctx context.Context, p model.Identity, id string) (*Submission, error) {
 	s, found, err := uc.store.Get(ctx, id)
 	if err != nil {
 		return nil, err
@@ -364,7 +364,7 @@ func (uc *UseCase) Get(ctx context.Context, p *model.Principal, id string) (*Sub
 	if !found {
 		return nil, ErrNotFound
 	}
-	if s.UserID != p.ID.String() && p.Role != model.RoleAdmin {
+	if s.OwnerEmail != p.Email && !p.IsAdmin {
 		return nil, ErrForbidden
 	}
 	return s, nil
@@ -443,7 +443,7 @@ func (uc *UseCase) DecideWithClassification(ctx context.Context, id, reviewer st
 
 // ---- 内部 ----
 
-func (uc *UseCase) ownedEditable(ctx context.Context, p *model.Principal, id string) (*Submission, error) {
+func (uc *UseCase) ownedEditable(ctx context.Context, p model.Identity, id string) (*Submission, error) {
 	s, found, err := uc.store.Get(ctx, id)
 	if err != nil {
 		return nil, err
@@ -451,7 +451,7 @@ func (uc *UseCase) ownedEditable(ctx context.Context, p *model.Principal, id str
 	if !found {
 		return nil, ErrNotFound
 	}
-	if s.UserID != p.ID.String() {
+	if s.OwnerEmail != p.Email {
 		return nil, ErrForbidden
 	}
 	if s.Status != StatusDraft && s.Status != StatusPendingOwnership && s.Status != StatusRejected {
@@ -466,7 +466,7 @@ func (uc *UseCase) ownedEditable(ctx context.Context, p *model.Principal, id str
 //   - 换方式发起则轮换凭证（旧码立即失效，避免两种方式各留一个活口）。
 //
 // 只有 pending_ownership 可发起；已入队 / 已决定的申请一律 E-06-06。
-func (uc *UseCase) IssueOwnership(ctx context.Context, p *model.Principal, id, method string) (*Submission, error) {
+func (uc *UseCase) IssueOwnership(ctx context.Context, p model.Identity, id, method string) (*Submission, error) {
 	if method != MethodRSSChallenge && method != MethodMetaTag {
 		return nil, ErrInvalidMethod
 	}
@@ -498,7 +498,7 @@ func (uc *UseCase) IssueOwnership(ctx context.Context, p *model.Principal, id, m
 // 抓取并比对 challenge，**请求不携带任何「已验证」声明**（与 F-05 同口径）。
 // 命中才 pending_ownership → pending_review；未命中保持待验证、可反复重试。
 // 第二个返回值是本次是否命中；抓取失败返回 ErrOwnershipFetchFailed（不判命中）。
-func (uc *UseCase) VerifyOwnership(ctx context.Context, p *model.Principal, id string) (*Submission, bool, error) {
+func (uc *UseCase) VerifyOwnership(ctx context.Context, p model.Identity, id string) (*Submission, bool, error) {
 	s, err := uc.ownedViewable(ctx, p, id)
 	if err != nil {
 		return nil, false, err
@@ -538,7 +538,7 @@ func (uc *UseCase) VerifyOwnership(ctx context.Context, p *model.Principal, id s
 }
 
 // ownedViewable 取申请并校验可见性（本人 / 管理员），供归属验证两个动作复用。
-func (uc *UseCase) ownedViewable(ctx context.Context, p *model.Principal, id string) (*Submission, error) {
+func (uc *UseCase) ownedViewable(ctx context.Context, p model.Identity, id string) (*Submission, error) {
 	s, found, err := uc.store.Get(ctx, id)
 	if err != nil {
 		return nil, err
@@ -546,7 +546,7 @@ func (uc *UseCase) ownedViewable(ctx context.Context, p *model.Principal, id str
 	if !found {
 		return nil, ErrNotFound
 	}
-	if s.UserID != p.ID.String() && p.Role != model.RoleAdmin {
+	if s.OwnerEmail != p.Email && !p.IsAdmin {
 		return nil, ErrForbidden
 	}
 	return s, nil
@@ -694,7 +694,7 @@ func (uc *UseCase) notify(ctx context.Context, s *Submission, approve bool, reas
 		"status": string(s.Status), "approve": approve, "reason": reason,
 	})
 	if err := uc.notices.Notify(ctx, model.OutboxKindSubmissionResult, s.ID,
-		model.UserRecipient(model.UserID(s.UserID)), string(payload), model.OutboxChannelBoth); err != nil {
+		model.EmailRecipient(s.OwnerEmail), string(payload), model.OutboxChannelBoth); err != nil {
 		slog.WarnContext(ctx, "submission_notice_enqueue_failed", "feature", "F-11",
 			"submission_id", s.ID, "error", err.Error())
 	}

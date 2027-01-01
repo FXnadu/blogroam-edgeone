@@ -19,16 +19,16 @@ import (
 )
 
 // Config 是当前阶段的运行配置。
-// T-2.5/2.9 合入与 T-3.x 读 API（B）按 A 预留的「按需扩展」追加了
-// 抓取与读路径键；新增键名回溯 X-05 §1.1/§1.2（CRAWL_UA 已随 v0.3
-// 登记，TIME_FUTURE_TOLERANCE / ALLOWED_PORTS 随本文接线）。
+// v0.3 去账号后：无 OAuth / session / cookie / role，身份由邮箱一次性令牌证明。
+// 新增键 ADMIN_EMAILS / EMAIL_TOKEN_TTL / TOKEN_PURGE_INTERVAL；其余键名与默认值
+// 沿用 X-05 §1.1/§1.2，变更须先登记 X-05。
 type Config struct {
 	// DBPath SQLite 数据库文件路径（X-05：DB_PATH；单文件、三子命令共用）。
 	DBPath string
 	// LogLevel slog 日志级别（X-05：LOG_LEVEL；取值见 X-03 §3）。
 	LogLevel string
 	// AppEnv 运行环境（X-05：APP_ENV）：production（默认）/ development。
-	// 生产模式启动时强制校验 PUBLIC_BASE_URL / OAuth / COOKIE_SECURE / SMTP；
+	// 生产模式启动时强制校验 PUBLIC_BASE_URL / ADMIN_EMAILS / SMTP；
 	// 本地开发必须显式设为 development，才允许未配置 SMTP 时的日志模式。
 	AppEnv string
 	// HTTPHost serve 监听主机（X-05：HTTP_HOST）。默认只绑本机回环，
@@ -103,29 +103,16 @@ type Config struct {
 	// BackupRetentionDays 快照保留天数。
 	BackupRetentionDays int
 
-	// ---- 认证（F-04 / T-2.1~T-2.3；X-05 §1.1/§1.2）----
-	// OAuthClientID / OAuthClientSecret / OAuthRedirectURI 是 GitHub OAuth App
-	// 凭据与固定回调地址；secret 只经环境变量 / 配置文件注入（X-04 S-07）。
-	OAuthClientID     string
-	OAuthClientSecret string
-	OAuthRedirectURI  string
-	// MagicLinkTTL / OAuthStateTTL 是一次性凭证短 TTL（X-05 §1.2）。
-	MagicLinkTTL  time.Duration
-	OAuthStateTTL time.Duration
-	// SessionTTLDays 会话过期天数（X-05 §1.1 / 需求 5）。
-	SessionTTLDays int
-	// AuthRetentionDays 是一次性凭证与终态会话行的**落库保留天数**：行在
-	// expires_at（sessions 另看 revoked_at）之后再多留这么多天才被清掉。
-	// TTL 本身只是逻辑判定，不删行；没有这一步，magic_links / oauth_states /
-	// sessions 会随注册年限单调增长（X-02 §7）。
-	AuthRetentionDays int
-	// AuthPurgeInterval 后台清理到期凭证 / 会话行的间隔（默认 1h，与
-	// DeletionScanInterval 同量级：这类删除不需要秒级时效）。
-	AuthPurgeInterval time.Duration
-	// CookieSecure 对应 X-04 S-03 的 Secure；生产默认 true，本地 http 可关。
-	CookieSecure bool
-	// PublicBaseURL 是站点绝对地址（生产必填 https，无尾斜杠）；也是邮箱绑定
-	// 链接的绝对前缀与写操作同源校验的可信 Origin。
+	// ---- 邮箱一次性令牌身份（v0.3；X-05 §1.1/§1.2）----
+	// AdminEmails 是管理员邮箱白名单（ADMIN_EMAILS，逗号分隔；小写归一）。
+	// 管理员身份 = 邮箱在白名单 + 持 purpose=admin 一次性令牌，无密码无会话。
+	AdminEmails []string
+	// EmailTokenTTL 是一次性令牌的短 TTL（EMAIL_TOKEN_TTL，默认 15m）。
+	EmailTokenTTL time.Duration
+	// TokenPurgeInterval 后台清理过期 / 已用令牌行的间隔（默认 1h）。
+	TokenPurgeInterval time.Duration
+	// PublicBaseURL 是站点绝对地址（生产必填 https，无尾斜杠）；也是邮件链接
+	// 的绝对前缀与写操作同源校验的可信 Origin。
 	PublicBaseURL string
 
 	// ---- 邮件通道（F-11 / Q-09 落地：wneessen/go-mail，SMTP；X-05 §1.2）----
@@ -165,19 +152,6 @@ type Config struct {
 	ClaimMissThreshold int
 	// ClaimReviewInterval 复查间隔（本文 2026-11-14 补登记，默认 24h 假定值）。
 	ClaimReviewInterval time.Duration
-
-	// ---- 注销冷静期执行（F-04 v0.13）----
-	// DeletionScanInterval 后台扫描到期注销账号的间隔（默认 1h）。
-	// 冷静期 7 天，1h 扫描精度足够，且避免频繁查库。
-	DeletionScanInterval time.Duration
-
-	// ---- 关注 / 隐藏（F-13 / F-14 / X-05 §1.2）----
-	// FollowMaxCount 单用户关注上限（FOLLOW_MAX_COUNT，默认 200）。
-	// 给小内存单机确定容量上界，并防止脚本无限灌关注关系行。
-	FollowMaxCount int
-	// BlockMaxCount 单用户隐藏上限（BLOCK_MAX_COUNT，默认 200）。
-	// 与 FollowMaxCount 各自独立计数，只约束 state='blocked' 行（C-16）。
-	BlockMaxCount int
 }
 
 // SmtpConfigured 报告邮件通道凭据是否齐备：Host / Username / Password 三者
@@ -220,35 +194,16 @@ func (c *Config) Validate() error {
 	} else if strings.HasSuffix(c.PublicBaseURL, "/") {
 		problems = append(problems, "PUBLIC_BASE_URL 不能以 / 结尾")
 	}
-	// baseOK 只用于下面的回调前缀校验：PUBLIC_BASE_URL 自己不合法时不再派生
-	// 第二条错误，避免一次配置错误报出两条互相干扰的提示。
-	baseOK := c.PublicBaseURL != "" &&
-		isHTTPSURL(c.PublicBaseURL) &&
-		!strings.HasSuffix(c.PublicBaseURL, "/")
-
-	var missingOAuth []string
-	if c.OAuthClientID == "" {
-		missingOAuth = append(missingOAuth, "OAUTH_CLIENT_ID")
+	// v0.3：管理员邮箱白名单是后台权限边界，生产环境为空等于没人能进后台。
+	// 任一白名单项非法时拒绝启动，避免拼错邮箱把管理员永久锁在门外。
+	if len(c.AdminEmails) == 0 {
+		problems = append(problems, "ADMIN_EMAILS 未设置")
 	}
-	if c.OAuthClientSecret == "" {
-		missingOAuth = append(missingOAuth, "OAUTH_CLIENT_SECRET")
-	}
-	if c.OAuthRedirectURI == "" {
-		missingOAuth = append(missingOAuth, "OAUTH_REDIRECT_URI")
-	}
-	if len(missingOAuth) > 0 {
-		problems = append(problems, "GitHub OAuth 未配置完整，缺少 "+strings.Join(missingOAuth, " / "))
-	} else if !isHTTPSURL(c.OAuthRedirectURI) {
-		problems = append(problems, "OAUTH_REDIRECT_URI 必须是 https 绝对地址")
-	} else if baseOK && !strings.HasPrefix(c.OAuthRedirectURI, c.PublicBaseURL+"/") {
-		// 只改了一半域名时的典型症状：站点在 A，GitHub 回调到 B。
-		// 启动期就拦住，比上线后走一遍「点了登录回不到站内」好查。
-		problems = append(problems, "OAUTH_REDIRECT_URI 必须挂在 PUBLIC_BASE_URL 下（应以 "+
-			c.PublicBaseURL+"/ 开头），否则 GitHub 会回调到另一个站点")
-	}
-
-	if !c.CookieSecure {
-		problems = append(problems, "COOKIE_SECURE 必须为 true")
+	for _, email := range c.AdminEmails {
+		if !isEmailAddress(email) {
+			problems = append(problems, "ADMIN_EMAILS 含非法邮箱 "+email)
+			break
+		}
 	}
 
 	if !c.SmtpConfigured() {
@@ -327,17 +282,10 @@ const (
 	DefaultOutboxRetentionDays = 7
 	DefaultBackupRetentionDays = 7
 
-	// 认证键默认值（X-05 §1.1/§1.2；OAUTH_* 无默认值，缺失即视为未配置）。
-	DefaultMagicLinkTTL   = 15 * time.Minute
-	DefaultOAuthStateTTL  = 10 * time.Minute
-	DefaultSessionTTLDays = 30
-	// DefaultAuthRetentionDays 与 OUTBOX_RETENTION_DAYS 取同一档：够长到
-	// 「点开一周前的登录链接」仍能区分 E-04-08 重放 / E-04-09 过期，
-	// 又短到让三张凭证表不随年限膨胀。
-	DefaultAuthRetentionDays = 7
-	DefaultAuthPurgeInterval = 1 * time.Hour
-	DefaultCookieSecure      = true
-	DefaultPublicBaseURL     = ""
+	// 邮箱一次性令牌默认值（v0.3；ADMIN_EMAILS 无默认值，缺失即视为未配置）。
+	DefaultEmailTokenTTL    = 15 * time.Minute
+	DefaultTokenPurgeInterval = 1 * time.Hour
+	DefaultPublicBaseURL    = ""
 
 	// SMTP（X-05 §1.2）：465 = 隐式 SSL，与主流国内邮箱一致；587 STARTTLS
 	// 服务商少见，需要时显式覆盖 SMTP_PORT 并确认其支持隐式 SSL。
@@ -366,12 +314,6 @@ const (
 	DefaultRateLimitIPAggregate = 12000
 	DefaultClaimMissThreshold   = 3
 	DefaultClaimReviewInterval  = 24 * time.Hour
-	// F-04 v0.13：注销冷静期后台扫描间隔（X-05 DELETION_SCAN_INTERVAL，默认 1h）。
-	DefaultDeletionScanInterval = 1 * time.Hour
-	// F-13：单用户关注上限（X-05 FOLLOW_MAX_COUNT）。
-	DefaultFollowMaxCount = 200
-	// F-14：单用户隐藏上限（X-05 BLOCK_MAX_COUNT）。
-	DefaultBlockMaxCount = 200
 )
 
 // DefaultCrawlUA 引用 rss 包的默认 UA（避免 platform 反向依赖 adapter，
@@ -417,17 +359,6 @@ func Load() (*Config, error) {
 		}
 		return d
 	}
-	getBool := func(key string, def bool) bool {
-		v := get(key, "")
-		if v == "" {
-			return def
-		}
-		b, err := strconv.ParseBool(v)
-		if err != nil {
-			return def // 非布尔收敛到默认值
-		}
-		return b
-	}
 	// getInts 解析逗号分隔的非负整数列表（ALLOWED_PORTS）；空 / 含非法项
 	// 一律收敛到默认值，不让单个坏值废掉整份 SSRF 白名单。
 	getInts := func(key, def string) []int {
@@ -442,6 +373,18 @@ func Load() (*Config, error) {
 				return nil // 收敛：交由 rss.NewClient 的 WithAllowedPorts(nil) 取默认
 			}
 			out = append(out, n)
+		}
+		return out
+	}
+	// getEmails 解析逗号分隔的邮箱白名单（ADMIN_EMAILS），逐项小写归一。
+	getEmails := func(key string) []string {
+		v := get(key, "")
+		var out []string
+		for _, part := range strings.Split(v, ",") {
+			e := strings.ToLower(strings.TrimSpace(part))
+			if e != "" {
+				out = append(out, e)
+			}
 		}
 		return out
 	}
@@ -482,16 +425,10 @@ func Load() (*Config, error) {
 
 		BackupRetentionDays: getInt("BACKUP_RETENTION_DAYS", DefaultBackupRetentionDays),
 
-		OAuthClientID:     get("OAUTH_CLIENT_ID", ""),
-		OAuthClientSecret: get("OAUTH_CLIENT_SECRET", ""),
-		OAuthRedirectURI:  get("OAUTH_REDIRECT_URI", ""),
-		MagicLinkTTL:      getDuration("MAGIC_LINK_TTL", DefaultMagicLinkTTL),
-		OAuthStateTTL:     getDuration("OAUTH_STATE_TTL", DefaultOAuthStateTTL),
-		SessionTTLDays:    getInt("SESSION_TTL_DAYS", DefaultSessionTTLDays),
-		AuthRetentionDays: getInt("AUTH_RETENTION_DAYS", DefaultAuthRetentionDays),
-		AuthPurgeInterval: getDuration("AUTH_PURGE_INTERVAL", DefaultAuthPurgeInterval),
-		CookieSecure:      getBool("COOKIE_SECURE", DefaultCookieSecure),
-		PublicBaseURL:     get("PUBLIC_BASE_URL", DefaultPublicBaseURL),
+		AdminEmails:        getEmails("ADMIN_EMAILS"),
+		EmailTokenTTL:      getDuration("EMAIL_TOKEN_TTL", DefaultEmailTokenTTL),
+		TokenPurgeInterval: getDuration("TOKEN_PURGE_INTERVAL", DefaultTokenPurgeInterval),
+		PublicBaseURL:      get("PUBLIC_BASE_URL", DefaultPublicBaseURL),
 
 		SmtpHost:     get("SMTP_HOST", ""),
 		SmtpPort:     getInt("SMTP_PORT", DefaultSmtpPort),
@@ -508,9 +445,6 @@ func Load() (*Config, error) {
 		RateLimitIPAggregate: getInt("RATE_LIMIT_IP_AGGREGATE", DefaultRateLimitIPAggregate),
 		ClaimMissThreshold:   getInt("CLAIM_MISS_THRESHOLD", DefaultClaimMissThreshold),
 		ClaimReviewInterval:  getDuration("CLAIM_REVIEW_INTERVAL", DefaultClaimReviewInterval),
-		DeletionScanInterval: getDuration("DELETION_SCAN_INTERVAL", DefaultDeletionScanInterval),
-		FollowMaxCount:       getInt("FOLLOW_MAX_COUNT", DefaultFollowMaxCount),
-		BlockMaxCount:        getInt("BLOCK_MAX_COUNT", DefaultBlockMaxCount),
 	}, nil
 }
 

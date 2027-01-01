@@ -11,13 +11,12 @@ import (
 
 	"blogroam/core/model"
 	"blogroam/core/port"
-	"blogroam/core/usecase/account"
 	"blogroam/core/usecase/claim"
 	"blogroam/core/usecase/directory"
+	"blogroam/core/usecase/emailapply"
 	"blogroam/core/usecase/feed"
 	"blogroam/core/usecase/feedback"
-	"blogroam/core/usecase/follow"
-	"blogroam/core/usecase/relation"
+	"blogroam/core/usecase/identity"
 	"blogroam/core/usecase/search"
 	"blogroam/core/usecase/submission"
 	"blogroam/platform/log"
@@ -46,9 +45,9 @@ type Deps struct {
 	// Cache 是 API 响应缓存（F-12 / T-3.6；adapter/outbound/memory.Cache
 	// 结构性满足 ResponseCache）。nil = 不启用（单测 / crawl 场景）。
 	Cache ResponseCache
-	// Account 是认证用例（F-04 / T-2.1~T-2.3）；nil = 骨架未装配，
-	// /api/v1/auth/* 仍返回 501 + task=T-2.1 占位（保持既有骨架契约）。
-	Account *account.UseCase
+	// Identity 是邮箱一次性令牌用例（v0.3）；nil = 骨架未装配，
+	// 写端点返回 503 装配错误，New(Deps{}) 的公开读不受影响。
+	Identity *identity.UseCase
 	// Security 是 X-01 §3 四档限流与 X-04 S-04 同源校验的装配开关；
 	// 零值（Enabled=false）不注册中间件，骨架 / 单测保持原行为。
 	Security SecurityConfig
@@ -57,22 +56,17 @@ type Deps struct {
 	// 501 + taskHints，既有 server_test.go / auth_test.go 口径不变）----
 	Claims      *claim.UseCase         // F-05 认领用例
 	Submissions *submission.UseCase    // F-06 入驻用例
-	Notify      Notifications          // F-11 站内通知（*notify.UseCase 满足）
 	Health      HealthOps              // F-07 feed 自改 / 重试 / 下架（*health.UseCase 满足）
 	Admin       AdminStore             // F-08 统计 / 源列表 / 改资料（*sqlite.Repository 满足）
 	FeedCheck   submission.FeedChecker // F-06/F-08 自动检查（组合根与入驻用例共用同一实例）
 	Clock       port.Clock             // 输出时间戳 / AddSource now；nil 回落 time.Now
 
-	// Follow 是关注用例（F-13）；nil = 未装配，/api/v1/following* 仍走
-	// 501 + taskHints 占位，骨架 New(Deps{}) 与此前测试口径不变。
-	Follow *follow.UseCase
-	// Blocks 是三态关系中的隐藏用例（F-14）；nil = 未装配，
-	// /api/v1/blocks* 仍走 501 + task=T-8.1 占位，骨架口径不变。
-	// 与 Follow 共用同一仓储与同一张 user_blog_states（C-16）。
-	Blocks *relation.UseCase
 	// Feedback 是问题反馈用例（F-15）；nil = 未装配，/api/v1/feedback 仍走
 	// 501 + taskHints 占位，骨架 New(Deps{}) 口径不变。
 	Feedback *feedback.UseCase
+	// EmailApply 是邮件提交博客入驻用例；nil = 未装配，
+	// /api/v1/email-apply 仍走 501 + taskHints 占位。
+	EmailApply *emailapply.UseCase
 }
 
 // Options 是入口层的分页与长度约束（X-01 §3；组合根从 config 装配）。

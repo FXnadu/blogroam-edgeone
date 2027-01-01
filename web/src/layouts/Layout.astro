@@ -7,7 +7,7 @@ import MobileFeedTools from '../components/MobileFeedTools.astro';
 import '../styles/global.css';
 // 移动端独立层：桌面端零生效规则。整层移除需删掉本行、下面两个组件挂载、
 // components/ 下两个移动组件、SiteFooter.astro 里的 data-m-gated-footer 标记、
-// lib/mobile-session.ts、pages/me.astro 与 styles/mine.css。
+// v0.3 去账号：无登录态探针，移动端底栏三个入口常驻。
 // 管理后台用 layouts/ConsoleLayout.astro，不加载本层、也不引用这里的组件。
 import '../styles/mobile.css';
 import {

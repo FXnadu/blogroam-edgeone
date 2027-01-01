@@ -2,32 +2,14 @@
 /**
  * 移动端底部导航栏（独立层，可被整层移除）
  * ---------------------------------------------------------------------------
- * 解耦约定：
- * - 本组件不引用 Nav.astro / AccountIsland.astro 的 DOM、样式或运行时状态；
- *   桌面 header 在手机端由 mobile.css 隐藏，这里是一套全新的、可独立演进的导航。
- * - 五个入口都是真实页面链接，其中「我的」指向独立的 /me 页；登录态读取、
- *   退出登录等交互由该页自理。
- * - 选中态在构建期由 Astro.url.pathname 判定；登录态只能客户端确认（静态构建
- *   读不到 cookie），因此本组件带一段仅移动端生效的探针脚本。
- * - 「进驻」是登录态门控入口：默认隐藏，确认登录后才出现（fail-closed，
- *   401 / 网络异常 / 禁用 JS 一律视为未登录）。探针把结果写在
- *   html[data-m-signed]，由 mobile.css 同时控制底栏格子与页脚提交项；
- *   脚本带 767px 守卫，桌面端零额外请求。
- * - 移动端「首页即标签页」：不再给 /search 单独一格，标签能力由首页顶部的
- *   MobileFeedTools 组件承接；/search 及其子路径仍高亮「首页」这一格。
- * - 路由清单刻意自带一份：改顶部导航时请同步本文件的 tabs / accountPaths。
- *   这是「零耦合」的代价，换来的是移除本层时桌面站一行都不用改。
- *
- * 配套样式全部在 ../styles/mobile.css，颜色一律取 global.css 令牌。
+ * v0.3 去账号：无登录态门控，不再发 /auth/me 探针，三个入口均常驻。
+ * - 本组件不引用 Nav.astro 的 DOM、样式或运行时状态；
+ * - 选中态在构建期由 Astro.url.pathname 判定；
+ * - 配套样式全部在 ../styles/mobile.css，颜色一律取 global.css 令牌。
  */
 
 const { pathname } = Astro.url;
 
-const iconUser =
-  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="8.2" r="3.6"/><path d="M4.9 20a7.1 7.1 0 0 1 14.2 0"/></svg>`;
-
-/** 五个主入口：顺序按移动端产品口径（首页 / 关注 / 进驻 / 作者 / 我的）。
- *  gated = 仅有登录态时才显示；未登录时底栏退化为四格等分。 */
 const tabs = [
   {
     href: '/',
@@ -35,14 +17,8 @@ const tabs = [
     icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3.5" y="4" width="17" height="16" rx="2.2"/><path d="M7.5 9h9M7.5 13h9M7.5 17h5.5"/></svg>`,
   },
   {
-    href: '/following',
-    label: '关注',
-    icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 20.2s-7.4-4.5-7.4-9.3a4.1 4.1 0 0 1 7.4-2.4 4.1 4.1 0 0 1 7.4 2.4c0 4.8-7.4 9.3-7.4 9.3Z"/></svg>`,
-  },
-  {
     href: '/submit',
-    label: '进驻',
-    gated: true,
+    label: '入驻',
     icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="8.4"/><path d="M12 8.3v7.4M8.3 12h7.4"/></svg>`,
   },
   {
@@ -50,29 +26,21 @@ const tabs = [
     label: '作者',
     icon: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="9.2" cy="8.4" r="3.2"/><path d="M3.4 19.6a5.9 5.9 0 0 1 11.6 0"/><path d="M16.4 5.6a3.2 3.2 0 0 1 0 5.9M17.6 14.2a5.6 5.6 0 0 1 3 5.4"/></svg>`,
   },
-  { href: '/me', label: '我的', icon: iconUser },
 ];
 
-/** 与 Nav.astro 同口径：根路径精确匹配，其余允许子路径（如 /blogs/[id]）。 */
+/** 与 Nav.astro 同口径：根路径精确匹配，其余允许子路径（如 /blogs/1001）。 */
 function isActive(href: string): boolean {
   if (href === '/') return pathname === '/';
   return pathname === href || pathname.startsWith(`${href}/`);
 }
 
-/**
- * 「我的」是个人中心首页，从它点进去的次级页面仍归属这一格，避免五个入口都不亮。
- * 移动端首页即标签页：/search 也归到「首页」，不再单独占一格。
- * 注意：/admin 走 ConsoleLayout，/ops 只是跳转入口，都不加载本组件，
- * 后台路径不列在这里（2026-11-15 前后台布局拆分后清掉过时条目）。
- */
-const accountPaths = ['/account', '/login', '/about', '/changelog', '/terms', '/privacy'];
-const accountActive = accountPaths.some(
+const infoPaths = ['/about', '/changelog', '/terms', '/privacy', '/feedback'];
+const infoActive = infoPaths.some(
   (href) => pathname === href || pathname.startsWith(`${href}/`),
 );
-const tagActive = pathname === '/search' || pathname.startsWith('/search/');
 function tabActive(href: string): boolean {
-  if (href === '/me') return isActive('/me') || accountActive;
-  if (href === '/') return isActive('/') || tagActive;
+  if (href === '/') return isActive('/') || pathname === '/search' || pathname.startsWith('/search/');
+  if (href === '/submit') return isActive('/submit') || infoActive;
   return isActive(href);
 }
 ---
@@ -84,10 +52,7 @@ function tabActive(href: string): boolean {
       {tabs.map((tab) => {
         const active = tabActive(tab.href);
         return (
-          <li
-            class:list={['m-tab', { 'is-active': active, 'm-tab--gated': tab.gated }]}
-            data-m-tab={tab.href}
-          >
+          <li class:list={['m-tab', { 'is-active': active }]} data-m-tab={tab.href}>
             <a class="m-tab-link" href={tab.href} aria-current={active ? 'page' : undefined}>
               <span class="m-tab-icon" aria-hidden="true" set:html={tab.icon}></span>
               <span class="m-tab-label">{tab.label}</span>
@@ -98,49 +63,3 @@ function tabActive(href: string): boolean {
     </ul>
   </nav>
 </div>
-
-<script>
-  import { sessionProbe } from '../lib/mobile-session.ts';
-
-  const nav = document.querySelector<HTMLElement>('[data-mobile-nav]');
-  const mobile = window.matchMedia('(max-width: 767px)');
-
-  /**
-   * 未登录却直接打开 /submit（或从别处跳进来）时，「进驻」格是隐藏的，
-   * 构建期给它的选中态也一并失效。把高亮让给「我的」——该页有登录入口——
-   * 避免出现四个格子一个都不亮的空白状态。
-   */
-  function markAccountFallback(): void {
-    const submitTab = nav?.querySelector<HTMLElement>('[data-m-tab="/submit"]');
-    const mineTab = nav?.querySelector<HTMLElement>('[data-m-tab="/me"]');
-    submitTab?.classList.remove('is-active');
-    submitTab?.querySelector('a')?.removeAttribute('aria-current');
-    mineTab?.classList.add('is-active');
-    mineTab?.querySelector('a')?.setAttribute('aria-current', 'page');
-  }
-
-  async function sync(): Promise<void> {
-    // 桌面端不探测、不写标记：底栏本就隐藏，也不给桌面站多一次 /me 请求。
-    if (!mobile.matches) {
-      delete document.documentElement.dataset.mSigned;
-      return;
-    }
-    const user = await sessionProbe();
-    if (!mobile.matches) return; // 请求期间视口切到桌面，结果作废。
-    document.documentElement.dataset.mSigned = user ? 'true' : 'false';
-    if (!user && (location.pathname === '/submit' || location.pathname.startsWith('/submit/'))) {
-      markAccountFallback();
-    }
-  }
-
-  void sync();
-
-  // 旋转屏幕 / 拖拽窗口跨过断点时重新对齐；仍是同一份缓存，不重复请求。
-  const onChange = () => { void sync(); };
-  if (typeof mobile.addEventListener === 'function') {
-    mobile.addEventListener('change', onChange);
-  } else {
-    // 旧版 Safari 只有已废弃的 addListener。
-    mobile.addListener(onChange);
-  }
-</script>

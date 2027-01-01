@@ -168,15 +168,9 @@ func seedDirectoryData(t *testing.T, repo *Repository) {
 	seedBlog(t, repo, "b1", model.BlogStatusNormal, clk.t.Unix()-100)
 	seedBlog(t, repo, "b2", model.BlogStatusNormal, clk.t.Unix()-200)
 	seedBlog(t, repo, "b3", model.BlogStatusOffline, clk.t.Unix()-300)
-
-	// b1 有认领（claims 表，C-09）
+	// b1 有认领（claims 表，C-09；v0.3 直接写 owner_email）
 	if _, err := repo.db.Write().ExecContext(ctx,
-		`INSERT INTO users (id, github_id, display_name, role, status, created_at) VALUES ('u1', 'gh-1', '认领人', 'blogger', 'active', ?)`,
-		clk.t.Unix()); err != nil {
-		t.Fatalf("seed user: %v", err)
-	}
-	if _, err := repo.db.Write().ExecContext(ctx,
-		`INSERT INTO claims (id, blog_id, user_id, method, challenge, status, created_at) VALUES ('c1', 'b1', 'u1', 'rss_challenge', 'ch-1', 'claimed', ?)`,
+		`INSERT INTO claims (id, blog_id, owner_email, method, challenge, status, created_at) VALUES ('c1', 'b1', 'u1@example.com', 'rss_challenge', 'ch-1', 'claimed', ?)`,
 		clk.t.Unix()); err != nil {
 		t.Fatalf("seed claim: %v", err)
 	}

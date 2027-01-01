@@ -13,16 +13,10 @@ import (
 	"blogroam/core/usecase/submission"
 )
 
-func seedUser(t *testing.T, db *DB, id string) {
-	t.Helper()
-	_, err := db.Write().Exec(`
-INSERT INTO users (id, email, display_name, role, status, created_at)
-VALUES (?, ?, ?, 'blogger', 'active', ?)`,
-		id, id+"@example.com", "U-"+id, clk.t.Unix())
-	if err != nil {
-		t.Fatalf("seed user %s: %v", id, err)
-	}
-}
+
+// seedUser 保留为 no-op：v0.3 去账号后不再有 users 表，owner 直接用邮箱。
+// 保留此签名以便其它测试文件无需改动调用点。
+func seedUser(t *testing.T, db *DB, id string) {}
 
 func countRows(t *testing.T, db *DB, query string, args ...any) int {
 	t.Helper()
@@ -38,8 +32,6 @@ func countRows(t *testing.T, db *DB, query string, args ...any) int {
 func TestClaimStoreMarkClaimedSingleOwner(t *testing.T) {
 	db, repo := openTestDB(t)
 	ctx := context.Background()
-	seedUser(t, db, "u1")
-	seedUser(t, db, "u2")
 	if err := repo.Save(ctx, mustSource("b1", model.BlogStatusNormal)); err != nil {
 		t.Fatalf("seed blog: %v", err)
 	}
@@ -47,14 +39,14 @@ func TestClaimStoreMarkClaimedSingleOwner(t *testing.T) {
 	now := clk.t.Unix()
 	mk := func(id, user string, m claim.Method, ch string) *claim.Claim {
 		return &claim.Claim{
-			ID: id, BlogID: "b1", UserID: user, Method: m, Challenge: ch,
+			ID: id, BlogID: "b1", OwnerEmail: user, Method: m, Challenge: ch,
 			Status: claim.StatusPending, CreatedAt: now, LastCheckedAt: now,
 		}
 	}
-	if err := cs.Create(ctx, mk("c1", "u1", claim.MethodRSSChallenge, "BR-1")); err != nil {
+	if err := cs.Create(ctx, mk("c1", "u1@example.com", claim.MethodRSSChallenge, "BR-1")); err != nil {
 		t.Fatalf("create c1: %v", err)
 	}
-	if err := cs.Create(ctx, mk("c2", "u2", claim.MethodMetaTag, "BR-2")); err != nil {
+	if err := cs.Create(ctx, mk("c2", "u2@example.com", claim.MethodMetaTag, "BR-2")); err != nil {
 		t.Fatalf("create c2: %v", err)
 	}
 
@@ -75,8 +67,8 @@ func TestClaimStoreMarkClaimedSingleOwner(t *testing.T) {
 
 	// 绕过用例直接插第二条 claimed：部分唯一索引兜底必须拒绝。
 	_, err = db.Write().Exec(`
-INSERT INTO claims (id, blog_id, user_id, method, challenge, status, created_at)
-VALUES ('c3', 'b1', 'u2', 'rss_challenge', 'BR-3', 'claimed', ?)`, now)
+INSERT INTO claims (id, blog_id, owner_email, method, challenge, status, created_at)
+VALUES ('c3', 'b1', 'u2@example.com', 'rss_challenge', 'BR-3', 'claimed', ?)`, now)
 	if err == nil {
 		t.Fatal("idx_claims_blog_claimed 应拒绝第二个 claimed")
 	}
@@ -87,10 +79,9 @@ VALUES ('c3', 'b1', 'u2', 'rss_challenge', 'BR-3', 'claimed', ?)`, now)
 func TestSubmissionStoreApproveTransactionAndIdempotent(t *testing.T) {
 	db, _ := openTestDB(t)
 	ctx := context.Background()
-	seedUser(t, db, "u1")
 	ss := NewSubmissionStore(db)
 	x := &submission.Submission{
-		ID: "s1", UserID: "u1", BlogName: "新博客",
+		ID: "s1", OwnerEmail: "u1@example.com", BlogName: "新博客",
 		SiteURL: "https://new.invalid/", FeedURL: "https://new.invalid/feed.xml",
 		IconURL: "https://new.invalid/favicon.ico", BlogTags: "技术随笔,Go,前端",
 		Status: submission.StatusPendingReview, CreatedAt: clk.t.Unix(),
@@ -100,7 +91,7 @@ func TestSubmissionStoreApproveTransactionAndIdempotent(t *testing.T) {
 	}
 	// C-11：同一 feed_url 在待审期间再来一条 → 部分唯一索引拒绝。
 	dupPending := &submission.Submission{
-		ID: "s2", UserID: "u1", BlogName: "dup",
+		ID: "s2", OwnerEmail: "u1@example.com", BlogName: "dup",
 		SiteURL: x.SiteURL, FeedURL: x.FeedURL, Status: submission.StatusPendingReview,
 		CreatedAt: clk.t.Unix(),
 	}
@@ -126,7 +117,7 @@ func TestSubmissionStoreApproveTransactionAndIdempotent(t *testing.T) {
 	if gotIcon != x.IconURL {
 		t.Fatalf("blogs 网站头像 = %q, want %q", gotIcon, x.IconURL)
 	}
-	if n := countRows(t, db, `SELECT count(*) FROM claims WHERE status='claimed' AND user_id='u1'`); n != 1 {
+	if n := countRows(t, db, `SELECT count(*) FROM claims WHERE status='claimed' AND owner_email='u1@example.com'`); n != 1 {
 		t.Fatalf("claims(claimed) = %d, want 1（通过即已认领）", n)
 	}
 	var status string
@@ -144,7 +135,7 @@ func TestSubmissionStoreApproveTransactionAndIdempotent(t *testing.T) {
 	if n := countRows(t, db, `SELECT count(*) FROM blogs WHERE feed_url=?`, x.FeedURL); n != 1 {
 		t.Fatalf("重复通过后 blogs = %d, want 1", n)
 	}
-	if n := countRows(t, db, `SELECT count(*) FROM claims WHERE status='claimed' AND user_id='u1'`); n != 1 {
+	if n := countRows(t, db, `SELECT count(*) FROM claims WHERE status='claimed' AND owner_email='u1@example.com'`); n != 1 {
 		t.Fatalf("重复通过后 claims = %d, want 1", n)
 	}
 }
@@ -168,15 +159,14 @@ func TestAdminStatsFourMetrics(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("seed articles: %v", err)
 	}
-	seedUser(t, db, "u1")
 	if _, err := db.Write().Exec(`
-INSERT INTO claims (id, blog_id, user_id, method, challenge, status, created_at)
-VALUES ('c1', '01JDYSEED000000000000000A1', 'u1', 'rss_challenge', 'BR-x', 'claimed', ?)`, clk.t.Unix()); err != nil {
+INSERT INTO claims (id, blog_id, owner_email, method, challenge, status, created_at)
+VALUES ('c1', '01JDYSEED000000000000000A1', 'u1@example.com', 'rss_challenge', 'BR-x', 'claimed', ?)`, clk.t.Unix()); err != nil {
 		t.Fatalf("seed claim: %v", err)
 	}
 	if _, err := db.Write().Exec(`
-INSERT INTO claims (id, blog_id, user_id, method, challenge, status, created_at)
-VALUES ('c2', '01JDYSEED000000000000000A1', 'u1', 'rss_challenge', 'BR-y', 'pending', ?)`, clk.t.Unix()); err != nil {
+INSERT INTO claims (id, blog_id, owner_email, method, challenge, status, created_at)
+VALUES ('c2', '01JDYSEED000000000000000A1', 'u1@example.com', 'rss_challenge', 'BR-y', 'pending', ?)`, clk.t.Unix()); err != nil {
 		t.Fatalf("seed pending claim: %v", err)
 	}
 

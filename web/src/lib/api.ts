@@ -56,9 +56,8 @@ export class ApiError extends Error {
 // 后台回源刷新这份缓存，下一次导航拿到的就是新数据。
 //
 // 白名单口径与后端 adapter/inbound/http/cache.go 的 cacheablePrefixes 一致：
-// 只缓存公开读、payload 与用户身份无关的端点。/auth/*、/following*、/blocks
-// 这些用户态响应不进这里，所以登录与退出都不需要清理缓存。后端改白名单时，
-// 上面的常量要跟着同步。
+// 只缓存公开读、payload 与用户身份无关的端点；/api/v1/blogs/*/edit-link 等
+// 邮箱令牌端点不在白名单内。后端改白名单时，上面的常量要跟着同步。
 const CACHEABLE_PREFIXES = ['/api/v1/feed', '/api/v1/search', '/api/v1/blogs'];
 const CACHE_NS = 'blogroam:read:';
 // 10 分钟：够覆盖一次连续浏览，又不至于让隔了很久重进的用户看到过期列表。

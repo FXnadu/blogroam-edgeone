@@ -102,16 +102,14 @@ func (l *rateLimiter) allow(key string, limit int, window time.Duration) bool {
 // securityClass 按 X-01 §3 给请求分档。
 func (s *server) securityClass(r *http.Request) (class string, limit int) {
 	p := r.URL.Path
-	strict := p == "/api/v1/auth/magic-link" ||
-		p == "/api/v1/auth/magic-link/verify-code" || // F-04 v0.4 验证码登录（X-01 §3 严格档）
-		p == "/api/v1/auth/password/login" || // F-04 v0.6 密码登录（严格档压制爆破）
-		p == "/api/v1/auth/password" || // F-04 v0.6 改密（防会话被盗后爆破旧密码）
-		p == "/api/v1/auth/email/change/code" || // F-04 v0.11 换绑：向旧邮箱发码
-		p == "/api/v1/auth/email/change" || // F-04 v0.11 换绑：校验旧密码 / 验证码
-		(strings.HasPrefix(p, "/api/v1/auth/") && strings.HasSuffix(p, "/verify")) ||
+	strict := p == "/api/v1/email/verify" || // v0.3 邮箱令牌申请（防枚举 + 灌水）
+		p == "/api/v1/admin/session" ||
+		(strings.HasPrefix(p, "/api/v1/blogs/") && strings.HasSuffix(p, "/edit-link")) ||
 		p == "/api/v1/submissions" || strings.HasPrefix(p, "/api/v1/submissions/") ||
 		// F-15 匿名反馈：无登录门槛，严格档是它唯一的灌水成本（X-01 §3）。
-		p == "/api/v1/feedback"
+		p == "/api/v1/feedback" ||
+		// 邮件提交入驻：匿名可提，严格档是它唯一的灌水成本。
+		p == "/api/v1/email-apply"
 	switch {
 	case strict:
 		return "strict", s.deps.Security.Strict
@@ -310,24 +308,18 @@ func normalizeAttemptEmail(v string) string {
 	return strings.ToLower(strings.TrimSpace(v))
 }
 
-// authAttemptGuard 只拦截三个认证端点；其余请求零开销透传。
+// authAttemptGuard 只拦截邮箱令牌申请端；其余请求零开销透传。
 // body 需要读一次才能拿到 email，读完立刻放回，handler 行为不变。
 func (s *server) authAttemptGuard(next http.Handler) http.Handler {
 	lim := newAuthAttemptLimiter()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p := r.URL.Path
-		isApply := r.Method == http.MethodPost && p == "/api/v1/auth/magic-link"
-		isCodeVerify := r.Method == http.MethodPost && p == "/api/v1/auth/magic-link/verify-code"
-		isPasswordLogin := r.Method == http.MethodPost && p == "/api/v1/auth/password/login"
-		if !isApply && !isCodeVerify && !isPasswordLogin {
+		isApply := r.Method == http.MethodPost && r.URL.Path == "/api/v1/email/verify"
+		if !isApply {
 			next.ServeHTTP(w, r)
 			return
 		}
-
 		body, err := io.ReadAll(io.LimitReader(r.Body, authBodyLimit+1))
 		if err != nil || len(body) > authBodyLimit {
-			// 413 暂沿用已登记的 E-90-03（X-03 §2），用 details.reason 区分，
-			// 不新造未登记编号。
 			writeError(w, r, http.StatusRequestEntityTooLarge, "E-90-03",
 				msgBodyTooLarge, map[string]any{"reason": "body_too_large"})
 			return
@@ -339,49 +331,15 @@ func (s *server) authAttemptGuard(next http.Handler) http.Handler {
 		_ = json.Unmarshal(body, &req)
 		email := normalizeAttemptEmail(req.Email)
 		if email == "" {
-			// 邮箱缺失 / 格式错误交给 handler 走统一错误口径，不提前泄露判定。
+			// 邮箱缺失 / 格式错误交给 handler 走统一 202 口径，不提前泄露判定。
 			next.ServeHTTP(w, r)
 			return
 		}
-		switch {
-		case isApply:
-			if !lim.allowApply(email) {
-				s.rejectAuthAttempt(w, r, "apply_capped")
-				return
-			}
-		case isCodeVerify:
-			if !lim.allowCodeVerify(email) {
-				s.rejectAuthAttempt(w, r, "verify_locked")
-				return
-			}
-		default:
-			if !lim.allowPasswordLogin(email) {
-				s.rejectAuthAttempt(w, r, "verify_locked")
-				return
-			}
+		if !lim.allowApply(email) {
+			s.rejectAuthAttempt(w, r, "apply_capped")
+			return
 		}
-
-		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
-		next.ServeHTTP(rec, r)
-		switch {
-		case isCodeVerify:
-			switch {
-			case rec.status >= 200 && rec.status < 300:
-				lim.recordCodeSuccess(email)
-			case rec.status == http.StatusBadRequest, rec.status == http.StatusUnauthorized:
-				// 错码 / 失效码是 400（E-04-08 / E-04-09），密码错是 401；
-				// 两者都要计入，否则 6 位码的按邮箱锁定永远不会触发。
-				// 403 是同源 / 权限拒绝，计入会误锁正常用户。
-				lim.recordCodeFailure(email)
-			}
-		case isPasswordLogin:
-			switch {
-			case rec.status >= 200 && rec.status < 300:
-				lim.recordPasswordSuccess(email)
-			case rec.status == http.StatusUnauthorized:
-				lim.recordPasswordFailure(email)
-			}
-		}
+		next.ServeHTTP(w, r)
 	})
 }
 
@@ -441,13 +399,9 @@ func (s *server) sameOrigin(next http.Handler) http.Handler {
 			origin = r.Header.Get("Referer")
 		}
 		if origin == "" {
-			// 非浏览器客户端（curl / 运维脚本 / 单测）没有来源头：
-			// 不带会话 cookie 时无 CSRF 风险，放行；带 cookie 的写请求
-			// 必须给出来源，否则按跨站伪造拒绝。
-			if _, err := r.Cookie(sessionCookieName); err == nil {
-				s.rejectOrigin(w, r, "missing")
-				return
-			}
+			// 非浏览器客户端（curl / 运维脚本 / 单测）没有来源头：v0.3 无会话
+			// Cookie，写操作一律要求 X-Email-Token 令牌，浏览器不会自动携带，
+			// 因此不存在 CSRF 面，放行；浏览器请求带 Origin 时仍走下方同源校验。
 			next.ServeHTTP(w, r)
 			return
 		}

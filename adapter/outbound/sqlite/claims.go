@@ -25,13 +25,13 @@ var _ port.ChallengeReader = (*ClaimStore)(nil)
 // NewClaimStore 构造（组合根装配）。
 func NewClaimStore(db *DB) *ClaimStore { return &ClaimStore{db: db} }
 
-const claimCols = `id, blog_id, user_id, method, challenge, status,
+const claimCols = `id, blog_id, owner_email, method, challenge, status,
 	verified_at, revoked_at, last_checked_at, consecutive_misses, created_at`
 
 func scanClaim(s scanner) (*claim.Claim, error) {
 	var c claim.Claim
 	var verified, revoked, lastChecked sql.NullInt64
-	if err := s.Scan(&c.ID, &c.BlogID, &c.UserID, &c.Method, &c.Challenge, &c.Status,
+	if err := s.Scan(&c.ID, &c.BlogID, &c.OwnerEmail, &c.Method, &c.Challenge, &c.Status,
 		&verified, &revoked, &lastChecked, &c.ConsecutiveMisses, &c.CreatedAt); err != nil {
 		return nil, err
 	}
@@ -44,10 +44,10 @@ func scanClaim(s scanner) (*claim.Claim, error) {
 // Create 写入一条 pending 认领（challenge 由用例生成，C-10 唯一）。
 func (s *ClaimStore) Create(ctx context.Context, c *claim.Claim) error {
 	_, err := s.db.Write().ExecContext(ctx, `
-INSERT INTO claims (id, blog_id, user_id, method, challenge, status,
+INSERT INTO claims (id, blog_id, owner_email, method, challenge, status,
 	verified_at, revoked_at, last_checked_at, consecutive_misses, created_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		c.ID, c.BlogID, c.UserID, string(c.Method), c.Challenge, string(c.Status),
+		c.ID, c.BlogID, c.OwnerEmail, string(c.Method), c.Challenge, string(c.Status),
 		nullIfZero(c.VerifiedAt), nullIfZero(c.RevokedAt), nullIfZero(c.LastCheckedAt),
 		c.ConsecutiveMisses, c.CreatedAt)
 	if err != nil {
@@ -170,10 +170,10 @@ UPDATE claims SET status = 'revoked', revoked_at = ? WHERE id = ? AND status = '
 }
 
 // Abandon 用户放弃（S-05-6，幂等）。同 SetRejected，塌缩到 'rejected'，不写时间戳。
-func (s *ClaimStore) Abandon(ctx context.Context, id, userID string) (bool, error) {
+func (s *ClaimStore) Abandon(ctx context.Context, id, ownerEmail string) (bool, error) {
 	res, err := s.db.Write().ExecContext(ctx, `
 UPDATE claims SET status = 'rejected'
-WHERE id = ? AND user_id = ? AND status IN ('pending', 'manual_review')`, id, userID)
+WHERE id = ? AND owner_email = ? AND status IN ('pending', 'manual_review')`, id, ownerEmail)
 	if err != nil {
 		return false, fmt.Errorf("abandon claim %s: %w", id, err)
 	}
@@ -187,7 +187,7 @@ WHERE id = ? AND user_id = ? AND status IN ('pending', 'manual_review')`, id, us
 // ListMine 返回本人已认领的博客（个人中心「我的博客」）。
 // 认领时间取 verified_at（自动验证 / 人工通过都会写入），历史行为空时回落
 // created_at；排序与游标共用同一表达式，翻页不重不漏。
-func (s *ClaimStore) ListMine(ctx context.Context, userID, cursor string, limit int) ([]*claim.MineItem, error) {
+func (s *ClaimStore) ListMine(ctx context.Context, ownerEmail, cursor string, limit int) ([]*claim.MineItem, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 30
 	}
@@ -195,8 +195,8 @@ func (s *ClaimStore) ListMine(ctx context.Context, userID, cursor string, limit 
 	COALESCE(c.verified_at, c.created_at) AS claimed_at, c.status
 FROM claims c
 JOIN blogs b ON b.id = c.blog_id
-WHERE c.user_id = ? AND c.status = 'claimed'`
-	args := []any{userID}
+WHERE c.owner_email = ? AND c.status = 'claimed'`
+	args := []any{ownerEmail}
 	if at, id, ok := port.DecodeCursor(cursor); ok {
 		q += ` AND (COALESCE(c.verified_at, c.created_at) < ?
 			OR (COALESCE(c.verified_at, c.created_at) = ? AND c.id < ?))`

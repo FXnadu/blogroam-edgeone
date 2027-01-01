@@ -44,7 +44,6 @@
 
 <script>
   import { fetchFeed } from '../lib/api.ts';
-  import { fetchBlockedIds } from '../lib/blocks.ts';
   import { formatDayGroup, formatDayMeta, formatDayWeekday, formatRelativeTime } from '../lib/date.ts';
   import { avatarHtml, blogPath, escapeHtml, safeHttpUrl } from '../lib/site.ts';
   import type { Article, FeedResponse } from '../types';
@@ -61,12 +60,6 @@
   let nextCursor: string | null = null;
   let isLoading = false;
   let loadedCount = 0;
-
-  // ---- F-14 隐藏清单 ------------------------------------------------------
-  // 与首屏 feed 并行发起，只拉一次并驻留内存；401 / 超时 / 网络失败统一降级
-  // 为空集，首页保持公共信息流原样（折叠是呈现层增强，不是故障源）。
-  const blockedPromise = fetchBlockedIds();
-  let blockedIds = new Set<string>();
 
   // ---- 预取：只备数据、不插 DOM，控制权仍在用户 -------------------------
   // 按钮进入视口前 600px 就拉下一页；点击时若已备好则零等待立即渲染。
@@ -122,7 +115,7 @@
     }
   }
 
-  function renderArticle(article: Article, folded = false) {
+  function renderArticle(article: Article) {
     const tagsHtml = article.tags
       .map((tag) => `<a class="tag tag--link" href="/search?tag=${encodeURIComponent(tag)}">${escapeHtml(tag)}</a>`)
       .join('');
@@ -132,7 +125,7 @@
         : '';
 
     return `
-      <article class="entry"${folded ? ' data-fold-hidden="1" style="display: none;"' : ''}>
+      <article class="entry">
         <div class="entry-link">
           <a class="entry-meta" href="${escapeHtml(blogPath(article.blog_id, article.blog_no))}" aria-label="查看 ${escapeHtml(article.blog_name)} 的主页">
             ${avatarHtml(article.blog_name, article.blog_icon_url, 'entry-avatar')}
@@ -161,53 +154,11 @@
           <time class="day-date" datetime="${escapeHtml(dayGroup)}">${escapeHtml(meta)}</time>
         </div>
         <div class="day-list">${articles
-          .map((article) => renderArticle(article, blockedIds.has(article.blog_id)))
+          .map((article) => renderArticle(article))
           .join('')}</div>
       </section>
     `;
   }
-
-  /**
-   * F-14 折叠：被隐藏源的卡片仍按原时间顺序留在 DOM，只是先不显示；
-   * 分组末尾补一行「已隐藏 N 篇 · 展开」。展开只改当前页面 DOM，刷新后重新
-   * 折叠（B-14-04 / B-14-E7）；条目集合、分页游标与预取管线完全不受影响。
-   */
-  function applyFold(section: HTMLElement) {
-    const list = section.querySelector<HTMLElement>('.day-list');
-    if (!list) return;
-    const folded = list.querySelectorAll<HTMLElement>('.entry[data-fold-hidden]');
-    let row = list.querySelector<HTMLElement>('.fold-row');
-    if (folded.length === 0) {
-      row?.remove();
-      return;
-    }
-    const open = section.dataset.foldOpen === '1';
-    folded.forEach((card) => {
-      card.style.display = open ? '' : 'none';
-    });
-    if (!row) {
-      list.insertAdjacentHTML(
-        'beforeend',
-        '<div class="fold-row"><button type="button" class="fold-toggle btn-link" aria-expanded="false"></button></div>'
-      );
-      row = list.querySelector<HTMLElement>('.fold-row');
-    }
-    const btn = row?.querySelector<HTMLButtonElement>('.fold-toggle');
-    if (!btn) return;
-    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
-    btn.textContent = `已隐藏 ${folded.length} 篇 · ${open ? '收起' : '展开'}`;
-  }
-
-  // 事件委托：折叠行由 innerHTML 注入，翻页时还会重建 / 追加。
-  listEl.addEventListener('click', (event) => {
-    const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('.fold-toggle');
-    const section = btn?.closest<HTMLElement>('.day');
-    if (!btn || !section) return;
-    const open = section.dataset.foldOpen !== '1';
-    section.dataset.foldOpen = open ? '1' : '0';
-    applyFold(section);
-    btn.focus();
-  });
 
   // initial=true 为首屏加载，用列表顶部的整块骨架；翻页只在按钮处给反馈，
   // 否则顶部插入 4×92px 骨架既看不见，又会把当前视口里的列表整体推走。
@@ -234,12 +185,7 @@
     }
 
     try {
-      // 清单与 feed 并行等待：已 resolve 的 blockedPromise 不会额外拖慢首屏。
-      const [data, hidden] = await Promise.all([
-        pending ?? fetchFeed(nextCursor || undefined, 30),
-        blockedPromise,
-      ]);
-      blockedIds = hidden;
+      const data = await (pending ?? fetchFeed(nextCursor || undefined, 30));
       nextCursor = data.next_cursor;
 
       if (data.items.length === 0 && !listEl.innerHTML.trim()) {
@@ -263,18 +209,13 @@
         if (!articles) continue;
         const existing = listEl.querySelector(`[data-day="${dayGroup}"]`);
         const html = articles
-          .map((article) => renderArticle(article, blockedIds.has(article.blog_id)))
+          .map((article) => renderArticle(article))
           .join('');
         if (existing) {
           const container = existing.querySelector('.day-list') as HTMLElement;
-          // 折叠行恒在分组末尾：翻页追加的卡片要插到它前面，不能越过它。
-          const row = container.querySelector('.fold-row');
-          if (row) row.insertAdjacentHTML('beforebegin', html);
-          else container.insertAdjacentHTML('beforeend', html);
-          applyFold(existing as HTMLElement);
+          container.insertAdjacentHTML('beforeend', html);
         } else {
           listEl.insertAdjacentHTML('beforeend', renderGroup(dayGroup, articles));
-          applyFold(listEl.lastElementChild as HTMLElement);
         }
       }
 

@@ -47,7 +47,7 @@ import { CONTACT_EMAIL } from '../lib/legal';
         <li><strong>不做内容站</strong>：不转载全文、不缓存正文、不建站内文章阅读页。文章版权始终归原作者。</li>
         <li><strong>不做阅读器</strong>：不承载全文阅读，也不提供站内 RSS 订阅管理、未读数、OPML 导入导出。</li>
         <li><strong>不做算法推荐</strong>：首页只按时间聚合，不做个性化排序。</li>
-        <li><strong>不要求读者登录</strong>：账号只服务于博主认领、入驻与管理。</li>
+        <li><strong>全员匿名可读</strong>：本站没有账号与登录，博主凭邮箱一次性链接完成入驻、认领与管理。</li>
         <li><strong>不做商业化</strong>：没有付费、会员与广告。</li>
       </ol>
     </section>
@@ -67,11 +67,11 @@ import { CONTACT_EMAIL } from '../lib/legal';
     </section>
 
     <section aria-labelledby="about-rights">
-      <h2 id="about-rights" class="section-title">内容、版权与账号</h2>
+      <h2 id="about-rights" class="section-title">内容、版权与隐私</h2>
       <ol class="about-bullets">
         <li><strong>版权归原作者</strong>：卡片明确标注来源博客，点开即到原文；本站只展示标题、元数据和源自带摘要，不改写、不转载。</li>
-        <li><strong>读者无需账号</strong>：浏览、搜索、查看博客目录。</li>
-        <li><strong>个人信息不公开</strong>：登录用的邮箱等信息只用于登录和必要通知，不对外展示。</li>
+        <li><strong>无需账号</strong>：浏览、搜索、查看博客目录都匿名可用，博主也只用邮箱一次性链接证明身份。</li>
+        <li><strong>个人信息不公开</strong>：邮箱等信息只用于身份验证与必要邮件，不对外展示。</li>
       </ol>
     </section>
 
@@ -82,9 +82,7 @@ import { CONTACT_EMAIL } from '../lib/legal';
         <li><a href="/">文章信息流</a></li>
         <li><a href="/search">按标签浏览</a></li>
         <li><a href="/blogs">博客目录</a></li>
-        <li><a href="/submit">提交博客 / 入驻</a></li>
-        <li><a href="/login">博主登录 / 认领</a></li>
-        <li><a href="/account">管理我的博客</a></li>
+        <li><a href="/submit">提交博客 / 入驻 / 认领</a></li>
         <li><a href="/feedback">问题反馈</a></li>
       </ul>
     </section>
@@ -92,7 +90,7 @@ import { CONTACT_EMAIL } from '../lib/legal';
     <section aria-labelledby="about-contact">
       <h2 id="about-contact" class="section-title">联系</h2>
       <p class="about-body">
-        部分作者是被「系统订阅」收录的，事先并不知情。如果不想出现在这里，或希望删掉已抓取的文章，发一封邮件说明博客地址即可，不需要注册账号；遇到报错或收录问题，也可以直接走<a href="/feedback">问题反馈</a>。
+        部分作者是被「系统订阅」收录的，事先并不知情。如果不想出现在这里，或希望删掉已抓取的文章，发一封邮件说明博客地址即可，不需要注册或登录；遇到报错或收录问题，也可以直接走<a href="/feedback">问题反馈</a>。
       </p>
       <p class="about-body">邮件联系：<a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></p>
       <p class="about-body">

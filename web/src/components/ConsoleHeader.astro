@@ -45,14 +45,12 @@ const activePage = findConsolePage(pathname);
         <span class="console-title">博客漫游 · 管理后台</span>
         <span class="console-badge">内部工作台</span>
       </div>
-      {/* 会话区：未确认 / 非管理员时显示「仅管理员」；granted 后由
-          console.css 切换成当前账号 + 退出（账号名与退出逻辑由
-          ConsoleLayout 的脚本驱动，退出后当场落回 guest 说明页，
-          管理员不需要去前台完成账号操作）。 */}
-      <span class="console-scope">仅管理员</span>
+      {/* 令牌区：未确认时显示「邮箱令牌」；granted 后由 console.css 切换成
+          当前邮箱 + 清除令牌（由 ConsoleLayout 脚本驱动）。 */}
+      <span class="console-scope">邮箱令牌</span>
       <div class="console-session">
         <span class="console-account" data-console-account-name>管理员</span>
-        <button type="button" class="console-logout" data-console-logout>退出</button>
+        <button type="button" class="console-logout" data-console-logout>清除令牌</button>
       </div>
     </div>
 

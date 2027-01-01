@@ -57,16 +57,16 @@ func (r *Repository) ClearPendingFeed(ctx context.Context, id model.SourceID) er
 
 // OwnerOf 取已认领人（F-11：通知只发给认领人；无认领返回 found=false）。
 func (r *Repository) OwnerOf(ctx context.Context, id model.SourceID) (string, bool, error) {
-	var userID string
+	var ownerEmail string
 	err := r.db.Read().QueryRowContext(ctx,
-		`SELECT user_id FROM claims WHERE blog_id = ? AND status = 'claimed' LIMIT 1`, id).Scan(&userID)
+		`SELECT owner_email FROM claims WHERE blog_id = ? AND status = 'claimed' LIMIT 1`, id).Scan(&ownerEmail)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
 	if err != nil {
 		return "", false, fmt.Errorf("query owner of %s: %w", id, err)
 	}
-	return userID, true, nil
+	return ownerEmail, true, nil
 }
 
 // ListByStatus 按状态列源（后台异常源列表 / CLI list-abnormal）。

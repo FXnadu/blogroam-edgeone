@@ -16,9 +16,9 @@ import (
 )
 
 // createSubmission 用当下 checker 的规范化结果提交一条申请，返回 id 与状态。
-func createSubmission(t *testing.T, env *testEnv, caller *model.Principal, site, feed string) (string, string) {
+func createSubmission(t *testing.T, env *testEnv, caller *model.Identity, site, feed string) (string, string) {
 	t.Helper()
-	rec := doReq(env.handler, http.MethodPost, "/api/v1/submissions",
+	rec := doReq(env, http.MethodPost, "/api/v1/submissions",
 		`{"blog_name":"归属测试","site_url":"`+site+`","feed_url":"`+feed+`"}`, caller)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create submission = %d / %s", rec.Code, rec.Body.String())
@@ -50,7 +50,7 @@ func TestSubmissionOwnershipEndpoints(t *testing.T) {
 
 	// 未登录：两个端点都要 401，不给任何凭证信息。
 	for _, path := range []string{"/ownership", "/ownership/verify"} {
-		rec := doReq(env.handler, http.MethodPost, "/api/v1/submissions/s-any"+path, `{}`, nil)
+		rec := doReq(env, http.MethodPost, "/api/v1/submissions/s-any"+path, `{}`, nil)
 		if rec.Code != http.StatusUnauthorized {
 			t.Fatalf("未登录 %s = %d, want 401", path, rec.Code)
 		}
@@ -62,20 +62,20 @@ func TestSubmissionOwnershipEndpoints(t *testing.T) {
 	}
 
 	// 非法方式 → E-06-01，不签发凭证。
-	rec := doReq(env.handler, http.MethodPost, "/api/v1/submissions/"+id+"/ownership",
+	rec := doReq(env, http.MethodPost, "/api/v1/submissions/"+id+"/ownership",
 		`{"method":"dns_record"}`, p)
 	if rec.Code != http.StatusBadRequest || errCode(t, rec) != "E-06-01" {
 		t.Fatalf("非法验证方式 = %d / %s", rec.Code, rec.Body.String())
 	}
 
 	// 还没签发就来校验 → E-06-06（不接受「没有凭证也算通过」）。
-	rec = doReq(env.handler, http.MethodPost, "/api/v1/submissions/"+id+"/ownership/verify", `{}`, p)
+	rec = doReq(env, http.MethodPost, "/api/v1/submissions/"+id+"/ownership/verify", `{}`, p)
 	if rec.Code != http.StatusConflict || errCode(t, rec) != "E-06-06" {
 		t.Fatalf("未签发即校验 = %d / %s", rec.Code, rec.Body.String())
 	}
 
 	// 发起验证 → 200 + challenge。
-	rec = doReq(env.handler, http.MethodPost, "/api/v1/submissions/"+id+"/ownership",
+	rec = doReq(env, http.MethodPost, "/api/v1/submissions/"+id+"/ownership",
 		`{"method":"rss_challenge"}`, p)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("issue ownership = %d / %s", rec.Code, rec.Body.String())
@@ -87,7 +87,7 @@ func TestSubmissionOwnershipEndpoints(t *testing.T) {
 		t.Fatalf("签发响应不完整: %v", issued)
 	}
 	// 同方式重复发起幂等：刷新页面不换码。
-	rec = doReq(env.handler, http.MethodPost, "/api/v1/submissions/"+id+"/ownership",
+	rec = doReq(env, http.MethodPost, "/api/v1/submissions/"+id+"/ownership",
 		`{"method":"rss_challenge"}`, p)
 	var again map[string]any
 	_ = json.NewDecoder(rec.Body).Decode(&again)
@@ -96,7 +96,7 @@ func TestSubmissionOwnershipEndpoints(t *testing.T) {
 	}
 
 	// 凭证仅本人可见：管理员看详情 / 看队列都拿不到 challenge。
-	rec = doReq(env.handler, http.MethodGet, "/api/v1/submissions/"+id, "", p)
+	rec = doReq(env, http.MethodGet, "/api/v1/submissions/"+id, "", p)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("本人查看详情 = %d", rec.Code)
 	}
@@ -105,7 +105,7 @@ func TestSubmissionOwnershipEndpoints(t *testing.T) {
 	if mine["challenge"] != token {
 		t.Fatalf("本人详情应带 challenge: %v", mine["challenge"])
 	}
-	rec = doReq(env.handler, http.MethodGet, "/api/v1/submissions/"+id, "", admin)
+	rec = doReq(env, http.MethodGet, "/api/v1/submissions/"+id, "", admin)
 	var asAdmin map[string]any
 	_ = json.NewDecoder(rec.Body).Decode(&asAdmin)
 	if _, leaked := asAdmin["challenge"]; leaked {
@@ -113,7 +113,7 @@ func TestSubmissionOwnershipEndpoints(t *testing.T) {
 	}
 
 	// 别人的申请：既不能发起也不能校验。
-	rec = doReq(env.handler, http.MethodPost, "/api/v1/submissions/"+id+"/ownership/verify",
+	rec = doReq(env, http.MethodPost, "/api/v1/submissions/"+id+"/ownership/verify",
 		`{}`, who("u2", "blogger"))
 	if rec.Code != http.StatusForbidden || errCode(t, rec) != "E-06-04" {
 		t.Fatalf("越权校验 = %d / %s", rec.Code, rec.Body.String())
@@ -121,7 +121,7 @@ func TestSubmissionOwnershipEndpoints(t *testing.T) {
 
 	// 服务端抓取未命中 → 不放行，状态保持待验证。
 	env.verifier.hit = false
-	rec = doReq(env.handler, http.MethodPost, "/api/v1/submissions/"+id+"/ownership/verify",
+	rec = doReq(env, http.MethodPost, "/api/v1/submissions/"+id+"/ownership/verify",
 		`{"verified":true}`, p) // 请求里的自述一律不消费
 	if rec.Code != http.StatusOK {
 		t.Fatalf("未命中校验 = %d / %s", rec.Code, rec.Body.String())
@@ -137,7 +137,7 @@ func TestSubmissionOwnershipEndpoints(t *testing.T) {
 
 	// 抓取失败 → E-06-14，与「未命中」区分，前端可提示稍后重试。
 	env.verifier.err = errors.New("dial timeout")
-	rec = doReq(env.handler, http.MethodPost, "/api/v1/submissions/"+id+"/ownership/verify", `{}`, p)
+	rec = doReq(env, http.MethodPost, "/api/v1/submissions/"+id+"/ownership/verify", `{}`, p)
 	if rec.Code != http.StatusBadRequest || errCode(t, rec) != "E-06-14" {
 		t.Fatalf("抓取失败 = %d / %s", rec.Code, rec.Body.String())
 	}
@@ -145,7 +145,7 @@ func TestSubmissionOwnershipEndpoints(t *testing.T) {
 
 	// 命中 → 入人工队列，并带上验证时间。
 	env.verifier.hit = true
-	rec = doReq(env.handler, http.MethodPost, "/api/v1/submissions/"+id+"/ownership/verify", `{}`, p)
+	rec = doReq(env, http.MethodPost, "/api/v1/submissions/"+id+"/ownership/verify", `{}`, p)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("命中校验 = %d / %s", rec.Code, rec.Body.String())
 	}
@@ -159,13 +159,13 @@ func TestSubmissionOwnershipEndpoints(t *testing.T) {
 	}
 
 	// 已入队不能再校验（幂等护栏）。
-	rec = doReq(env.handler, http.MethodPost, "/api/v1/submissions/"+id+"/ownership/verify", `{}`, p)
+	rec = doReq(env, http.MethodPost, "/api/v1/submissions/"+id+"/ownership/verify", `{}`, p)
 	if rec.Code != http.StatusConflict || errCode(t, rec) != "E-06-06" {
 		t.Fatalf("入队后重复校验 = %d / %s", rec.Code, rec.Body.String())
 	}
 
 	// 队列里出现，且仍不下发凭证。
-	rec = doReq(env.handler, http.MethodGet, "/api/v1/admin/queues?type=submission", "", admin)
+	rec = doReq(env, http.MethodGet, "/api/v1/admin/queues?type=submission", "", admin)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("管理员队列 = %d", rec.Code)
 	}
@@ -190,7 +190,7 @@ func TestSubmissionOwnershipEndpoints(t *testing.T) {
 	}
 
 	// 通过审核后，claims 复用申请人真实放置的凭证（F-05 复查据此比对）。
-	rec = doReq(env.handler, http.MethodPost, "/api/v1/admin/submissions/"+id+"/decide",
+	rec = doReq(env, http.MethodPost, "/api/v1/admin/submissions/"+id+"/decide",
 		`{"approve":true}`, admin)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("approve = %d / %s", rec.Code, rec.Body.String())
@@ -217,7 +217,7 @@ func TestSubmissionApproveBlockedUntilOwnershipVerified(t *testing.T) {
 
 	id, _ := createSubmission(t, env, p, "https://blocked.invalid/", feed)
 
-	rec := doReq(env.handler, http.MethodGet, "/api/v1/admin/queues?type=submission", "", admin)
+	rec := doReq(env, http.MethodGet, "/api/v1/admin/queues?type=submission", "", admin)
 	var page struct {
 		Items []map[string]any `json:"items"`
 	}
@@ -228,13 +228,13 @@ func TestSubmissionApproveBlockedUntilOwnershipVerified(t *testing.T) {
 		}
 	}
 
-	rec = doReq(env.handler, http.MethodPost, "/api/v1/admin/submissions/"+id+"/decide",
+	rec = doReq(env, http.MethodPost, "/api/v1/admin/submissions/"+id+"/decide",
 		`{"approve":true}`, admin)
 	if rec.Code != http.StatusConflict || errCode(t, rec) != "E-06-13" {
 		t.Fatalf("未验归属即通过 = %d / %s, want 409 E-06-13", rec.Code, rec.Body.String())
 	}
 	// 拒绝不需要先验归属：垃圾申请可以直接驳回。
-	rec = doReq(env.handler, http.MethodPost, "/api/v1/admin/submissions/"+id+"/decide",
+	rec = doReq(env, http.MethodPost, "/api/v1/admin/submissions/"+id+"/decide",
 		`{"approve":false,"reason":"资料不全"}`, admin)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("未验归属直接拒绝 = %d / %s", rec.Code, rec.Body.String())
@@ -246,7 +246,7 @@ func TestSubmissionRejectsCrossDomainFeed(t *testing.T) {
 	env := newTestEnv(t)
 	p := who("u1", "blogger")
 
-	rec := doReq(env.handler, http.MethodPost, "/api/v1/submissions",
+	rec := doReq(env, http.MethodPost, "/api/v1/submissions",
 		`{"blog_name":"跨域","site_url":"https://famous.example.com/","feed_url":"https://attacker.other.com/feed.xml"}`, p)
 	if rec.Code != http.StatusBadRequest || errCode(t, rec) != "E-06-12" {
 		t.Fatalf("跨域提交 = %d / %s, want 400 E-06-12", rec.Code, rec.Body.String())
@@ -256,7 +256,7 @@ func TestSubmissionRejectsCrossDomainFeed(t *testing.T) {
 	if _, status := createSubmission(t, env, p, "https://blog.sub.invalid/", "https://blog.sub.invalid/feed.xml"); status != "pending_ownership" {
 		t.Fatalf("同域子站提交 status = %s", status)
 	}
-	rec = doReq(env.handler, http.MethodPost, "/api/v1/submissions",
+	rec = doReq(env, http.MethodPost, "/api/v1/submissions",
 		`{"blog_name":"仿冒前缀","site_url":"https://famous.example.com/","feed_url":"https://famous.example.com.attacker.other/feed.xml"}`, p)
 	if rec.Code != http.StatusBadRequest || errCode(t, rec) != "E-06-12" {
 		t.Fatalf("后缀仿冒 = %d / %s, want 400 E-06-12", rec.Code, rec.Body.String())
@@ -271,7 +271,7 @@ func TestSubmissionOwnershipInvalidatedByURLEdit(t *testing.T) {
 	normalizedTo(env, feed)
 
 	id, _ := createSubmission(t, env, p, "https://edit.invalid/", feed)
-	rec := doReq(env.handler, http.MethodPost, "/api/v1/submissions/"+id+"/ownership",
+	rec := doReq(env, http.MethodPost, "/api/v1/submissions/"+id+"/ownership",
 		`{"method":"rss_challenge"}`, p)
 	var issued map[string]any
 	_ = json.NewDecoder(rec.Body).Decode(&issued)
@@ -279,13 +279,13 @@ func TestSubmissionOwnershipInvalidatedByURLEdit(t *testing.T) {
 		t.Fatalf("签发失败: %v", issued)
 	}
 	env.verifier.hit = true
-	if rec = doReq(env.handler, http.MethodPost, "/api/v1/submissions/"+id+"/ownership/verify", `{}`, p); rec.Code != http.StatusOK {
+	if rec = doReq(env, http.MethodPost, "/api/v1/submissions/"+id+"/ownership/verify", `{}`, p); rec.Code != http.StatusOK {
 		t.Fatalf("首次校验 = %d / %s", rec.Code, rec.Body.String())
 	}
 
 	// 入队后改 Feed：PATCH 只放行 draft / pending_ownership / rejected，
 	// 因此这里先把状态退回待验证（重提）再改地址。
-	rec = doReq(env.handler, http.MethodPatch, "/api/v1/submissions/"+id,
+	rec = doReq(env, http.MethodPatch, "/api/v1/submissions/"+id,
 		`{"feed_url":"https://edit.invalid/atom.xml"}`, p)
 	if rec.Code != http.StatusConflict || errCode(t, rec) != "E-06-06" {
 		t.Fatalf("已入队申请不得再改: %d / %s", rec.Code, rec.Body.String())
@@ -298,13 +298,13 @@ func TestSubmissionOwnershipInvalidatedByURLEdit(t *testing.T) {
 	if status != "pending_ownership" {
 		t.Fatalf("第二条申请 status = %s", status)
 	}
-	rec = doReq(env.handler, http.MethodPost, "/api/v1/submissions/"+id2+"/ownership",
+	rec = doReq(env, http.MethodPost, "/api/v1/submissions/"+id2+"/ownership",
 		`{"method":"meta_tag"}`, p)
 	_ = json.NewDecoder(rec.Body).Decode(&issued)
 	if issued["challenge"] == "" {
 		t.Fatalf("第二条签发失败: %v", issued)
 	}
-	rec = doReq(env.handler, http.MethodPatch, "/api/v1/submissions/"+id2,
+	rec = doReq(env, http.MethodPatch, "/api/v1/submissions/"+id2,
 		`{"feed_url":"https://edit2.invalid/atom.xml"}`, p)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("待验证归属时可改地址 = %d / %s", rec.Code, rec.Body.String())
@@ -315,7 +315,7 @@ func TestSubmissionOwnershipInvalidatedByURLEdit(t *testing.T) {
 		t.Fatalf("改 Feed 后旧凭证应作废: %v", patched)
 	}
 	// 凭证已清空，直接校验按「还没发起」处理，不能拿旧位置的命中放行。
-	rec = doReq(env.handler, http.MethodPost, "/api/v1/submissions/"+id2+"/ownership/verify", `{}`, p)
+	rec = doReq(env, http.MethodPost, "/api/v1/submissions/"+id2+"/ownership/verify", `{}`, p)
 	if rec.Code != http.StatusConflict || errCode(t, rec) != "E-06-06" {
 		t.Fatalf("作废后校验 = %d / %s, want 409 E-06-06", rec.Code, rec.Body.String())
 	}

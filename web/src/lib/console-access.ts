@@ -1,45 +1,37 @@
 /**
- * 管理后台的入口身份判定（唯一一次会话探测）
+ * 管理后台的入口身份判定（v0.3 邮箱一次性令牌）
  * ---------------------------------------------------------------------------
- * 站点是 Astro 静态构建（无 adapter），构建期读不到 HttpOnly cookie 会话，
- * 登录态只能由客户端 GET /api/v1/auth/me 确认。因此后台把「谁能看到后台」
- * 收敛成这一处，输出五种明确状态：
+ * 站点是 Astro 静态构建，读不到 localStorage（v0.3 也不再有会话）。
+ * 管理员通过邮件里的 ?token=... 进入 /admin，本模块把令牌换取后台访问凭证
+ * 并存入 localStorage；后续每个写请求都带 X-Email-Token，服务端校验
+ * purpose=admin + ADMIN_EMAILS 白名单。
  *
+ * 输出三种明确状态：
  *   checking     首帧，尚未确认（由 ConsoleLayout 的 is:inline 脚本同步写入）
- *   granted      role=admin 且会话为 console 作用域，显示后台内容
- *   guest        未登录 / 会话失效，显示「这是管理后台」说明页
- *   forbidden    已登录但不是管理员，或会话缺少 console 作用域，显示说明页
- *   unavailable  身份服务异常，显示「暂时无法核验权限」+ 重试
+ *   granted      本地持有 admin 令牌，显示后台内容
+ *   guest        尚未取得令牌，显示「发送管理员邮件」说明页
+ *   unavailable  换取令牌时服务异常，显示可重试说明页
  *
- * 为什么缓存挂在 document 上：Astro 会把布局与各个 island 的 <script> 打成
- * 独立 bundle，模块级变量不保证跨 bundle 共享；document 是同一页面内唯一可靠
- * 的共享点。一次 in-flight Promise 让布局与 AdminIsland 复用同一份
- * 结果，既避免重复请求，也避免两处拿到互相矛盾的登录态。
- *
- * 安全边界：这只是**展示层门控**，不是权限控制。所有 /api/v1/admin/* 端点
- * 在服务端 requireAdmin 同时校验 role=admin 与 scope=console（X-04 / F-08），
- * 即便前端被绕过也拿不到数据。islands 里原有的 401/403 处理仍保留，作为
- * 会话中途失效的二次防线。
- *
- * 前台不使用本模块；后台也不引用 lib/mobile-session.ts（那是移动端独立层的
- * 内部探针，可随该层整体移除）。两套布局互不依赖。
+ * 安全边界：这只是展示层门控，不是权限控制。所有 /api/v1/admin/* 端点
+ * 在服务端 requireAdmin 校验 purpose=admin + 邮箱白名单（X-04）；401 时
+ * identity.ts 会清令牌并广播 IDENTITY_EXPIRED_EVENT，布局随即落回 guest。
  */
-import { me, type Me } from './auth.ts';
+import {
+  exchangeAdminToken,
+  getAdminToken,
+  getEmail,
+  clearTokens,
+  IDENTITY_EXPIRED_EVENT,
+} from './identity.ts';
 
-export type ConsoleAccessState =
-  | 'checking'
-  | 'granted'
-  | 'guest'
-  | 'forbidden'
-  | 'unavailable';
+export type ConsoleAccessState = 'checking' | 'granted' | 'guest' | 'unavailable';
 
 export interface ConsoleAccess {
   state: ConsoleAccessState;
-  /** granted / forbidden 时是已登录账号；guest / unavailable 为 null。 */
-  user: Me | null;
+  /** granted 时是本地记录的管理员邮箱（仅展示，不作权限依据）。 */
+  email: string | null;
 }
 
-/** 布局与 island 若需要订阅状态变化，监听这个事件（detail 为 ConsoleAccess）。 */
 export const CONSOLE_ACCESS_EVENT = 'blogroam:console-access';
 
 const CACHE_KEY = '__blogRoamConsoleAccess';
@@ -62,32 +54,28 @@ function publish(result: ConsoleAccess): ConsoleAccess {
   return result;
 }
 
-/**
- * 取本页唯一的身份判定结果。谁先调用谁发起请求，后调用者复用同一个 Promise，
- * 与布局 / island 脚本的执行先后无关。
- */
+/** 取本页唯一的身份判定结果；布局与 island 共享同一个 in-flight Promise。 */
 export function resolveConsoleAccess(): Promise<ConsoleAccess> {
   const doc = document as ConsoleDocument;
   if (!doc[CACHE_KEY]) {
     doc[CACHE_KEY] = (async (): Promise<ConsoleAccess> => {
-      // 预览模式不伪造用户对象：只放行展示，island 自己用 mock 数据。
-      if (isPreview()) return publish({ state: 'granted', user: null });
+      if (isPreview()) return publish({ state: 'granted', email: null });
 
-      let user: Me | null;
-      try {
-        user = await me();
-      } catch {
-        // 网络异常 / 5xx：与权限问题区分开，给可重试的说明页，不猜身份。
-        return publish({ state: 'unavailable', user: null });
+      const urlToken = new URLSearchParams(window.location.search).get('token');
+      if (urlToken) {
+        try {
+          const data = await exchangeAdminToken(urlToken);
+          return publish({ state: 'granted', email: data.email });
+        } catch {
+          // 令牌失效 / 已用 / 过期：落回 guest 说明页，不猜身份。
+          return publish({ state: 'guest', email: null });
+        }
       }
 
-      if (!user) return publish({ state: 'guest', user: null });
-      // 与服务端 requireAdmin 同口径：role 不再是唯一依据，前台签发的会话
-      // （scope=reader）即便角色是 admin 也不放行后台。
-      if (user.role !== 'admin' || user.scope !== 'console') {
-        return publish({ state: 'forbidden', user });
+      if (getAdminToken()) {
+        return publish({ state: 'granted', email: getEmail() });
       }
-      return publish({ state: 'granted', user });
+      return publish({ state: 'guest', email: null });
     })();
   }
   return doc[CACHE_KEY]!;
@@ -98,4 +86,17 @@ export function retryConsoleAccess(): Promise<ConsoleAccess> {
   delete (document as ConsoleDocument)[CACHE_KEY];
   document.documentElement.dataset.consoleAccess = 'checking';
   return resolveConsoleAccess();
+}
+
+/** 清除本地令牌并重新核验（后台「清除令牌」按钮 / 401 事件）。 */
+export function revokeConsoleAccess(): Promise<ConsoleAccess> {
+  clearTokens();
+  return retryConsoleAccess();
+}
+
+/** 监听写操作 401：令牌失效时立刻从 granted 切回 guest 说明页。 */
+export function watchIdentityExpiry(): void {
+  document.addEventListener(IDENTITY_EXPIRED_EVENT, () => {
+    void revokeConsoleAccess();
+  });
 }

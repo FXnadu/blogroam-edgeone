@@ -90,6 +90,11 @@ const (
 	msgFeedbackPageURLTooLong   = "页面地址过长（上限 500 字符）"       // E-15-04
 	msgFeedbackUnavailable      = "反馈服务暂不可用，请直接邮件联系"        // E-15-05
 
+	// E-16xx 邮件提交入驻（免注册第二种方式）
+	msgEmailApplyContentEmpty   = "请填写申请内容"             // E-16-01
+	msgEmailApplyContentTooLong = "申请内容过长，请精简后重试"       // E-16-02
+	msgEmailApplyUnavailable  = "申请暂无法提交，请稍后再试"       // E-16-03
+
 	// E-90xx 横切（X-03 §2）
 	msgInternalError      = "服务内部错误，请稍后重试"             // E-90-02
 	msgNotImplemented     = "端点尚未实现：契约见 X-01，本响应为骨架占位" // E-90-01

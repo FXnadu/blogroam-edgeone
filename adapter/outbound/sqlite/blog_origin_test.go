@@ -54,7 +54,7 @@ func TestBlogOriginWritePaths(t *testing.T) {
 	seedUser(t, db, "applicant")
 	ss := NewSubmissionStore(db)
 	x := &submission.Submission{
-		ID: "apply-1", UserID: "applicant", BlogName: "我自己申请的",
+		ID: "apply-1", OwnerEmail: "applicant", BlogName: "我自己申请的",
 		SiteURL: "https://applicant.invalid/", FeedURL: "https://applicant.invalid/feed.xml",
 		Status: submission.StatusPendingReview, CreatedAt: now,
 	}
@@ -105,7 +105,11 @@ func TestBlogOriginBackfillOnUpgrade(t *testing.T) {
 	if _, err := db.MigrateDown(ctx, dir, 11); err != nil {
 		t.Fatalf("down to 11: %v", err)
 	}
-	seedUser(t, db, "legacy-owner")
+	// 回滚到 0011 时 submissions.user_id 有 FK 到 users，显式补一行。
+	if _, err := db.Write().Exec(`INSERT INTO users (id, email, display_name, role, status, created_at)
+		VALUES ('legacy-owner', 'legacy@example.com', 'Legacy', 'blogger', 'active', 1)`); err != nil {
+		t.Fatalf("seed legacy user: %v", err)
+	}
 	if _, err := db.Write().Exec(`
 INSERT INTO submissions (id, user_id, blog_name, site_url, feed_url, status, created_at)
 VALUES ('legacy-sub', 'legacy-owner', '存量申请', 'https://legacy.invalid/',

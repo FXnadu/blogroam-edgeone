@@ -3,7 +3,6 @@ package mail
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -17,17 +16,6 @@ import (
 	applog "blogroam/platform/log"
 )
 
-// EmailResolver 把 user:<id> 收件人解析成邮箱地址（F-11 §4「发送时按前缀
-// 解析」）。sqlite.AccountStore 结构性满足（EmailOf）；nil 时 user: 收件人
-// 一律跳过邮件（站内提示照常，E-11-01 的对偶）。
-type EmailResolver interface {
-	EmailOf(ctx context.Context, userID string) (string, bool, error)
-}
-
-// ErrSkipNoEmail 表示收件人没有可用邮箱（纯 GitHub 账号 / 未装配 resolver）。
-// Send 对它返回 nil：站内提示已落库，worker 置 sent 即可，不重试。
-var ErrSkipNoEmail = errors.New("mail: recipient has no email (inbox only)")
-
 // SmtpOptions 是 SMTP 发信器的构造参数（Q-09 落地；凭据经 X-05 环境注入，
 // secret 不硬编码不进 Git，X-04 S-07）。
 type SmtpOptions struct {
@@ -37,10 +25,9 @@ type SmtpOptions struct {
 	Password string
 	From     string // 空 = Username（多数服务商要求 From 与账号一致）
 	FromName string // 发件人显示名；空则不带名字
-	// MagicLinkTTL 用于登录邮件文案里的有效期说明，与 F-04 签发 TTL 同源。
-	MagicLinkTTL time.Duration
-	Resolver     EmailResolver
-	Logger       *slog.Logger
+	// EmailTokenTTL 用于一次性令牌邮件文案里的有效期说明，与签发 TTL 同源。
+	EmailTokenTTL time.Duration
+	Logger        *slog.Logger
 }
 
 // SmtpNotifier 是 port.Notifier 的 SMTP 实现（wneessen/go-mail，选型 2.5）。
@@ -51,7 +38,6 @@ type SmtpNotifier struct {
 	from     string
 	fromName string
 	ttl      time.Duration
-	resolver EmailResolver
 	log      *slog.Logger
 }
 
@@ -88,7 +74,7 @@ func NewSmtpNotifier(opts SmtpOptions) (*SmtpNotifier, error) {
 		log = slog.Default()
 	}
 	return &SmtpNotifier{client: client, from: from, fromName: opts.FromName,
-		ttl: opts.MagicLinkTTL, resolver: opts.Resolver, log: log}, nil
+		ttl: opts.EmailTokenTTL, log: log}, nil
 }
 
 // Send 渲染并发送一封纯文本邮件。日志只记 outbox_id / kind，不记收件人
@@ -98,9 +84,6 @@ func (n *SmtpNotifier) Send(ctx context.Context, m *model.OutboxMessage) error {
 		return fmt.Errorf("mail: send nil message")
 	}
 	to, err := n.address(ctx, m)
-	if errors.Is(err, ErrSkipNoEmail) {
-		return nil // 站内提示照常，邮件侧无事可做
-	}
 	if err != nil {
 		return err
 	}
@@ -129,43 +112,21 @@ func (n *SmtpNotifier) Send(ctx context.Context, m *model.OutboxMessage) error {
 	return nil
 }
 
-// address 解析收件人地址：email:<addr> 直取（校验含 @）；user:<id> 经
-// EmailResolver 查 users.email。纯 GitHub 账号没有邮箱，返回 ErrSkipNoEmail。
-func (n *SmtpNotifier) address(ctx context.Context, m *model.OutboxMessage) (string, error) {
+// address 解析收件人地址：v0.3 去账号后只接受 email:<addr>（校验含 @）；
+// user:<id> 随账号表一并作废，不再有站内收件人。
+func (n *SmtpNotifier) address(_ context.Context, m *model.OutboxMessage) (string, error) {
 	if addr, ok := strings.CutPrefix(m.Recipient, "email:"); ok {
 		if !strings.Contains(addr, "@") {
 			return "", fmt.Errorf("mail: invalid recipient %s", maskRecipient(m.Recipient))
 		}
 		return addr, nil
 	}
-	id, ok := strings.CutPrefix(m.Recipient, "user:")
-	if !ok {
-		return "", fmt.Errorf("mail: unsupported recipient %s", maskRecipient(m.Recipient))
-	}
-	log := n.log
-	if log == nil {
-		log = slog.Default() // 与 worker.send 同口径
-	}
-	if n.resolver == nil {
-		log.Warn("mail_smtp_skip_no_resolver", "feature", "F-11",
-			"outbox_id", m.ID, "kind", string(m.Kind))
-		return "", ErrSkipNoEmail
-	}
-	email, found, err := n.resolver.EmailOf(ctx, id)
-	if err != nil {
-		return "", fmt.Errorf("mail: resolve user email: %w", err)
-	}
-	if !found {
-		log.Warn("mail_smtp_skip_no_email", "feature", "F-11",
-			"outbox_id", m.ID, "kind", string(m.Kind))
-		return "", ErrSkipNoEmail
-	}
-	return email, nil
+	return "", fmt.Errorf("mail: unsupported recipient %s", maskRecipient(m.Recipient))
 }
 
 // renderMessage 按 kind 渲染纯文本邮件。模板变量来自 payload（X-02：payload
-// 不含 token 明文——magic_link **绑定**凭证的 link 是 F-11 §3 登记的唯一例外；
-// 登录凭证只含派生 code，F-04 v0.5）。
+// 不含 token 明文——一次性令牌邮件的 link 是 F-11 §3 登记的例外，subject
+// 不含 token / 邮箱 / 用户自填文本）。
 // 不可渲染的 payload 返回错误，worker 按退避重试并最终留痕（E-11-07）。
 func renderMessage(m *model.OutboxMessage, ttl time.Duration) (subject, body string, err error) {
 	vars := map[string]any{}
@@ -180,60 +141,6 @@ func renderMessage(m *model.OutboxMessage, ttl time.Duration) (subject, body str
 		minutes = 15
 	}
 	switch m.Kind {
-	case model.OutboxKindMagicLink:
-		link, code, redirect := str("link"), str("code"), str("redirect_to")
-		switch {
-		case link != "" && strings.Contains(redirect, "/account/bind/email_change/"):
-			// F-04 v0.11 换绑：覆盖已有邮箱，文案必须与「补绑第二种身份」区分。
-			subject = "博客漫游 · 确认更换邮箱（" + strconv.Itoa(minutes) + " 分钟内有效）"
-			body = fmt.Sprintf(`你收到这封邮件，是因为有人在「博客漫游」账号设置里申请把这个账号的登录邮箱更换为当前地址。
-
-点击下方链接完成更换：
-
-%s
-
-· 链接 %d 分钟内有效，且只能使用一次；必须在与申请时相同的登录状态下点击
-· 若不是你本人操作，忽略这封邮件即可，原邮箱仍然有效
-
-—— 博客漫游 BlogRoam`, link, minutes)
-		case link != "":
-			// 绑定凭证（F-04 v0.5：链接仅剩「GitHub 账号绑定邮箱」场景）。
-			subject = "博客漫游 · 确认绑定邮箱（" + strconv.Itoa(minutes) + " 分钟内有效）"
-			body = fmt.Sprintf(`你收到这封邮件，是因为有人在「博客漫游」用 GitHub 账号登录后，申请把这个邮箱绑定为第二种登录方式。
-
-点击下方链接完成绑定：
-
-%s
-
-· 链接 %d 分钟内有效，且只能使用一次；必须在与申请时相同的登录状态下点击
-· 若不是你本人操作，忽略这封邮件即可，不会有任何变更
-
-—— 博客漫游 BlogRoam`, link, minutes)
-		case code != "" && strings.HasSuffix(redirect, "change=email"):
-			// F-04 v0.11 换绑：无密码账号的旧身份证明，文案不写成「登录请求」。
-			subject = "博客漫游 · 更换邮箱验证码（" + strconv.Itoa(minutes) + " 分钟内有效）"
-			body = fmt.Sprintf(`你收到这封邮件，是因为有人在「博客漫游」账号设置里申请更换登录邮箱。
-
-验证码：%s
-
-· 验证码 %d 分钟内有效，且只能使用一次
-· 若不是你本人操作，忽略这封邮件即可，邮箱不会有任何变更
-
-—— 博客漫游 BlogRoam`, code, minutes)
-		case code != "":
-			// 登录凭证（v0.5 起验证码是唯一邮箱登录方式，邮件不含链接）。
-			subject = "博客漫游 · 登录验证码（" + strconv.Itoa(minutes) + " 分钟内有效）"
-			body = fmt.Sprintf(`你收到这封邮件，是因为有人在「博客漫游」用这个邮箱申请登录。
-
-登录验证码：%s
-
-· 验证码 %d 分钟内有效，且只能使用一次
-· 若不是你本人操作，忽略这封邮件即可，不会有任何变更
-
-—— 博客漫游 BlogRoam`, code, minutes)
-		default:
-			return "", "", fmt.Errorf("mail: magic_link payload missing link/code")
-		}
 	case model.OutboxKindClaimResult:
 		subject = "博客漫游 · 博客认领审核结果"
 		body = "你的博客认领申请" + verdictOf(vars) + "。\n" +
@@ -251,7 +158,7 @@ func renderMessage(m *model.OutboxMessage, ttl time.Duration) (subject, body str
 Feed：%s
 原因：%s
 
-恢复后会自动重新抓取，无需处理；若 feed 地址已变更，请登录后在账号页更新。
+恢复后会自动重新抓取，无需处理；若 feed 地址已变更，请通过博客编辑链接更新。
 
 —— 博客漫游 BlogRoam`, str("blog_name"), str("feed_url"), str("reason"))
 	case model.OutboxKindSourceRecovered:
@@ -286,6 +193,60 @@ Feed：%s
 			str("feedback_id"), str("category_label"), formatBeijing(vars["created_at"]),
 			orPlaceholder(str("page_url"), "未填"),
 			orPlaceholder(str("contact"), "未留（匿名反馈）"),
+			str("content"), orPlaceholder(str("user_agent"), "未知"))
+	case model.OutboxKindEmailVerify, model.OutboxKindEditLink:
+		// v0.3 邮箱一次性令牌：payload 的 link 含明文 token，是 F-11 §3
+		// 「绑定凭证 link」同类登记例外；subject 只放固定文案，不含 token、
+		// 不含邮箱、不含用户自填文本（X-04 S-06）。
+		link := str("link")
+		if link == "" {
+			return "", "", fmt.Errorf("mail: %s payload missing link", m.Kind)
+		}
+		if m.Kind == model.OutboxKindEmailVerify {
+			subject = "博客漫游 · 邮箱验证链接（" + strconv.Itoa(minutes) + " 分钟内有效）"
+			body = fmt.Sprintf(`你收到这封邮件，是因为有人在「博客漫游」用这个邮箱申请验证身份。
+
+点击下方链接继续：
+
+%s
+
+· 链接 %d 分钟内有效，且只能使用一次
+· 若不是你本人操作，忽略这封邮件即可，不会有任何变更
+
+—— 博客漫游 BlogRoam`, link, minutes)
+		} else {
+			subject = "博客漫游 · 博客编辑链接（" + strconv.Itoa(minutes) + " 分钟内有效）"
+			body = fmt.Sprintf(`你收到这封邮件，是因为有人在「博客漫游」申请管理这个邮箱名下的博客。
+
+点击下方链接进入编辑：
+
+%s
+
+· 链接 %d 分钟内有效，且只能使用一次，且只能操作链接绑定的那一个博客
+· 若不是你本人操作，忽略这封邮件即可
+
+—— 博客漫游 BlogRoam`, link, minutes)
+		}
+	case model.OutboxKindEmailApply:
+		// 邮件提交入驻：方向与 bug_report 相同（访客 → 站方邮箱）。
+		// subject 只放服务端生成的编号，用户文本一律不进头部（X-04 S-06）。
+		// 正文是用户在页面大文本框里写的原文，后端不解析、不改写。
+		subject = "博客漫游 · 博客入驻申请 · #" + str("application_id")
+		body = fmt.Sprintf(`你收到这封邮件，是因为有人在「博客漫游」通过邮件提交了博客入驻申请。
+
+编号：%s
+提交时间：%s
+
+申请原文：
+%s
+
+浏览器：%s
+
+下一步：从原文中核对联系邮箱、博客名称、站点地址与 Feed 地址，按既有归属验证流程引导申请人，通过后收录。
+回信时请带上上面的编号，方便对上这条申请。
+
+—— 博客漫游 BlogRoam`,
+			str("application_id"), formatBeijing(vars["created_at"]),
 			str("content"), orPlaceholder(str("user_agent"), "未知"))
 	default:
 		return "", "", fmt.Errorf("mail: unsupported outbox kind: %s", m.Kind)

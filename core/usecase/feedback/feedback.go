@@ -33,7 +33,7 @@ import (
 const (
 	CategoryBug     = "bug"     // 功能异常：报错、打不开、数据不对
 	CategoryContent = "content" // 文章收录问题
-	CategoryAccount = "account" // 账号、登录、隐私与下架
+	CategoryAccount = "account" // 邮箱令牌、认领、隐私与下架
 	CategoryOther   = "other"   // 其他
 )
 
@@ -41,7 +41,7 @@ const (
 var categoryLabels = map[string]string{
 	CategoryBug:     "功能异常",
 	CategoryContent: "文章收录",
-	CategoryAccount: "账号与登录",
+	CategoryAccount: "邮箱令牌与认领",
 	CategoryOther:   "其他",
 }
 

@@ -58,22 +58,20 @@ func queryPlanDetail(t *testing.T, db *DB, q string) string {
 	return out
 }
 
-// 迁移 0017 的四条索引必须被目标查询实际选中——只断言 sqlite_master 里有名字
+// 热路径索引必须被目标查询实际选中——只断言 sqlite_master 里有名字
 // 证明不了 planner 会用，所以这里直接跑 EXPLAIN QUERY PLAN 验真实计划。
-// 谓词与 ORDER BY 逐字抄自各 Store 的 SQL，避免测试与实现漂移。
+// v0.3 后 magic_links / notifications 表已删（迁移 0022），改为验证存活表的索引
+// （claims / submissions / email_tokens）。谓词与 ORDER BY 抄自各 Store 的 SQL。
 func TestMigrate0017HotPathIndexesUsed(t *testing.T) {
 	db, _ := openTestDB(t)
 	ctx := context.Background()
-	seedUser(t, db, "u1")
-	seedUser(t, db, "other") // 对照组行的外键目标，同时给 planner 区分度
 	base := clk.t.Unix()
 
 	// 每个谓词播 60 行、其中 40 行属于被查键，让 planner 有区分度。
-	// claims 一列博客只允许一个 claimed（C-09 部分唯一索引），故逐行配一篇博客。
 	for i := range 60 {
-		email, uid, at := "other@example.com", "other", base-int64(i)
+		email, at := "other@example.com", base-int64(i)
 		if i < 40 {
-			email, uid = "a@example.com", "u1"
+			email = "a@example.com"
 		}
 		blogID := fmt.Sprintf("b%d", i)
 		if _, err := db.Write().ExecContext(ctx, `
@@ -84,49 +82,37 @@ VALUES (?, ?, ?, ?, 'normal', ?)`,
 			t.Fatalf("seed blog %s: %v", blogID, err)
 		}
 		if _, err := db.Write().ExecContext(ctx, `
-INSERT INTO magic_links (id, token_hash, email, redirect_to, created_at, expires_at)
-VALUES (?, ?, ?, '/', ?, ?)`,
-			fmt.Sprintf("ml%d", i), fmt.Sprintf("h%d", i), email, at, at+900); err != nil {
-			t.Fatalf("seed magic_links %d: %v", i, err)
-		}
-		if _, err := db.Write().ExecContext(ctx, `
-INSERT INTO notifications (id, user_id, kind, payload, created_at)
-VALUES (?, ?, 'claim_result', '{}', ?)`,
-			fmt.Sprintf("n%d", i), uid, at); err != nil {
-			t.Fatalf("seed notifications %d: %v", i, err)
-		}
-		if _, err := db.Write().ExecContext(ctx, `
-INSERT INTO claims (id, blog_id, user_id, method, challenge, status, verified_at, created_at)
+INSERT INTO claims (id, blog_id, owner_email, method, challenge, status, verified_at, created_at)
 VALUES (?, ?, ?, 'meta_tag', ?, 'claimed', ?, ?)`,
-			fmt.Sprintf("c%d", i), blogID, uid, fmt.Sprintf("ch-%d", i), at, at); err != nil {
+			fmt.Sprintf("c%d", i), blogID, email, fmt.Sprintf("ch-%d", i), at, at); err != nil {
 			t.Fatalf("seed claims %d: %v", i, err)
 		}
 		if _, err := db.Write().ExecContext(ctx, `
-INSERT INTO submissions (id, user_id, blog_name, site_url, feed_url, status, created_at)
+INSERT INTO submissions (id, owner_email, blog_name, site_url, feed_url, status, created_at)
 VALUES (?, ?, '名', ?, ?, 'approved', ?)`,
-			fmt.Sprintf("s%d", i), uid,
+			fmt.Sprintf("s%d", i), email,
 			fmt.Sprintf("https://s%d.invalid/", i), fmt.Sprintf("https://s%d.invalid/feed", i), at); err != nil {
 			t.Fatalf("seed submissions %d: %v", i, err)
+		}
+		if _, err := db.Write().ExecContext(ctx, `
+INSERT INTO email_tokens (id, token_hash, email, purpose, created_at, expires_at)
+VALUES (?, ?, ?, 'edit_blog', ?, ?)`,
+			fmt.Sprintf("e%d", i), fmt.Sprintf("eh%d", i), email, at, at+900); err != nil {
+			t.Fatalf("seed email_tokens %d: %v", i, err)
 		}
 	}
 
 	cases := []struct {
 		name, index, query string
 	}{
-		{"magic_links 验证码消费", "idx_magic_links_email_time",
-			`SELECT token_hash, email, redirect_to, created_at, expires_at, used_at, scope
-FROM magic_links WHERE email = 'a@example.com' ORDER BY created_at DESC LIMIT 200`},
-		{"notifications 列表", "idx_notifications_user_time",
-			`SELECT id, kind, ref_id, payload, read_at, created_at
-FROM notifications WHERE user_id = 'u1' ORDER BY created_at DESC, id DESC LIMIT 30`},
-		{"notifications 未读数", "idx_notifications_user_time",
-			`SELECT count(*) FROM notifications WHERE user_id = 'u1' AND read_at IS NULL`},
-		{"claims 我的认领", "idx_claims_user_status",
+		{"email_tokens 按邮箱+用途", "idx_email_tokens_email",
+			`SELECT token_hash, purpose, created_at FROM email_tokens WHERE email = 'a@example.com' AND purpose = 'edit_blog'`},
+		{"claims 我的认领", "idx_claims_owner_email",
 			`SELECT c.id, c.blog_id FROM claims c JOIN blogs b ON b.id = c.blog_id
-WHERE c.user_id = 'u1' AND c.status = 'claimed'
-ORDER BY COALESCE(c.verified_at, c.created_at) DESC, c.id DESC LIMIT 30`},
-		{"submissions 我的申请", "idx_submissions_user_time",
-			`SELECT id FROM submissions WHERE user_id = 'u1'
+WHERE c.owner_email = 'a@example.com' AND c.status = 'claimed'
+ORDER BY c.created_at DESC, c.id DESC LIMIT 30`},
+		{"submissions 我的申请", "idx_submissions_owner_time",
+			`SELECT id FROM submissions WHERE owner_email = 'a@example.com'
 ORDER BY created_at DESC, id DESC LIMIT 30`},
 	}
 	for _, tc := range cases {
@@ -134,8 +120,8 @@ ORDER BY created_at DESC, id DESC LIMIT 30`},
 		if !strings.Contains(plan, tc.index) {
 			t.Errorf("%s: 计划未用 %s\n%s", tc.name, tc.index, plan)
 		}
-		if strings.Contains(plan, "SCAN magic_links") || strings.Contains(plan, "SCAN notifications") ||
-			strings.Contains(plan, "SCAN claims") || strings.Contains(plan, "SCAN submissions") {
+		if strings.Contains(plan, "SCAN email_tokens") || strings.Contains(plan, "SCAN claims") ||
+			strings.Contains(plan, "SCAN submissions") {
 			t.Errorf("%s: 仍在扫全表\n%s", tc.name, plan)
 		}
 	}
@@ -225,13 +211,18 @@ func TestMigrateDownAndUpAgain(t *testing.T) {
 	if err != nil {
 		t.Fatalf("migrate down: %v", err)
 	}
-	// 全量回滚应包含 [20 19 18 17 16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1]。
-	if len(ran) != 20 || ran[0] != 20 || ran[1] != 19 || ran[2] != 18 || ran[3] != 17 ||
-		ran[4] != 16 || ran[5] != 15 || ran[6] != 14 || ran[7] != 13 || ran[8] != 12 ||
-		ran[9] != 11 || ran[10] != 10 || ran[11] != 9 || ran[12] != 8 || ran[13] != 7 ||
-		ran[14] != 6 || ran[15] != 5 || ran[16] != 4 || ran[17] != 3 || ran[18] != 2 ||
-		ran[19] != 1 {
-		t.Fatalf("down rolled back %v, want [20 19 18 17 16 15 14 13 12 11 10 9 8 7 6 5 4 3 2 1]", ran)
+	// 全量回滚应包含 [22 21 20 ... 1]（v0.3 新增 0022）。
+	want := make([]int, 22)
+	for i := range want {
+		want[i] = 22 - i
+	}
+	if len(ran) != len(want) {
+		t.Fatalf("down rolled back %d 个, want %d: %v", len(ran), len(want), ran)
+	}
+	for i := range want {
+		if ran[i] != want[i] {
+			t.Fatalf("down rolled back %v, want %v", ran, want)
+		}
 	}
 	var n int
 	_ = db.Read().QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name='articles'").Scan(&n)
@@ -257,11 +248,12 @@ func TestMigration0016MergesBlogTypeIntoTags(t *testing.T) {
 	ctx := context.Background()
 	dir := filepath.Join("..", "..", "..", "migrations")
 
-	// 回到 0015（0020 反馈类型、0019 审核、0018 归属、0017 索引与 0016 合并一并回滚），准备包含旧主类型的真实存量数据。
+	// 回到 0015（0022 去账号、0021 邮件申请、0020 反馈类型、0019 审核、0018 归属、
+	// 0017 索引与 0016 合并一并回滚），准备包含旧主类型的真实存量数据。
 	rolled, err := db.MigrateDown(ctx, dir, 15)
-	if err != nil || len(rolled) != 5 || rolled[0] != 20 || rolled[1] != 19 || rolled[2] != 18 ||
-		rolled[3] != 17 || rolled[4] != 16 {
-		t.Fatalf("down 0020..0016 = %v / %v", rolled, err)
+	if err != nil || len(rolled) != 7 || rolled[0] != 22 || rolled[1] != 21 || rolled[2] != 20 ||
+		rolled[3] != 19 || rolled[4] != 18 || rolled[5] != 17 || rolled[6] != 16 {
+		t.Fatalf("down 0022..0016 = %v / %v", rolled, err)
 	}
 	seedUser(t, db, "u1")
 	blogCases := []struct {
@@ -281,6 +273,11 @@ func TestMigration0016MergesBlogTypeIntoTags(t *testing.T) {
 			tc.id, tc.id, "https://"+tc.id+".invalid/", "https://"+tc.id+".invalid/feed", tc.typ, tc.tags); err != nil {
 			t.Fatalf("seed blog %s: %v", tc.id, err)
 		}
+	}
+	// 回滚到 0015 时 submissions 仍是 user_id（0022 已回滚），需先补 users 行满足 FK。
+	if _, err := db.Write().Exec(`INSERT INTO users (id, email, display_name, role, status, created_at)
+		VALUES ('u1', 'u1@example.com', 'U1', 'blogger', 'active', 1)`); err != nil {
+		t.Fatalf("seed user: %v", err)
 	}
 	if _, err := db.Write().Exec(`INSERT INTO submissions
 		(id, user_id, blog_name, site_url, feed_url, blog_type, blog_tags, status, created_at)
@@ -302,11 +299,11 @@ func TestMigration0016MergesBlogTypeIntoTags(t *testing.T) {
 	}
 
 	applied, err := db.MigrateUp(ctx, dir)
-	if err != nil || len(applied) != 5 || applied[0] != 16 || applied[1] != 17 || applied[2] != 18 ||
-		applied[3] != 19 || applied[4] != 20 {
-		t.Fatalf("up 0016..0020 = %v / %v", applied, err)
+	if err != nil || len(applied) != 7 || applied[0] != 16 || applied[1] != 17 || applied[2] != 18 ||
+		applied[3] != 19 || applied[4] != 20 || applied[5] != 21 || applied[6] != 22 {
+		t.Fatalf("up 0016..0022 = %v / %v", applied, err)
 	}
-	assertBlogTags := func() {
+	assertBlogTags := func(checkSubmission bool) {
 		t.Helper()
 		for _, tc := range blogCases {
 			var got string
@@ -316,6 +313,9 @@ func TestMigration0016MergesBlogTypeIntoTags(t *testing.T) {
 			if got != tc.want {
 				t.Fatalf("blog %s tags = %q, want %q", tc.id, got, tc.want)
 			}
+		}
+		if !checkSubmission {
+			return
 		}
 		var submissionTags string
 		if err := db.Read().QueryRow(`SELECT blog_tags FROM submissions WHERE id = 'ms1'`).Scan(&submissionTags); err != nil {
@@ -328,7 +328,7 @@ func TestMigration0016MergesBlogTypeIntoTags(t *testing.T) {
 			t.Fatalf("文章派生标签变化，count = %d", n)
 		}
 	}
-	assertBlogTags()
+	assertBlogTags(true)
 	if hasColumn(t, db, "blog_type") {
 		t.Fatal("0016 后 blogs.blog_type 仍存在")
 	}
@@ -347,10 +347,11 @@ func TestMigration0016MergesBlogTypeIntoTags(t *testing.T) {
 	if _, err := db.MigrateUp(ctx, dir); err != nil {
 		t.Fatalf("up 0016 again: %v", err)
 	}
-	assertBlogTags()
+	// 0022 不可逆：down/up 后 submissions 数据丢失，只校验 blogs 标签。
+	assertBlogTags(false)
 	var version int
-	if err := db.Read().QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&version); err != nil || version != 20 {
-		t.Fatalf("最终迁移版本 = %d / %v, want 20", version, err)
+	if err := db.Read().QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&version); err != nil || version != 22 {
+		t.Fatalf("最终迁移版本 = %d / %v, want 22", version, err)
 	}
 }
 

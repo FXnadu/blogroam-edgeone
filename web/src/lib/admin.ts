@@ -1,17 +1,14 @@
 /**
  * 管理端 API 封装（F-08 / X-01 / X-03）
  * ---------------------------------------------------------------------------
- * - 全部 /api/v1/admin/* 端点走同源 cookie 会话，服务端 requireAdmin
- *   同时校验 role=admin 与 scope=console（2026-11-16 单一登录入口：管理员
- *   从 /login 登录后由服务端按角色签发 console 会话）；
- *   fetch 统一带 credentials: 'same-origin'。
- * - 写操作的 CSRF 由 X-01 §1「同源 + cookie 属性」在服务端校验，
- *   不依赖自定义 header 透传，因此这里只保证同源 + JSON 头。
+ * - v0.3 去账号：全部 /api/v1/admin/* 端点随请求携带 X-Email-Token，
+ *   服务端 requireAdmin 校验 purpose=admin 令牌 + ADMIN_EMAILS 白名单；
+ *   令牌用后即焚并在响应头链式续期，统一由 identity.ts 的 apiRequest 处理。
  * - 错误体遵循 X-03：{ error: { code, message, request_id } }，
  *   统一解析并抛出携带 HTTP 状态与 message 的 AdminError。
- * - 路径 / 方法 / 字段全部对齐 X-01 v1.0 §2 的冻结端点表；后端（T-5.1）
- *   已接线，所有端点都要求管理员 + console 会话（不满足返回 403 E-08-01）。
+ * - 路径 / 方法 / 字段对齐 X-01 v2.0 §2 的冻结端点表。
  */
+import { apiRequest, AuthError } from './identity.ts';
 
 const BASE = '/api/v1/admin';
 
@@ -153,41 +150,15 @@ function query(params: Record<string, string | null | undefined>): string {
   return encoded ? `?${encoded}` : '';
 }
 
-/** 所有管理端请求的唯一出口。 */
+/** 所有管理端请求的唯一出口：自动携带 X-Email-Token 并保存链式续期令牌。 */
 export async function adminFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers = new Headers(init.headers);
-  headers.set('Accept', 'application/json');
-  headers.set('Content-Type', 'application/json');
-
-  const res = await fetch(path, {
-    ...init,
-    credentials: 'same-origin',
-    headers,
-  });
-
-  if (!res.ok) {
-    // X-03 §1：{ error: { code, message, request_id } }，对外展示 message。
-    let message = `请求失败（${res.status}）`;
-    let code: string | undefined;
-    try {
-      const body = (await res.json()) as {
-        error?: { code?: string; message?: string; request_id?: string };
-      };
-      if (body?.error?.message) message = body.error.message;
-      code = body?.error?.code;
-    } catch {
-      // 非 JSON 错误体，保留默认文案
-    }
-    throw new AdminError(res.status, message, code);
-  }
-
-  // decide / offline / patch 可能返回 200 且无响应体；retry 返回 { status }。
-  const text = await res.text();
-  if (!text || !text.trim()) return undefined as T;
   try {
-    return JSON.parse(text) as T;
-  } catch {
-    return undefined as T;
+    return await apiRequest<T>(path, init);
+  } catch (err) {
+    if (err instanceof AuthError) {
+      throw new AdminError(err.status, err.message, err.code);
+    }
+    throw err;
   }
 }
 

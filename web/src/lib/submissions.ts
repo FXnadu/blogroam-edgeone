@@ -1,22 +1,22 @@
 /**
  * 博主入驻 API 封装（F-06 / X-01 / X-03）
  * ---------------------------------------------------------------------------
- * - 全部 /api/v1/submissions/* 端点走同源 cookie 会话（POST / 列表 / 编辑 /
- *   重提均需登录），fetch 统一带 credentials: 'same-origin'。
+ * - v0.3 去账号：全部 /api/v1/submissions/* 端点随请求携带 X-Email-Token，
+ *   令牌用后即焚、链式续期，由 identity.ts 的 apiRequest 统一处理。
  * - 表单**没有 tags（文章 tag）**：文章 tag 由 feed 抓取派生，写请求带 tags
  *   会被后端以 E-06-01 直接拒绝（F-2.5 / F-10）。
  * - 表单只有 blog_tags 一个**博客自填标签**字段：
  *   由博主填写、管理员审核时可改，与文章派生 tag 是两套数据，互不覆盖。
  * - 错误体遵循 X-03：{ error: { code, message, request_id } }，统一解析并抛出
- *   携带 HTTP 状态与 code 的 SubmissionError（对齐 lib/auth.ts、lib/admin.ts）。
+ *   携带 HTTP 状态与 code 的 SubmissionError（对齐 lib/admin.ts）。
  * - 自动检查通过后停在 `pending_ownership`（S-06-5）：必须用 issueOwnership 拿到
  *   验证码、按方式放到自己站点上，再由 verifyOwnership 让服务端现场抓取判定，
  *   命中才进人工队列。校验请求不带任何「已验证」声明（F-06 §7 / X-04）。
  * - `challenge` 只在申请人本人的面板里展示，不写 localStorage；刷新后用
  *   `GET /api/v1/submissions/{id}` 取回。管理员视角的后端响应里没有这个字段。
- * - 离线 mock 模式不伪造申请数据：该模式下 auth.me() 恒为未登录（见 auth.ts），
- *   页面停在「需要登录」提示，不会发起写请求。
+ * - 离线 mock 模式不伪造申请数据：页面停在「需要邮箱令牌」提示，不会发起写请求。
  */
+import { apiRequest, AuthError } from './identity.ts';
 
 import { CLAIM_METHOD_TEXT, type ClaimMethod } from './claims.ts';
 
@@ -59,6 +59,8 @@ export interface SubmissionForm {
   contact: string;
   /** 博客标签：逗号 / 顿号 / 分号分隔，最多 6 个、单个 40 字。 */
   blog_tags: string;
+  /** 用于接收一次性验证链接；后端忽略 body.email，身份以 X-Email-Token 为准。 */
+  email?: string;
 }
 
 /** GET /submissions/mine、GET /submissions/{id}、PATCH 返回的条目。 */
@@ -131,40 +133,15 @@ export class SubmissionError extends Error {
 
 /* ------------------------------- 内部工具 -------------------------------- */
 
-/** 所有入驻请求的唯一出口。 */
+/** 所有入驻请求的唯一出口：携带邮箱一次性令牌并保存链式续期令牌。 */
 async function submissionFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers = new Headers(init.headers);
-  headers.set('Accept', 'application/json');
-  if (init.body) headers.set('Content-Type', 'application/json');
-
-  const res = await fetch(path, {
-    ...init,
-    credentials: 'same-origin',
-    headers,
-  });
-
-  if (!res.ok) {
-    // X-03 §1：{ error: { code, message, request_id } }，对外展示 message。
-    let message = `请求失败（${res.status}）`;
-    let code: string | undefined;
-    try {
-      const body = (await res.json()) as {
-        error?: { code?: string; message?: string };
-      };
-      if (body?.error?.message) message = body.error.message;
-      code = body?.error?.code;
-    } catch {
-      // 非 JSON 错误体，保留默认文案
-    }
-    throw new SubmissionError(res.status, message, code);
-  }
-
-  const text = await res.text();
-  if (!text || !text.trim()) return undefined as T;
   try {
-    return JSON.parse(text) as T;
-  } catch {
-    return undefined as T;
+    return await apiRequest<T>(path, init);
+  } catch (err) {
+    if (err instanceof AuthError) {
+      throw new SubmissionError(err.status, err.message, err.code);
+    }
+    throw err;
   }
 }
 

@@ -459,6 +459,32 @@ html[data-console-access='unavailable'] [data-gate-state='unavailable'] {
   margin-top: 22px;
 }
 
+/* v0.3 邮箱令牌申请表单 */
+.gate-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.console-input {
+  flex: 1 1 220px;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--c-mother-a-md);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 14px;
+}
+
+.gate-hint {
+  margin: 8px 0 0;
+  color: var(--ink-mute);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
 .console-btn {
   display: inline-flex;
   align-items: center;

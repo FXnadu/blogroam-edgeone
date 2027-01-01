@@ -113,11 +113,10 @@ func TestCacheMiddlewareSkipsNonWhitelist(t *testing.T) {
 	ts := httptest.NewServer(wrapped)
 	defer ts.Close()
 
-	// E-12-06：用户态端点一律不缓存，直接透传。
+	// E-12-06：非公开读白名单端点一律不缓存，直接透传。
 	for _, path := range []string{
-		"/api/v1/auth/me", "/api/v1/notifications", "/api/v1/admin/stats",
-		"/api/v1/following", "/api/v1/following/articles", "/api/v1/following/b1",
-		"/api/v1/blocks", "/api/v1/blocks/b1", // F-14 隐藏清单也是用户态
+		"/api/v1/admin/stats", "/api/v1/email/verify",
+		"/api/v1/admin/session", "/api/v1/blogs/b1/edit-link",
 	} {
 		resp, err := http.Get(ts.URL + path)
 		if err != nil {

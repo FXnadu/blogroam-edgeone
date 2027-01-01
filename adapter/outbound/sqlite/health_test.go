@@ -105,39 +105,13 @@ func TestHealthStoreOwnerOfClaimedOnly(t *testing.T) {
 		t.Fatalf("未认领源不应有收件人: found=%v err=%v", found, err)
 	}
 	if _, err := db.Write().ExecContext(ctx,
-		`INSERT INTO users (id, email, display_name, created_at) VALUES (?, ?, ?, ?)`,
-		"u-owner", "owner@example.com", "Owner", clk.t.Unix()); err != nil {
-		t.Fatalf("insert user: %v", err)
-	}
-	if _, err := db.Write().ExecContext(ctx,
-		`INSERT INTO claims (id, blog_id, user_id, method, challenge, status, created_at)
+		`INSERT INTO claims (id, blog_id, owner_email, method, challenge, status, created_at)
 		 VALUES (?, ?, ?, 'rss_challenge', ?, 'claimed', ?)`,
-		"c-owner", s.ID, "u-owner", "challenge-owner", clk.t.Unix()); err != nil {
+		"c-owner", s.ID, "owner@example.com", "challenge-owner", clk.t.Unix()); err != nil {
 		t.Fatalf("insert claim: %v", err)
 	}
 	owner, found, err := repo.OwnerOf(ctx, s.ID)
-	if err != nil || !found || owner != "u-owner" {
-		t.Fatalf("应返回认领人: owner=%q found=%v err=%v", owner, found, err)
-	}
-
-	// 站内提示读写（T-4.6 / F-11）：幂等 + 仅本人可标记已读。
-	inbox := NewNotificationStore(db)
-	if err := inbox.Put(ctx, "u-owner", "source_unhealthy", string(s.ID), `{}`, clk.t.Unix()); err != nil {
-		t.Fatalf("inbox put: %v", err)
-	}
-	if err := inbox.Put(ctx, "u-owner", "source_unhealthy", string(s.ID), `{}`, clk.t.Unix()); err != nil {
-		t.Fatalf("inbox put (重复): %v", err)
-	}
-	items, unread, err := inbox.List(ctx, "u-owner", 10)
-	if err != nil || len(items) != 1 || unread != 1 {
-		t.Fatalf("站内提示应幂等且未读=1: len=%d unread=%d err=%v", len(items), unread, err)
-	}
-	ok, err := inbox.MarkRead(ctx, "somebody-else", items[0].ID, clk.t.Unix())
-	if err != nil || ok {
-		t.Fatalf("非本人标记已读应返回 false: ok=%v err=%v", ok, err)
-	}
-	ok, err = inbox.MarkRead(ctx, "u-owner", items[0].ID, clk.t.Unix())
-	if err != nil || !ok {
-		t.Fatalf("本人标记已读应成功: ok=%v err=%v", ok, err)
+	if err != nil || !found || owner != "owner@example.com" {
+		t.Fatalf("应返回认领人邮箱: owner=%q found=%v err=%v", owner, found, err)
 	}
 }

@@ -90,9 +90,9 @@ func (s *fakeClaimStore) SetRevoked(_ context.Context, id string, now int64) (bo
 	c.RevokedAt = now
 	return true, nil
 }
-func (s *fakeClaimStore) Abandon(_ context.Context, id, userID string) (bool, error) {
+func (s *fakeClaimStore) Abandon(_ context.Context, id, ownerEmail string) (bool, error) {
 	c := s.claims[id]
-	if c == nil || c.UserID != userID || (c.Status != StatusPending && c.Status != StatusManualReview) {
+	if c == nil || c.OwnerEmail != ownerEmail || (c.Status != StatusPending && c.Status != StatusManualReview) {
 		return false, nil
 	}
 	c.Status = StatusRejected
@@ -138,8 +138,8 @@ func newUC(st *fakeClaimStore, ver *fakeVerifier, nt *fakeNotifier) *UseCase {
 	return New(st, ver, nt, newID, fakeClock{time.Unix(1_700_000_000, 0)})
 }
 
-func principal(id string, role model.Role) *model.Principal {
-	return &model.Principal{ID: model.UserID(id), Role: role}
+func principal(id string, role string) model.Identity {
+	return model.Identity{Email: id + "@example.com", IsAdmin: role == "admin"}
 }
 
 // 状态机主路径：pending →（服务端抓取命中）→ claimed，并写认领结果通知。
@@ -151,14 +151,14 @@ func TestStateMachineVerifyHitAndNotify(t *testing.T) {
 	nt := &fakeNotifier{}
 	uc := newUC(st, ver, nt)
 
-	c, err := uc.Create(ctx, principal("user-1", model.RoleBlogger), "blog-1", MethodRSSChallenge)
+	c, err := uc.Create(ctx, principal("user-1", "blogger"), "blog-1", MethodRSSChallenge)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	if c.Status != StatusPending || c.Challenge == "" {
 		t.Fatalf("create: %+v", c)
 	}
-	got, err := uc.Verify(ctx, principal("user-1", model.RoleBlogger), c.ID)
+	got, err := uc.Verify(ctx, principal("user-1", "blogger"), c.ID)
 	if err != nil {
 		t.Fatalf("verify: %v", err)
 	}
@@ -170,11 +170,11 @@ func TestStateMachineVerifyHitAndNotify(t *testing.T) {
 	}
 	call := nt.calls[0]
 	if call.kind != model.OutboxKindClaimResult || call.channel != model.OutboxChannelBoth ||
-		call.recipient != "user:user-1" || call.refID != c.ID {
+		call.recipient != "email:user-1@example.com" || call.refID != c.ID {
 		t.Fatalf("通知载荷 = %+v", call)
 	}
 	// 已认领的记录不可再次 Verify（状态机终态）。
-	if _, err := uc.Verify(ctx, principal("user-1", model.RoleBlogger), c.ID); !errors.Is(err, ErrInvalidState) {
+	if _, err := uc.Verify(ctx, principal("user-1", "blogger"), c.ID); !errors.Is(err, ErrInvalidState) {
 		t.Fatalf("verify claimed err = %v, want ErrInvalidState", err)
 	}
 }
@@ -188,19 +188,19 @@ func TestSingleOwnerPolicyOnlyOneClaimer(t *testing.T) {
 	uc := newUC(st, ver, &fakeNotifier{})
 
 	// 两人同时对同一未认领博客发起（此时都允许）。
-	c1, err := uc.Create(ctx, principal("user-1", model.RoleBlogger), "blog-1", MethodRSSChallenge)
+	c1, err := uc.Create(ctx, principal("user-1", "blogger"), "blog-1", MethodRSSChallenge)
 	if err != nil {
 		t.Fatalf("create c1: %v", err)
 	}
-	c2, err := uc.Create(ctx, principal("user-2", model.RoleBlogger), "blog-1", MethodMetaTag)
+	c2, err := uc.Create(ctx, principal("user-2", "blogger"), "blog-1", MethodMetaTag)
 	if err != nil {
 		t.Fatalf("create c2: %v", err)
 	}
-	if _, err := uc.Verify(ctx, principal("user-1", model.RoleBlogger), c1.ID); err != nil {
+	if _, err := uc.Verify(ctx, principal("user-1", "blogger"), c1.ID); err != nil {
 		t.Fatalf("verify c1: %v", err)
 	}
 	// 第二个并发命中：MarkClaimed 条件更新失败 → ErrAlreadyClaimed。
-	if _, err := uc.Verify(ctx, principal("user-2", model.RoleBlogger), c2.ID); !errors.Is(err, ErrAlreadyClaimed) {
+	if _, err := uc.Verify(ctx, principal("user-2", "blogger"), c2.ID); !errors.Is(err, ErrAlreadyClaimed) {
 		t.Fatalf("verify c2 err = %v, want ErrAlreadyClaimed", err)
 	}
 	if _, found, _ := st.ActiveClaim(ctx, "blog-1"); !found {
@@ -216,7 +216,7 @@ func TestSingleOwnerPolicyOnlyOneClaimer(t *testing.T) {
 		t.Fatalf("claimed 记录数 = %d, want 1", claimed)
 	}
 	// 已被他人认领后，新发起直接被拒（读侧 CanClaim）。
-	if _, err := uc.Create(ctx, principal("user-3", model.RoleBlogger), "blog-1", MethodRSSChallenge); !errors.Is(err, ErrAlreadyClaimed) {
+	if _, err := uc.Create(ctx, principal("user-3", "blogger"), "blog-1", MethodRSSChallenge); !errors.Is(err, ErrAlreadyClaimed) {
 		t.Fatalf("create after claimed err = %v, want ErrAlreadyClaimed", err)
 	}
 }
@@ -229,12 +229,12 @@ func TestMissManualReviewAndDecide(t *testing.T) {
 	ver := &fakeVerifier{hit: false}
 	nt := &fakeNotifier{}
 	uc := newUC(st, ver, nt)
-	c, err := uc.Create(ctx, principal("user-1", model.RoleBlogger), "blog-1", MethodRSSChallenge)
+	c, err := uc.Create(ctx, principal("user-1", "blogger"), "blog-1", MethodRSSChallenge)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
 	for i := 0; i < 3; i++ {
-		got, err := uc.Verify(ctx, principal("user-1", model.RoleBlogger), c.ID)
+		got, err := uc.Verify(ctx, principal("user-1", "blogger"), c.ID)
 		if err != nil {
 			t.Fatalf("verify miss %d: %v", i, err)
 		}
@@ -269,15 +269,15 @@ func TestGetForbidden(t *testing.T) {
 	st := newFakeClaimStore()
 	st.blogs["blog-1"] = true
 	uc := newUC(st, &fakeVerifier{hit: true}, &fakeNotifier{})
-	c, err := uc.Create(ctx, principal("user-1", model.RoleBlogger), "blog-1", MethodRSSChallenge)
+	c, err := uc.Create(ctx, principal("user-1", "blogger"), "blog-1", MethodRSSChallenge)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	if _, err := uc.Get(ctx, principal("user-2", model.RoleBlogger), c.ID); !errors.Is(err, ErrForbidden) {
+	if _, err := uc.Get(ctx, principal("user-2", "blogger"), c.ID); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("get err = %v, want ErrForbidden", err)
 	}
 	// 管理员可查看。
-	if _, err := uc.Get(ctx, principal("admin-1", model.RoleAdmin), c.ID); err != nil {
+	if _, err := uc.Get(ctx, principal("admin-1", "admin"), c.ID); err != nil {
 		t.Fatalf("admin get: %v", err)
 	}
 }
@@ -289,11 +289,11 @@ func TestRevokeAndAbandon(t *testing.T) {
 	st.blogs["blog-1"] = true
 	nt := &fakeNotifier{}
 	uc := newUC(st, &fakeVerifier{hit: true}, nt)
-	c, err := uc.Create(ctx, principal("user-1", model.RoleBlogger), "blog-1", MethodRSSChallenge)
+	c, err := uc.Create(ctx, principal("user-1", "blogger"), "blog-1", MethodRSSChallenge)
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
-	if _, err := uc.Verify(ctx, principal("user-1", model.RoleBlogger), c.ID); err != nil {
+	if _, err := uc.Verify(ctx, principal("user-1", "blogger"), c.ID); err != nil {
 		t.Fatalf("verify: %v", err)
 	}
 	got, err := uc.Revoke(ctx, c.ID, "连续缺失")
@@ -308,11 +308,11 @@ func TestRevokeAndAbandon(t *testing.T) {
 	}
 
 	st.blogs["blog-2"] = true
-	c2, err := uc.Create(ctx, principal("user-2", model.RoleBlogger), "blog-2", MethodMetaTag)
+	c2, err := uc.Create(ctx, principal("user-2", "blogger"), "blog-2", MethodMetaTag)
 	if err != nil {
 		t.Fatalf("create c2: %v", err)
 	}
-	got2, err := uc.Abandon(ctx, principal("user-2", model.RoleBlogger), c2.ID)
+	got2, err := uc.Abandon(ctx, principal("user-2", "blogger"), c2.ID)
 	if err != nil {
 		t.Fatalf("abandon: %v", err)
 	}

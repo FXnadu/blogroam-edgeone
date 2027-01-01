@@ -87,7 +87,7 @@ func firstDue(t *testing.T, outbox OutboxConsumer) *model.OutboxMessage {
 
 func TestWorkerSendSuccess(t *testing.T) {
 	outbox := &fakeOutbox{rows: []*model.OutboxMessage{
-		{ID: "o1", Kind: model.OutboxKindMagicLink, Recipient: "email:a@b.c", Status: model.OutboxStatusPending},
+		{ID: "o1", Kind: model.OutboxKindEmailVerify, Recipient: "email:a@b.c", Status: model.OutboxStatusPending},
 	}}
 	notifier := &fakeNotifier{}
 	runOnce(t, outbox, notifier, 5)
@@ -152,7 +152,7 @@ func TestWorkerDeadAfterMaxRetries(t *testing.T) {
 // worker 见到 ErrLogOnlyNotDelivered 应直接置 failed，不进入退避重试。
 func TestWorkerLogModeMarksDead(t *testing.T) {
 	outbox := &fakeOutbox{rows: []*model.OutboxMessage{
-		{ID: "o4", Kind: model.OutboxKindMagicLink, Recipient: "email:a@b.c", Status: model.OutboxStatusPending},
+		{ID: "o4", Kind: model.OutboxKindEmailVerify, Recipient: "email:a@b.c", Status: model.OutboxStatusPending},
 	}}
 	notifier := &fakeNotifier{failFor: map[string]error{"o4": ErrLogOnlyNotDelivered}}
 

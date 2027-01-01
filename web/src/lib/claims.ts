@@ -5,7 +5,7 @@
  *   `POST /api/v1/claims`（blog_id 在请求体）是后端别名，契约未登记，不用。
  * - 校验命中走 `POST /api/v1/claims/{id}/verify`：请求不带任何「已验证」声明，
  *   由服务端现场抓取判定（F-05 §6 / X-04）。不要改成客户端上报结果。
- * - 未登录统一 401 E-04-10；错误体遵循 X-03：
+ * - v0.3 去账号：无令牌统一 401 E-04-08；错误体遵循 X-03：
  *   `{ error: { code, message, request_id } }`，统一抛 ClaimError。
  * - `challenge` 只在本人可见的面板里展示，不写 localStorage；本地只存
  *   claim_id，刷新时用 `GET /api/v1/claims/{id}` 取回原 challenge 与状态。
@@ -13,6 +13,7 @@
  *   （PATCH /api/v1/blogs/{id}/feed），两个端点都已存在，封装放在本文件
  *   是为了让「认领 → 维护」闭环的调用方只有一处依赖。
  */
+import { apiRequest, AuthError } from './identity.ts';
 
 /* ------------------------------- 响应类型 -------------------------------- */
 
@@ -94,40 +95,15 @@ export class ClaimError extends Error {
 
 /* ------------------------------- 内部工具 -------------------------------- */
 
-/** 所有认领 / 资料维护请求的唯一出口（同源 cookie 会话）。 */
+/** 所有认领 / 资料维护请求的唯一出口（携带邮箱一次性令牌）。 */
 async function claimFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const headers = new Headers(init.headers);
-  headers.set('Accept', 'application/json');
-  if (init.body) headers.set('Content-Type', 'application/json');
-
-  const res = await fetch(path, {
-    ...init,
-    credentials: 'same-origin',
-    headers,
-  });
-
-  if (!res.ok) {
-    // X-03 §1：统一解析错误体，对外展示 message。
-    let message = `请求失败（${res.status}）`;
-    let code: string | undefined;
-    try {
-      const body = (await res.json()) as {
-        error?: { code?: string; message?: string };
-      };
-      if (body?.error?.message) message = body.error.message;
-      code = body?.error?.code;
-    } catch {
-      // 非 JSON 错误体，保留默认文案
-    }
-    throw new ClaimError(res.status, message, code);
-  }
-
-  const text = await res.text();
-  if (!text || !text.trim()) return undefined as T;
   try {
-    return JSON.parse(text) as T;
-  } catch {
-    return undefined as T;
+    return await apiRequest<T>(path, init);
+  } catch (err) {
+    if (err instanceof AuthError) {
+      throw new ClaimError(err.status, err.message, err.code);
+    }
+    throw err;
   }
 }
 

@@ -48,18 +48,6 @@ const { id } = Astro.props;
 <script>
   import { fetchBlog, fetchBlogArticles, statusText } from '../lib/api.ts';
   import {
-    fetchFollowStatus,
-    followBlog,
-    unfollowBlog,
-    FollowError,
-  } from '../lib/follow.ts';
-  import {
-    fetchBlockList,
-    blockBlog,
-    unblockBlog,
-    BlockError,
-  } from '../lib/blocks.ts';
-  import {
     CLAIM_METHOD_TEXT,
     ClaimError,
     abandonClaim,
@@ -74,7 +62,7 @@ const { id } = Astro.props;
   import { originBadgeHtml, originNoteHtml } from '../lib/origin.ts';
   import { canonicalUrl } from '../lib/seo.ts';
   import { avatarHtml, escapeHtml, hostOf, safeHttpUrl } from '../lib/site.ts';
-  import type { Article, Blog, BlogDetailResponse, FollowStatus } from '../types';
+  import type { Article, Blog, BlogDetailResponse } from '../types';
 
   // 注意：不能用 define:vars 传参——那会把脚本降级为内联经典脚本，
   // 其中的 import 会直接语法报错，整个 island 静默失效。
@@ -90,7 +78,7 @@ const { id } = Astro.props;
   }
 
   // 地址栏里的参数可能是公开编号（/blogs/1001），也可能是旧链接里的内部 id；
-  // 拉取详情后统一替换成内部 id，关注 / 隐藏等写接口只认内部 id。
+  // 拉取详情后统一替换成内部 id，认领等写接口只认内部 id。
   let id = appEl.dataset.blogId || blogIdFromPath();
 
   // 壳页在构建期不知道 id，Layout 输出的 canonical / og:url 指向 /blogs/detail；
@@ -115,10 +103,6 @@ const { id } = Astro.props;
   let nextCursor: string | null = null;
   let isLoading = false;
   let blogStatus: Blog['status'] = 'normal';
-  let followState: FollowStatus | null = null;
-  // F-14：写操作成功后两个控件都要互相刷新——关注与隐藏是同一关系的两态，
-  // 后端 UPSERT 会覆盖另一侧，UI 不能留下过期的「已关注 / 已隐藏」。
-  let currentBlog: Blog | null = null;
   // F-05：认领面板的本地状态。challenge 不落 localStorage（只存 claim_id），
   // 刷新时用 GET /api/v1/claims/{id} 取回本人可见的原验证码与最新状态。
   let claimedByMe = false;
@@ -179,7 +163,6 @@ const { id } = Astro.props;
               aria-hidden="true"
               focusable="false"><path d="M7 17 17 7"></path><path d="M9 7h8v8"></path></svg>
           </a>
-          <div id="blog-follow" class="blog-follow" hidden></div>
         </div>
         ${
           blog.description
@@ -195,7 +178,6 @@ const { id } = Astro.props;
         ${classificationHtml}
         ${derivedTagsHtml}
         <div id="blog-claim" class="blog-claim" hidden></div>
-        <div id="blog-block" class="blog-block" hidden></div>
       </article>
     `;
   }
@@ -220,136 +202,6 @@ const { id } = Astro.props;
         </a>
       </article>
     `;
-  }
-
-  function renderFollowSignedOut(slot: HTMLElement) {
-    slot.innerHTML = '<a class="btn follow-btn" href="/login">登录后关注</a>';
-  }
-
-  function renderFollowButton(slot: HTMLElement, st: FollowStatus) {
-    followState = st;
-    const countText = st.follower_count > 0 ? `${st.follower_count} 人关注` : '暂无关注';
-    slot.innerHTML = `
-      <button id="blog-follow-btn" type="button" class="btn follow-btn${st.following ? ' is-following' : ''}" aria-pressed="${st.following ? 'true' : 'false'}">${st.following ? '已关注' : '关注'}</button>
-      <span class="follow-count">${countText}</span>
-      <span class="follow-error" role="status" aria-live="polite"></span>
-    `;
-
-    const btn = slot.querySelector<HTMLButtonElement>('#blog-follow-btn');
-    const errorEl = slot.querySelector<HTMLElement>('.follow-error');
-    btn?.addEventListener('click', async () => {
-      if (!followState || btn.disabled) return;
-      const next = !followState.following;
-      btn.disabled = true;
-      btn.textContent = next ? '关注中…' : '取消中…';
-      if (errorEl) errorEl.textContent = '';
-      try {
-        const updated = next ? await followBlog(id) : await unfollowBlog(id);
-        renderFollowButton(slot, updated);
-        // F-14：关注 / 取关写的是同一张状态表，可能顺带解除隐藏。
-        if (currentBlog) void renderBlockControl(currentBlog);
-        // 按钮节点被重建：把焦点还给新按钮，键盘用户不会掉回 body。
-        slot.querySelector<HTMLButtonElement>('#blog-follow-btn')?.focus();
-      } catch (err) {
-        console.error('[blog-detail] follow toggle failed', err);
-        btn.disabled = false;
-        btn.textContent = followState.following ? '已关注' : '关注';
-        if (errorEl) {
-          errorEl.textContent =
-            err instanceof FollowError ? err.message : '操作失败，请稍后再试。';
-        }
-      }
-    });
-  }
-
-  /**
-   * 关注按钮（F-13）：未登录时给唯一登录入口 /login；
-   * 下架博客不给关注入口；其余情况显示「关注 / 已关注 + 关注者数」。
-   * 关注状态是用户态接口，不进缓存；每次进入详情页都重新取一次。
-   */
-  async function renderFollowControl(blog: Blog) {
-    const slot = document.getElementById('blog-follow') as HTMLElement | null;
-    if (!slot) return;
-    slot.hidden = false;
-
-    if (blog.status === 'offline') {
-      slot.innerHTML = '<span class="follow-hint">该博客已下架，暂不可关注。</span>';
-      return;
-    }
-
-    slot.innerHTML = '<span class="follow-hint">关注状态加载中…</span>';
-    try {
-      const st = await fetchFollowStatus(id);
-      if (!st) {
-        renderFollowSignedOut(slot);
-        return;
-      }
-      renderFollowButton(slot, st);
-    } catch (err) {
-      console.error('[blog-detail] follow status failed', err);
-      slot.innerHTML = '<span class="follow-hint">关注状态加载失败，可刷新重试。</span>';
-    }
-  }
-
-  /**
-   * 隐藏控件（F-14）：状态从 GET /blocks 清单派生，不维护第二份名单。
-   * 未登录给唯一登录入口 /login；offline 不允许新增隐藏，但已隐藏的
-   * 仍保留「取消隐藏」出口（B-14-09 / B-14-E5），不把用户锁死。
-   */
-  async function renderBlockControl(blog: Blog) {
-    const slot = document.getElementById('blog-block') as HTMLElement | null;
-    if (!slot) return;
-    slot.hidden = false;
-    slot.innerHTML = '<span class="follow-hint">隐藏状态加载中…</span>';
-
-    let blocked = false;
-    try {
-      const items = await fetchBlockList();
-      if (items === null) {
-        slot.innerHTML = '<a class="btn-link" href="/login">不看该作者</a>';
-        return;
-      }
-      blocked = items.some((item) => item.blog_id === id);
-    } catch (err) {
-      console.error('[blog-detail] block status failed', err);
-      slot.innerHTML = '<span class="follow-hint">隐藏状态加载失败，可刷新重试。</span>';
-      return;
-    }
-
-    const offline = blog.status === 'offline';
-    slot.innerHTML = `
-      <button id="blog-block-btn" type="button" class="btn block-btn${blocked ? ' is-blocked' : ''}" aria-pressed="${blocked ? 'true' : 'false'}"${offline && !blocked ? ' disabled' : ''}>${blocked ? '已隐藏 · 取消隐藏' : '隐藏这个博客'}</button>
-      <span class="block-hint">${blocked ? '首页会折叠这个博客的文章' : offline ? '该博客已下架，暂不可隐藏' : '只在你的首页折叠，其他人看到的列表不变'}</span>
-      <span class="block-status" role="status" aria-live="polite"></span>
-    `;
-
-    const btn = slot.querySelector<HTMLButtonElement>('#blog-block-btn');
-    const status = slot.querySelector<HTMLElement>('.block-status');
-    btn?.addEventListener('click', async () => {
-      if (btn.disabled) return;
-      const next = !blocked;
-      btn.disabled = true;
-      btn.textContent = next ? '隐藏中…' : '取消中…';
-      try {
-        if (next) await blockBlog(id);
-        else await unblockBlog(id);
-        // 重新取清单确认最终状态；再让关注控件同步（隐藏会覆盖关注）。
-        await renderBlockControl(blog);
-        if (currentBlog) await renderFollowControl(currentBlog);
-        const fresh = document.querySelector<HTMLElement>('.block-status');
-        if (fresh) {
-          fresh.textContent = next ? '已隐藏该博客，首页会折叠它的文章' : '已取消隐藏';
-        }
-        document.getElementById('blog-block-btn')?.focus();
-      } catch (err) {
-        console.error('[blog-detail] block toggle failed', err);
-        btn.disabled = false;
-        btn.textContent = blocked ? '已隐藏 · 取消隐藏' : '隐藏这个博客';
-        if (status) {
-          status.textContent = err instanceof BlockError ? err.message : '操作失败，请稍后再试。';
-        }
-      }
-    });
   }
 
   /* --------------------------- F-05 博主认领 ------------------------------
@@ -387,9 +239,9 @@ const { id } = Astro.props;
     }
   }
 
-  /** 401 统一回到唯一登录入口（F-03 B-03-05 / F-04）。 */
+  /** 401：邮箱令牌已失效，前往入驻页重新申请邮件令牌。 */
   function goToLogin() {
-    window.location.href = '/login';
+    window.location.href = '/submit';
   }
 
   function claimErrorMessage(err: unknown): string {
@@ -404,7 +256,7 @@ const { id } = Astro.props;
     }
   }
 
-  /** 起始入口：选验证方式 → 发起认领。未登录点击时 401 → 跳登录。 */
+  /** 起始入口：选验证方式 → 发起认领。无令牌时 401 → 跳入驻页申请验证链接。 */
   function renderClaimStart(slot: HTMLElement, blog: Blog) {
     slot.innerHTML = `
       <div class="blog-claim-start">
@@ -585,8 +437,8 @@ const { id } = Astro.props;
 
   /**
    * 总入口。归属判定只信服务端：本地仅存 claim_id，用它 GET 回最新状态；
-   * `GET /claims/{id}` 要求本人或管理员，能取到即证明这条认领属于当前账号。
-   * 不能只看 localStorage——换账号、认领被解除 / 转给他人后，
+   * `GET /claims/{id}` 要求本人或管理员，能取到即证明这条认领属于当前邮箱。
+   * 不能只看 localStorage——换邮箱、认领被解除 / 转给他人后，
    * 残留的 id 会让别人看到「已由你认领」。
    * 入口条件仍是 `!claimed && status !== 'offline'`（F-03 §3），不看 origin。
    */
@@ -617,7 +469,7 @@ const { id } = Astro.props;
           clearClaimId(blog.id);
         }
       } catch {
-        // 401 / 404 / 换账号：本地记录失效。
+        // 401 / 404 / 换邮箱：本地记录失效。
         clearClaimId(blog.id);
       }
     }
@@ -627,8 +479,7 @@ const { id } = Astro.props;
       slot.innerHTML = `
         <div class="blog-claim-owned">
           ${justClaimed ? '<p class="blog-claim-success" role="status">认领成功，归属验证已通过。</p>' : ''}
-          <span>已由你认领，可以在「我的博客」维护这个博客的资料与 Feed 地址。</span>
-          <a class="btn-link" href="/account?tab=blogs">前往「我的博客」</a>
+          <span>已由你认领，可通过邮箱编辑链接维护资料与 Feed 地址。</span>
         </div>
       `;
       return;
@@ -658,11 +509,8 @@ const { id } = Astro.props;
       id = data.blog.id;
       correctCanonical(String(data.blog.no ?? data.blog.id));
       blogStatus = data.blog.status;
-      currentBlog = data.blog;
       contentEl.innerHTML = renderBlogDetail(data.blog, data.claimed, data.tags);
       hide(loadingEl);
-      void renderFollowControl(data.blog);
-      void renderBlockControl(data.blog);
       void renderClaimControl(data.blog, data.claimed);
 
       if (blogStatus === 'offline') {

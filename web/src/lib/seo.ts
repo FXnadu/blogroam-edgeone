@@ -117,7 +117,7 @@ export const SITE_PAGES: readonly SitePage[] = [
   {
     path: '/about',
     name: '关于我们',
-    summary: '本站做什么、两种收录来源、抓取哪些数据、明确不做什么、收录标准、内容与版权的边界、账号口径，以及删除订阅的联系方式。',
+    summary: '本站做什么、两种收录来源、抓取哪些数据、明确不做什么、收录标准、内容与版权的边界、匿名与邮箱令牌口径，以及删除订阅的联系方式。',
     indexable: true,
     llmGroup: 'core',
     schema: 'WebPage',
@@ -141,7 +141,7 @@ export const SITE_PAGES: readonly SitePage[] = [
   {
     path: '/feedback',
     name: '问题反馈',
-    summary: '提交功能异常、文章收录、账号与登录或其他问题的反馈；匿名可提，提交后通过邮件送达站方。',
+    summary: '提交功能异常、文章收录、邮箱令牌与认领或其他问题的反馈；匿名可提，提交后通过邮件送达站方。',
     indexable: true,
     llmGroup: 'core',
     schema: 'WebPage',
@@ -149,7 +149,7 @@ export const SITE_PAGES: readonly SitePage[] = [
   {
     path: '/terms',
     name: '服务条款',
-    summary: '服务范围、账号、收录条件、系统订阅与已认证的来源口径、认领与归属验证、文章版权归属、源异常下线与免责边界。',
+    summary: '服务范围、邮箱一次性令牌、收录条件、系统订阅与已认证的来源口径、认领与归属验证、文章版权归属、源异常下线与免责边界。',
     indexable: true,
     llmGroup: 'policy',
     schema: 'WebPage',
@@ -157,64 +157,13 @@ export const SITE_PAGES: readonly SitePage[] = [
   {
     path: '/privacy',
     name: '隐私政策',
-    summary: '登录方式、收集哪些数据、数据用途与保留时长、公开信息范围、Cookie 与日志。',
+    summary: '邮箱一次性令牌、收集哪些数据、数据用途与保留时长、公开信息范围、浏览器本地存储与日志。',
     indexable: true,
     llmGroup: 'policy',
     schema: 'WebPage',
   },
-  {
-    path: '/login',
-    name: '登录',
-    summary: '博主登录 / 认领入口；首次登录自动创建账号，只浏览不需要登录。',
-    indexable: false,
-    llmGroup: null,
-    schema: 'WebPage',
-  },
-  {
-    path: '/account',
-    name: '个人中心',
-    summary: '个人中心：我的博客与收录状态、我的关注，以及账号登录方式与密码设置。',
-    indexable: false,
-    llmGroup: null,
-    schema: 'WebPage',
-  },
-  {
-    path: '/following',
-    name: '我的关注',
-    summary: '登录后查看已关注博客及其新文章。',
-    indexable: false,
-    llmGroup: null,
-    schema: 'WebPage',
-  },
-  {
-    path: '/blocks',
-    name: '已隐藏的博客',
-    summary: '登录后管理自己隐藏的发布源；清单仅本人可见。',
-    indexable: false,
-    llmGroup: null,
-    schema: 'WebPage',
-  },
-  {
-    path: '/me',
-    name: '我的',
-    summary: '移动端「我的」页：登录与账号、我的关注与隐藏清单、关于本站的说明与条款。',
-    indexable: false,
-    llmGroup: null,
-    schema: 'WebPage',
-  },
-  {
-    path: '/blocks',
-    name: '已隐藏的博客',
-    summary: '管理自己隐藏的发布源；隐藏只影响个人呈现，公共信息流不变。',
-    indexable: false,
-    llmGroup: null,
-    schema: 'WebPage',
-  },
-  // 后台页面（/admin）不登记在这里：它走
-  // layouts/ConsoleLayout.astro，head 里自带 noindex，也不进 sitemap /
-  // llms 端点（本清单只列 indexable 或前台私有页）。/ops 已并入 /admin，
-  // 只剩一个不索引的跳转入口。2026-11-15 前后台布局拆分时移除了登记过的
-  // /admin、/ops 死条目。
+  // v0.3 去账号：/login、/account、/following、/blocks、/me、/ops 全部作废，
+  // 不再登记路由清单；后台页面（/admin）走 ConsoleLayout，自带 noindex。
 ];
 
 export function findPage(pathname: string): SitePage | undefined {
@@ -267,7 +216,7 @@ export const SITE_FACTS = {
     '不承载全文阅读，也不提供站内 RSS 订阅管理、未读数、OPML 导入导出。',
     '不做社交互动：没有评论、点赞、私信，也不建立用户之间的互动关系。',
     '不做算法推荐，不猜读者可能喜欢什么。',
-    '不要求读者登录：浏览、搜索、看博客目录都匿名可用。',
+    '全员匿名可读：没有账号与登录，浏览、搜索、看博客目录都无需身份。',
     '没有付费、会员与广告。',
   ],
   rights: [

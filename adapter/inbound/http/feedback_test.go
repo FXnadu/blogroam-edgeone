@@ -54,7 +54,7 @@ func outboxRows(t *testing.T, env *testEnv, kind string) []struct {
 func TestFeedbackAnonymousAccepted(t *testing.T) {
 	env := newTestEnv(t)
 	// 匿名：不带 Principal，也不该收到 401（F-15 §3「读者无需账号」）。
-	rec := doReq(env.handler, http.MethodPost, "/api/v1/feedback", validFeedbackBody, nil)
+	rec := doReq(env, http.MethodPost, "/api/v1/feedback", validFeedbackBody, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("匿名提交 = %d, want 200（body %s）", rec.Code, rec.Body.String())
 	}
@@ -76,7 +76,7 @@ func TestFeedbackAnonymousAccepted(t *testing.T) {
 	if got[0].recipient != "email:hello@blogroam.com" {
 		t.Errorf("收件人 = %q", got[0].recipient)
 	}
-	// email 通道：notify.UseCase 不写站内提示，反馈不该混进读者的通知列表。
+	// v0.3：notify.UseCase 只写 outbox（无站内通知表），channel 恒为 email。
 	if got[0].channel != "email" {
 		t.Errorf("channel = %q, want email", got[0].channel)
 	}
@@ -84,11 +84,11 @@ func TestFeedbackAnonymousAccepted(t *testing.T) {
 		t.Errorf("ref_id = %q, want = feedback_id %q", got[0].refID, body.FeedbackID)
 	}
 	var n int
-	if err := env.db.Read().QueryRow(`SELECT count(*) FROM notifications`).Scan(&n); err != nil {
-		t.Fatalf("count notifications: %v", err)
+	if err := env.db.Read().QueryRow(`SELECT count(*) FROM notification_outbox WHERE kind='bug_report'`).Scan(&n); err != nil {
+		t.Fatalf("count bug_report: %v", err)
 	}
-	if n != 1 { // newTestEnv 预置一条，未增加即为「不写站内提示」
-		t.Fatalf("通知数 = %d, want 保持预置的 1", n)
+	if n != 1 {
+		t.Fatalf("bug_report 条数 = %d, want 1", n)
 	}
 }
 
@@ -98,7 +98,7 @@ func TestFeedbackTwoReportsBothPersisted(t *testing.T) {
 	env := newTestEnv(t)
 	ids := map[string]bool{}
 	for i := 0; i < 2; i++ {
-		rec := doReq(env.handler, http.MethodPost, "/api/v1/feedback", validFeedbackBody, nil)
+		rec := doReq(env, http.MethodPost, "/api/v1/feedback", validFeedbackBody, nil)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("第 %d 条 = %d", i+1, rec.Code)
 		}
@@ -138,7 +138,7 @@ func TestFeedbackValidationCodes(t *testing.T) {
 		{"坏 JSON", `{not-json`, "E-15-01"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rec := doReq(env.handler, http.MethodPost, "/api/v1/feedback", tc.body, nil)
+			rec := doReq(env, http.MethodPost, "/api/v1/feedback", tc.body, nil)
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("= %d, want 400（body %s）", rec.Code, rec.Body.String())
 			}
@@ -155,7 +155,7 @@ func TestFeedbackValidationCodes(t *testing.T) {
 // 选填项留空 = 匿名反馈，不应被邮箱校验拦下。
 func TestFeedbackContactOptional(t *testing.T) {
 	env := newTestEnv(t)
-	rec := doReq(env.handler, http.MethodPost, "/api/v1/feedback",
+	rec := doReq(env, http.MethodPost, "/api/v1/feedback",
 		`{"category":"other","content":"这是一条足够长的反馈内容","contact":"  "}`, nil)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("留空联系邮箱应受理 = %d（body %s）", rec.Code, rec.Body.String())
@@ -185,7 +185,7 @@ func TestFeedbackUserAgentFromHeaderOnly(t *testing.T) {
 
 // 骨架口径不变：未装配 Feedback 时仍是 501 + E-90-01，且 taskHints 指到 T-9.1。
 func TestFeedbackPlaceholderWhenNotWired(t *testing.T) {
-	rec := doReq(New(Deps{}), http.MethodPost, "/api/v1/feedback", validFeedbackBody, nil)
+	rec := doReq(&testEnv{handler: New(Deps{})}, http.MethodPost, "/api/v1/feedback", validFeedbackBody, nil)
 	if rec.Code != http.StatusNotImplemented {
 		t.Fatalf("骨架 = %d, want 501", rec.Code)
 	}

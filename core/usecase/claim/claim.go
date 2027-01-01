@@ -42,7 +42,7 @@ const (
 type Claim struct {
 	ID                string
 	BlogID            string
-	UserID            string
+	OwnerEmail        string
 	Method            Method
 	Challenge         string
 	Status            Status
@@ -102,12 +102,12 @@ type Store interface {
 	// SetRevoked 条件更新 claimed → revoked（T-4.4 复查连续缺失，保留记录）。
 	SetRevoked(ctx context.Context, id string, now int64) (bool, error)
 	// Abandon 条件更新 pending/manual_review → rejected（本人，幂等，同不写时间戳）。
-	Abandon(ctx context.Context, id, userID string) (bool, error)
+	Abandon(ctx context.Context, id, ownerEmail string) (bool, error)
 	// ListQueue 人工兜底队列（manual_review 优先，其次 pending），游标分页。
 	ListQueue(ctx context.Context, cursor string, limit int) ([]*Claim, error)
 	// ListMine 返回本人已认领的博客（status='claimed'），按认领时间倒序、
 	// 复合游标 (claimed_at, claim_id) 分页（个人中心「我的博客」）。
-	ListMine(ctx context.Context, userID, cursor string, limit int) ([]*MineItem, error)
+	ListMine(ctx context.Context, ownerEmail, cursor string, limit int) ([]*MineItem, error)
 }
 
 // ChallengeVerifier 由服务端按 blogID 抓取 feed / 首页并判定 challenge
@@ -130,7 +130,7 @@ type SingleOwnerPolicy struct{ claims Store }
 
 var _ port.OwnershipPolicy = SingleOwnerPolicy{}
 
-func (p SingleOwnerPolicy) CanClaim(ctx context.Context, blogID string, _ *model.Principal) (bool, error) {
+func (p SingleOwnerPolicy) CanClaim(ctx context.Context, blogID string) (bool, error) {
 	_, found, err := p.claims.ActiveClaim(ctx, blogID)
 	return !found, err
 }
@@ -139,14 +139,11 @@ func (p SingleOwnerPolicy) CanClaim(ctx context.Context, blogID string, _ *model
 // （F-07 §5 / port/claim.go「判定不散落在 handler」）。规则：未认领的
 // 博客只有管理员能操作；已认领的博客认领人与管理员能操作。纯函数，
 // 查库与错误映射留在入口层，本函数只做授权口径，供 handler 复用。
-func CanOperateBlog(claimed bool, owner string, p *model.Principal) bool {
-	if p == nil {
-		return false
-	}
-	if p.Role == model.RoleAdmin {
+func CanOperateBlog(claimed bool, owner string, p model.Identity) bool {
+	if p.IsAdmin {
 		return true
 	}
-	return claimed && owner == p.ID.String()
+	return p.Email != "" && claimed && owner == p.Email
 }
 
 // NewChallenge 生成一次性随机验证码（C-10：crypto/rand，解除后重新生成）。
@@ -178,7 +175,7 @@ func New(store Store, verifier ChallengeVerifier, notices NoticeWriter, newID fu
 
 // Create 发起认领（F-05 B-05-01 / S-05-1）：生成 challenge，写 pending。
 // 前置：目标博客存在且非 offline、且无有效认领（SingleOwnerPolicy / C-09）。
-func (uc *UseCase) Create(ctx context.Context, p *model.Principal, blogID string, m Method) (*Claim, error) {
+func (uc *UseCase) Create(ctx context.Context, p model.Identity, blogID string, m Method) (*Claim, error) {
 	if m != MethodRSSChallenge && m != MethodMetaTag {
 		return nil, ErrInvalidMethod
 	}
@@ -189,7 +186,7 @@ func (uc *UseCase) Create(ctx context.Context, p *model.Principal, blogID string
 	if !exists || offline {
 		return nil, ErrBlogNotFound
 	}
-	ok, err := uc.policy.CanClaim(ctx, blogID, p)
+	ok, err := uc.policy.CanClaim(ctx, blogID)
 	if err != nil {
 		return nil, err
 	}
@@ -198,7 +195,7 @@ func (uc *UseCase) Create(ctx context.Context, p *model.Principal, blogID string
 	}
 	now := uc.clock.Now().Unix()
 	c := &Claim{
-		ID: uc.newID(), BlogID: blogID, UserID: p.ID.String(),
+		ID: uc.newID(), BlogID: blogID, OwnerEmail: p.Email,
 		Method: m, Challenge: NewChallenge(), Status: StatusPending,
 		LastCheckedAt: now, CreatedAt: now,
 	}
@@ -209,13 +206,13 @@ func (uc *UseCase) Create(ctx context.Context, p *model.Principal, blogID string
 }
 
 // Get 查看认领（F-05 §6）：本人或管理员。
-func (uc *UseCase) Get(ctx context.Context, p *model.Principal, id string) (*Claim, error) {
+func (uc *UseCase) Get(ctx context.Context, p model.Identity, id string) (*Claim, error) {
 	c, err := uc.owned(ctx, p, id)
 	return c, err
 }
 
 // owned 取认领并校验归属（本人 / 管理员），供 Get / Verify / Abandon 复用。
-func (uc *UseCase) owned(ctx context.Context, p *model.Principal, id string) (*Claim, error) {
+func (uc *UseCase) owned(ctx context.Context, p model.Identity, id string) (*Claim, error) {
 	c, found, err := uc.store.Get(ctx, id)
 	if err != nil {
 		return nil, err
@@ -223,7 +220,7 @@ func (uc *UseCase) owned(ctx context.Context, p *model.Principal, id string) (*C
 	if !found {
 		return nil, ErrClaimNotFound
 	}
-	if c.UserID != p.ID.String() && p.Role != model.RoleAdmin {
+	if c.OwnerEmail != p.Email && !p.IsAdmin {
 		return nil, ErrForbidden
 	}
 	return c, nil
@@ -232,7 +229,7 @@ func (uc *UseCase) owned(ctx context.Context, p *model.Principal, id string) (*C
 // Verify 是服务端抓取结果判定（T-4.3）：由服务端现场按 blogID 抓取
 // feed / 首页，命中 challenge 才置 claimed；**请求不携带任何「已验证」
 // 声明**（F-05 §6）。未命中累计 misses，达阈值转 manual_review（S-05-4）。
-func (uc *UseCase) Verify(ctx context.Context, p *model.Principal, id string) (*Claim, error) {
+func (uc *UseCase) Verify(ctx context.Context, p model.Identity, id string) (*Claim, error) {
 	c, err := uc.owned(ctx, p, id)
 	if err != nil {
 		return nil, err
@@ -324,7 +321,7 @@ func (uc *UseCase) Decide(ctx context.Context, id string, approve bool, reason s
 }
 
 // Abandon 用户放弃（S-05-6，幂等）。
-func (uc *UseCase) Abandon(ctx context.Context, p *model.Principal, id string) (*Claim, error) {
+func (uc *UseCase) Abandon(ctx context.Context, p model.Identity, id string) (*Claim, error) {
 	c, err := uc.owned(ctx, p, id)
 	if err != nil {
 		return nil, err
@@ -332,7 +329,7 @@ func (uc *UseCase) Abandon(ctx context.Context, p *model.Principal, id string) (
 	if c.Status != StatusPending && c.Status != StatusManualReview {
 		return nil, ErrInvalidState
 	}
-	changed, err := uc.store.Abandon(ctx, c.ID, c.UserID)
+	changed, err := uc.store.Abandon(ctx, c.ID, c.OwnerEmail)
 	if err != nil {
 		return nil, err
 	}
@@ -377,8 +374,8 @@ func (uc *UseCase) ListQueue(ctx context.Context, cursor string, limit int) ([]*
 }
 
 // ListMine 列出本人已认领的博客（个人中心「我的博客」）。
-func (uc *UseCase) ListMine(ctx context.Context, p *model.Principal, cursor string, limit int) ([]*MineItem, error) {
-	return uc.store.ListMine(ctx, p.ID.String(), cursor, limit)
+func (uc *UseCase) ListMine(ctx context.Context, p model.Identity, cursor string, limit int) ([]*MineItem, error) {
+	return uc.store.ListMine(ctx, p.Email, cursor, limit)
 }
 
 // notify 写认领结果通知（F-11 / T-4.6）：channel=both、收件人 user:<id>、
@@ -393,7 +390,7 @@ func (uc *UseCase) notify(ctx context.Context, c *Claim, approve bool, reason st
 		"approve": approve, "reason": reason,
 	})
 	if err := uc.notices.Notify(ctx, model.OutboxKindClaimResult, c.ID,
-		model.UserRecipient(model.UserID(c.UserID)), string(payload), model.OutboxChannelBoth); err != nil {
+		model.EmailRecipient(c.OwnerEmail), string(payload), model.OutboxChannelBoth); err != nil {
 		slog.WarnContext(ctx, "claim_notice_enqueue_failed", "feature", "F-11",
 			"claim_id", c.ID, "error", err.Error())
 	}

@@ -12,9 +12,9 @@
  *   3. lib/theme.ts（外观偏好的唯一控制器）
  *
  * 误入表现（本布局的核心职责）：
- *   静态构建读不到 cookie，身份只能 CSR 确认。首帧前先把 html 标成 checking，
+ *   静态构建读不到 localStorage，身份只能 CSR 确认。首帧前先把 html 标成 checking，
  *   此时功能标签与后台内容都隐藏，只显示「正在核验管理员身份」；拿到
- *   /api/v1/auth/me 后切成 granted / guest / forbidden / unavailable 之一。
+ *   /api/v1/admin/session 后切成 granted / guest / unavailable 之一。
  *   非管理员看到的是**后台专属的说明页**（不是前台布局、不是空白、不是报错
  *   堆栈，也不露出任何后台功能或半成品骨架），文案明确写出「这是预期的访问
  *   限制，不是页面出错」。禁用 JS 时由 <noscript> 给出同样口径的说明。
@@ -22,7 +22,7 @@
  *
  * 扩展：新增后台页面 → 用本布局 + 在 lib/console-nav.ts 的 CONSOLE_PAGES
  * 加一项；默认就带门控、带页头标签、带独立页脚。后台没有独立登录页，
- * 未授权时统一引导到唯一登录入口 /login（登录后按角色回 /admin）。
+ * 未授权时在本页输入管理员邮箱申请一次性令牌。
  */
 import ThemeBoot from '../components/ThemeBoot.astro';
 import ConsoleHeader from '../components/ConsoleHeader.astro';
@@ -72,36 +72,53 @@ const {
             <div class="gate-card">
               <span class="gate-kicker">管理后台 · 身份核验</span>
               <h1 class="gate-title">正在核验管理员身份</h1>
-              <p class="gate-text">正在确认当前会话的管理员权限。</p>
+              <p class="gate-text">正在确认当前邮箱令牌的管理员权限。</p>
             </div>
           </div>
 
           <div data-gate-state="guest">
             <div class="gate-card">
-              <span class="gate-kicker">管理后台 · 访问受限</span>
+              <span class="gate-kicker">管理后台 · 邮箱令牌</span>
               <h1 class="gate-title">这是管理后台</h1>
               <p class="gate-text">
-                仅管理员可进入。<strong>这是预期的访问限制，不是页面出错</strong>。
+                无账号、无密码：输入管理员邮箱，我们会发一封含一次性链接的邮件；
+                点击链接即可进入。<strong>这是预期的访问限制，不是页面出错</strong>。
               </p>
-              <div class="gate-actions">
-                {/* 单一登录入口：不再有 /admin/login。管理员登录后由服务端按
-                    角色固定落回 /admin，再回到这里核验 role 与 scope。 */}
-                <a class="console-btn console-btn--primary" href="/login">去登录</a>
-                <a class="console-btn" href="/">返回站点首页</a>
-              </div>
-            </div>
-          </div>
-
-          <div data-gate-state="forbidden">
-            <div class="gate-card">
-              <span class="gate-kicker">管理后台 · 权限不足</span>
-              <h1 class="gate-title">这个账号没有后台权限</h1>
+              <form class="gate-form" data-console-apply-form>
+                <label class="sr-only" for="console-email">管理员邮箱</label>
+                <input
+                  id="console-email"
+                  type="email"
+                  name="email"
+                  class="console-input"
+                  placeholder="admin@example.com"
+                  autocomplete="email"
+                  required
+                />
+                <button type="submit" class="console-btn console-btn--primary" data-console-apply>
+                  发送管理员邮件
+                </button>
+              </form>
+              <p class="gate-hint" data-console-apply-hint aria-live="polite"></p>
               <p class="gate-text">
-                <strong data-console-account>当前账号</strong> 没有后台权限。<strong>这是预期的访问限制，不是页面出错</strong>。
+                已收到邮件但链接没自动跳转？把邮件里的令牌粘贴到下面：
               </p>
+              <form class="gate-form" data-console-token-form>
+                <label class="sr-only" for="console-token">一次性令牌</label>
+                <input
+                  id="console-token"
+                  type="text"
+                  name="token"
+                  class="console-input"
+                  placeholder="粘贴一次性令牌"
+                  autocomplete="off"
+                  required
+                />
+                <button type="submit" class="console-btn">使用令牌</button>
+              </form>
+              <p class="gate-hint" data-console-token-hint aria-live="polite"></p>
               <div class="gate-actions">
-                <a class="console-btn console-btn--primary" href="/">返回站点首页</a>
-                <a class="console-btn" href="/account?tab=account">账号设置</a>
+                <a class="console-btn" href="/">返回站点首页</a>
               </div>
             </div>
           </div>
@@ -140,25 +157,32 @@ const {
 
     <script>
       import { initTheme } from '../lib/theme.ts';
-      import { logout } from '../lib/auth.ts';
-      import { resolveConsoleAccess, retryConsoleAccess } from '../lib/console-access.ts';
+      import { requestEmailToken, exchangeAdminToken } from '../lib/identity.ts';
+      import {
+        resolveConsoleAccess,
+        retryConsoleAccess,
+        revokeConsoleAccess,
+        watchIdentityExpiry,
+      } from '../lib/console-access.ts';
       import type { ConsoleAccess } from '../lib/console-access.ts';
 
       initTheme();
+      watchIdentityExpiry();
 
-      const accountEl = document.querySelector<HTMLElement>('[data-console-account]');
       const accountNameEl = document.querySelector<HTMLElement>('[data-console-account-name]');
       const logoutBtn = document.querySelector<HTMLButtonElement>('[data-console-logout]');
       const retryBtn = document.querySelector<HTMLButtonElement>('[data-console-retry]');
+      const applyForm = document.querySelector<HTMLFormElement>('[data-console-apply-form]');
+      const applyHint = document.querySelector<HTMLElement>('[data-console-apply-hint]');
+      const tokenForm = document.querySelector<HTMLFormElement>('[data-console-token-form]');
+      const tokenHint = document.querySelector<HTMLElement>('[data-console-token-hint]');
 
       const paint = (access: ConsoleAccess) => {
-        // 两处账号名：forbidden 说明卡 + 页头会话区。
-        if (accountEl && access.user) accountEl.textContent = access.user.display_name;
-        if (accountNameEl && access.user) accountNameEl.textContent = access.user.display_name;
+        if (accountNameEl && access.email) accountNameEl.textContent = access.email;
         if (retryBtn) retryBtn.disabled = false;
       };
 
-      // 与 islands 共用同一个 in-flight Promise：本页只发一次 /auth/me。
+      // 与 islands 共用同一个 in-flight Promise：URL ?token= 会自动兑换。
       void resolveConsoleAccess().then(paint);
 
       retryBtn?.addEventListener('click', () => {
@@ -166,19 +190,40 @@ const {
         void retryConsoleAccess().then(paint);
       });
 
-      // 后台自己的退出：清会话 → 丢弃身份缓存重新核验，页面当场从
-      // granted 切回 guest 说明页，管理员不必去前台退出。
+      applyForm?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const input = applyForm.querySelector<HTMLInputElement>('input[name="email"]');
+        if (!input?.value || applyHint == null) return;
+        applyHint.textContent = '正在发送…';
+        void requestEmailToken(input.value.trim(), 'admin')
+          .then(() => {
+            applyHint.textContent =
+              '若该邮箱在管理员白名单内，链接已发出；15 分钟内有效且只能用一次。';
+          })
+          .catch((err: unknown) => {
+            applyHint.textContent = err instanceof Error ? err.message : '发送失败，请稍后重试。';
+          });
+      });
+
+      tokenForm?.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const input = tokenForm.querySelector<HTMLInputElement>('input[name="token"]');
+        if (!input?.value || tokenHint == null) return;
+        tokenHint.textContent = '正在校验…';
+        void exchangeAdminToken(input.value.trim())
+          .then(() => revokeConsoleAccess().then(paint))
+          .catch(() => {
+            tokenHint.textContent = '令牌无效或已过期，请重新申请邮件。';
+          });
+      });
+
+      // 清除本地令牌：当场从 granted 切回 guest 说明页。
       logoutBtn?.addEventListener('click', () => {
         logoutBtn.disabled = true;
-        void logout()
-          .catch((err: unknown) => {
-            console.error('[console] logout failed', err);
-          })
-          .then(() => retryConsoleAccess())
-          .then((access) => {
-            paint(access);
-            logoutBtn.disabled = false;
-          });
+        void revokeConsoleAccess().then((access) => {
+          paint(access);
+          logoutBtn.disabled = false;
+        });
       });
     </script>
 

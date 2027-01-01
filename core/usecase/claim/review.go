@@ -130,7 +130,7 @@ func (r *Reviewer) notifyRevoked(ctx context.Context, c *Claim) {
 		"approve": false, "reason": "challenge_missing",
 	})
 	if err := r.notices.Notify(ctx, model.OutboxKindClaimResult, c.ID,
-		model.UserRecipient(model.UserID(c.UserID)), string(payload), model.OutboxChannelBoth); err != nil {
+		model.EmailRecipient(c.OwnerEmail), string(payload), model.OutboxChannelBoth); err != nil {
 		slog.WarnContext(ctx, "claim_review_notice_failed", "feature", "F-11",
 			"claim_id", c.ID, "error", err.Error())
 	}

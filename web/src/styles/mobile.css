@@ -66,8 +66,8 @@
   }
   body .m-tabs {
     display: grid;
-    /* 默认按「未登录」四格排布；确认登录后由 3.1 的规则切回五格。 */
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    /* v0.3 去账号：三格常驻（首页 / 入驻 / 作者），无登录态门控。 */
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     height: var(--m-bar-h);
     margin: 0;
     padding: 0;
@@ -135,23 +135,6 @@
     mask: var(--shape-b) center / contain no-repeat;
   }
 
-  /* 第五格「我的」是普通链接，跳到独立的 /me 页：登录态、退出登录与次级入口
-     全部由该页自理，本层不再持有任何浮层。 */
-
-  /* 3.1 登录态门控 ---------------------------------------------------------
-     静态构建读不到 cookie，登录态由 MobileTabBar 的探针脚本写到
-     html[data-m-signed]。标记缺失（禁用 JS / 请求未回 / 401 / 网络异常）时
-     一律按未登录处理（fail-closed），不显示「进驻」格，也不让四格留出空位。
-     规则只在本 767px 媒体块内：桌面端底栏隐藏，页脚保持站点原样。 */
-  body .m-tab--gated {
-    display: none;
-  }
-  html[data-m-signed='true'] body .m-tabs {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
-  html[data-m-signed='true'] body .m-tab--gated {
-    display: block;
-  }
 
   /* 3.5 首页顶部搜索 / 标签入口 -------------------------------------------
      移动端「首页即标签页」：把原来单独占一格的标签能力收回首页。搜索表单
@@ -271,13 +254,6 @@
     align-items: center;
     min-height: 40px;
     font-size: 13px;
-  }
-  /* 移动端页脚的「提交博客 / 入驻」与底栏同口径门控；桌面端不受影响。 */
-  body .footer-links [data-m-gated-footer] {
-    display: none;
-  }
-  html[data-m-signed='true'] body .footer-links [data-m-gated-footer] {
-    display: block;
   }
   body .footer-bottom {
     padding: 14px var(--gutter) 20px;

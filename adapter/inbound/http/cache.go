@@ -28,6 +28,10 @@ var cacheablePrefixes = []string{"/api/v1/feed", "/api/v1/search", "/api/v1/blog
 var uncacheablePrefixes = []string{"/api/v1/following", "/api/v1/blocks"}
 
 func cacheable(path string) bool {
+	// v0.3 邮箱令牌端点挂在 /api/v1/blogs 前缀下，但不缓存（E-12-06）。
+	if strings.HasSuffix(path, "/edit-link") {
+		return false
+	}
 	for _, p := range uncacheablePrefixes {
 		if path == p || strings.HasPrefix(path, p+"/") {
 			return false

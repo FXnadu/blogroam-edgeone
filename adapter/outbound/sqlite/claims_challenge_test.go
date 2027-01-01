@@ -20,19 +20,17 @@ func TestClaimStoreListChallenges(t *testing.T) {
 			t.Fatalf("exec: %v\nSQL: %s", err, q)
 		}
 	}
-	mustExec(`INSERT INTO users (id, email, display_name, created_at) VALUES (?, ?, ?, ?)`,
-		"u-chal", "chal@example.com", "Chal", 100)
 	for _, id := range []string{"b-mine", "b-other"} {
 		mustExec(`INSERT INTO blogs (id, name, site_url, feed_url, status, created_at)
 			VALUES (?, ?, ?, ?, 'normal', ?)`,
 			id, "Blog "+id, "https://"+id+".invalid/", "https://"+id+".invalid/feed.xml", 100)
 	}
 	// 同一博客的三个状态 + 已放弃的旧凭证都要返回（放弃后旧文章仍不该上首页）。
-	mustExec(`INSERT INTO claims (id, blog_id, user_id, method, challenge, status, created_at)
-		VALUES ('c-1', 'b-mine', 'u-chal', 'rss_challenge', 'BR-1111', 'revoked', 101),
-		       ('c-2', 'b-mine', 'u-chal', 'rss_challenge', 'BR-2222', 'pending', 102),
-		       ('c-3', 'b-mine', 'u-chal', 'meta_tag',      'BR-3333', 'claimed', 103),
-		       ('c-4', 'b-other', 'u-chal', 'rss_challenge', 'BR-9999', 'claimed', 104)`)
+	mustExec(`INSERT INTO claims (id, blog_id, owner_email, method, challenge, status, created_at)
+		VALUES ('c-1', 'b-mine', 'chal@example.com', 'rss_challenge', 'BR-1111', 'revoked', 101),
+		       ('c-2', 'b-mine', 'chal@example.com', 'rss_challenge', 'BR-2222', 'pending', 102),
+		       ('c-3', 'b-mine', 'chal@example.com', 'meta_tag',      'BR-3333', 'claimed', 103),
+		       ('c-4', 'b-other', 'chal@example.com', 'rss_challenge', 'BR-9999', 'claimed', 104)`)
 
 	got, err := store.ListChallenges(ctx, "b-mine")
 	if err != nil {

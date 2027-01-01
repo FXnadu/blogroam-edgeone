@@ -1,39 +1,105 @@
 ---
-// 博主入驻岛屿（F-06 / T-4.1）：CSR 确认登录态后渲染表单与「我的申请」。
-// 静态外壳默认渲染未登录提示（禁用 JS 时也能看到明确说明，不留空白）；
-// 表单本身是静态 HTML，脚本只负责登录态、提交、状态流转与列表渲染；
+// 博主入驻岛屿（F-06 / v0.3 去账号）：无账号、无密码、无会话。
+// 先填邮箱申请一次性验证链接，点击邮件链接回到本页兑换凭证（或粘贴令牌），
+// 之后所有提交随 X-Email-Token 出示身份，凭证用后即焚并链式续期。
+// 表单本身是静态 HTML，脚本负责令牌兑换、提交与列表渲染；
 // 禁用 JS 时的说明由页面 noscript 提供。所有动态节点用 escapeHtml 转义，
-// 样式全部走 global.css 的 CSS 变量，
-// 不引入新的硬编码色值（三层色彩预算：内容无彩、交互石板蓝、语义仅徽章）。
+// 样式全部走 global.css 的 CSS 变量。
+
+// 两种提交方式：
+//   在线表单 → POST /submissions（需邮箱令牌）；
+//   发邮件提交 → POST /email-apply（匿名入 outbox，站方邮箱收到后人工核对）。
 ---
 
 <div id="apply-app">
-  <div id="apply-guest" class="gate" style="display: none;">
-    <span class="gate-mark" aria-hidden="true">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
-        <path d="M12 5v14M5 12h14"></path>
-      </svg>
-    </span>
-    <h2>先登录，再提交博客</h2>
-    <p>首次登录自动创建账号，提交后可在这里查看审核进度。</p>
-    <a class="btn btn--primary gate-action" href="/login">去登录</a>
-  </div>
-
   <div id="apply-fatal" class="state state--error" style="display: none;">
     <span class="state-icon state-icon--alert"></span>
-    <p id="apply-fatal-text">暂时无法确认登录状态，请稍后重试。</p>
+    <p id="apply-fatal-text">暂时无法确认状态，请稍后重试。</p>
     <button id="apply-fatal-retry" class="btn apply-button" type="button">重新加载</button>
   </div>
 
-  <div id="apply-main" style="display: none;">
+  <!-- 表单始终可见：先验证邮箱拿到一次性令牌，再提交申请并管理进度。 -->
+  <div id="apply-main">
+    <!-- 两种提交方式：radio + label 走纯 CSS 切换，禁用 JS 时邮件方式依然可用。 -->
+    <input class="way-radio" type="radio" name="submit-way" id="way-form" checked />
+    <input class="way-radio" type="radio" name="submit-way" id="way-email" />
+    <div class="way-tabs" role="tablist" aria-label="提交方式">
+      <label class="way-tab" for="way-form">在线表单</label>
+      <label class="way-tab" for="way-email">发邮件提交</label>
+    </div>
+
+    <section id="apply-email-way" class="apply-panel apply-mail" aria-labelledby="apply-mail-title">
+      <div class="apply-section-head">
+        <p class="apply-eyebrow">By email</p>
+        <h2 class="apply-title" id="apply-mail-title">发邮件提交</h2>
+        <p class="apply-verify-desc">像写邮件一样把信息写在下面，点发送即可，不用逐个填字段。我们会人工核对并回信告诉你下一步，不用注册、不用收验证码。</p>
+      </div>
+
+      <form id="apply-mail-form" novalidate>
+        <label class="apply-field apply-field--wide">
+          <span class="apply-label">申请内容 <em>必填</em></span>
+          <span class="apply-control apply-control--square">
+            <textarea id="apply-mail-content" class="apply-input apply-textarea apply-mail-textarea" name="content" rows="10" maxlength="8000" placeholder="联系邮箱：you@example.com&#10;博客名称：某某的独立博客&#10;站点地址：https://example.com&#10;Feed 地址：https://example.com/feed.xml&#10;&#10;选填：头像地址 / 博客标签 / 简介" required></textarea>
+          </span>
+        </label>
+
+        <div id="apply-mail-feedback" class="apply-feedback" data-tone="info" role="status" aria-live="polite" style="display: none;">
+          <strong id="apply-mail-feedback-title"></strong>
+          <span id="apply-mail-feedback-detail"></span>
+        </div>
+
+        <div class="apply-actions">
+          <button id="apply-mail-submit" class="btn btn--primary apply-button" type="submit">发送申请</button>
+          <span id="apply-mail-busy" class="apply-busy" style="display: none;">正在发送…</span>
+        </div>
+      </form>
+    </section>
+
+    <div class="apply-form-way">
     <section class="apply-panel" aria-labelledby="apply-form-title">
       <div class="apply-section-head">
         <p class="apply-eyebrow">Blog details</p>
         <h2 class="apply-title" id="apply-form-title">填写博客资料</h2>
+        <p class="apply-verify-desc">无需注册账号：先填写邮箱获取一次性验证链接，点击邮件里的链接即可提交并管理申请。</p>
+      </div>
+
+      <!-- 邮箱一次性令牌面板：验证链接已发，点击邮件链接会自动兑换；也可粘贴令牌。 -->
+      <div id="apply-verify" class="apply-verify" style="display: none;">
+        <div class="apply-verify-head">
+          <span class="state-icon state-icon--check" aria-hidden="true"></span>
+          <div>
+            <h3 class="apply-verify-title">请查收邮箱验证链接</h3>
+            <p id="apply-verify-hint" class="apply-verify-copy">验证链接已发到你的邮箱（15 分钟内有效，仅可用一次）。点击链接即可回到本页继续提交。</p>
+          </div>
+        </div>
+        <form id="apply-code-form" class="apply-verify-row" novalidate>
+          <input
+            class="apply-input"
+            name="verify_code"
+            type="text"
+            autocomplete="one-time-code"
+            placeholder="或粘贴邮件里的令牌"
+            aria-label="邮箱一次性令牌"
+            aria-describedby="apply-code-error"
+            required
+          />
+          <button class="btn btn--primary apply-verify-btn" type="submit" id="apply-code-btn">使用令牌</button>
+        </form>
+        <p class="apply-verify-actions">
+          <button class="btn-link" type="button" id="apply-resend">没收到？重新发送验证链接</button>
+        </p>
+        <p id="apply-code-error" class="apply-verify-error" role="alert" aria-live="polite" style="display: none;"></p>
+        <p id="apply-code-status" class="field-hint" role="status" aria-live="polite" style="display: none;"></p>
       </div>
 
       <form id="apply-form" novalidate>
         <div class="apply-grid">
+          <label class="apply-field apply-field--wide">
+            <span class="apply-label">邮箱 <em id="apply-email-required">必填</em></span>
+            <span class="apply-control">
+              <input class="apply-input" name="email" type="email" inputmode="email" autocomplete="email" maxlength="200" placeholder="you@example.com（用于接收一次性验证链接与审核结果）" />
+            </span>
+          </label>
           <label class="apply-field apply-field--wide">
             <span class="apply-label">博客名称 <em>必填</em></span>
             <span class="apply-control">
@@ -96,9 +162,20 @@
           <span id="apply-busy" class="apply-busy" style="display: none;">正在检查站点与 Feed，请稍候…</span>
         </div>
       </form>
-    </section>
 
-    <section class="apply-history" aria-labelledby="apply-history-title">
+      <div class="apply-next">
+        <p class="apply-next-title">提交后会发生什么</p>
+        <ol class="apply-next-list">
+          <li>自动检查站点与 Feed 是否可用</li>
+          <li>在「我的申请」里拿到归属验证码，放进博客：发一篇 RSS 新文章，或改首页 HTML</li>
+          <li>服务端抓取确认后进入人工审核，通过后收录</li>
+        </ol>
+        <p class="apply-next-fallback">托管博客（Medium / Substack 等）用 RSS 文章验证即可，不需要域名。平台若两种都改不了，回信告诉我们，人工核对收录。</p>
+      </div>
+    </section>
+    </div>
+
+    <section id="apply-history" class="apply-history" aria-labelledby="apply-history-title">
       <h2 class="section-title" id="apply-history-title">我的申请</h2>
       <div id="apply-loading" class="skeleton-list" aria-hidden="true" style="display: none;">
         <div class="skeleton skeleton-row"></div>
@@ -121,8 +198,15 @@
 </div>
 
 <script>
-  import { me } from '../lib/auth.ts';
+  import {
+    AuthError,
+    clearTokens,
+    exchangeEditToken,
+    getEditToken,
+    requestEmailToken,
+  } from '../lib/identity.ts';
   import { escapeHtml } from '../lib/site.ts';
+  import { sendEmailApplication } from '../lib/emailapply.ts';
   import { formatRelativeTime } from '../lib/date.ts';
   import { challengeExample } from '../lib/claims.ts';
   import { blogTagsError, mountBlogTagsInput } from '../lib/blog-tags-input.ts';
@@ -148,7 +232,14 @@
   type Tone = 'info' | 'ok' | 'warn' | 'error';
 
   const appEl = document.getElementById('apply-app') as HTMLElement | null;
-  const guestEl = document.getElementById('apply-guest') as HTMLElement;
+  const verifyEl = document.getElementById('apply-verify') as HTMLElement;
+  const verifyHintEl = document.getElementById('apply-verify-hint') as HTMLElement;
+  const codeForm = document.getElementById('apply-code-form') as HTMLFormElement;
+  const codeBtn = document.getElementById('apply-code-btn') as HTMLButtonElement;
+  const codeErrorEl = document.getElementById('apply-code-error') as HTMLElement;
+  const codeStatusEl = document.getElementById('apply-code-status') as HTMLElement;
+  const resendBtn = document.getElementById('apply-resend') as HTMLButtonElement;
+  const codeInput = codeForm.querySelector<HTMLInputElement>('input[name="verify_code"]')!;
   const fatalEl = document.getElementById('apply-fatal') as HTMLElement;
   const fatalTextEl = document.getElementById('apply-fatal-text') as HTMLElement;
   const fatalRetryBtn = document.getElementById('apply-fatal-retry') as HTMLButtonElement;
@@ -167,6 +258,45 @@
   const feedbackTitleEl = document.getElementById('apply-feedback-title') as HTMLElement;
   const feedbackDetailEl = document.getElementById('apply-feedback-detail') as HTMLElement;
 
+  // 邮件提交方式：匿名写一段文字 → POST /email-apply → outbox → 站方邮箱。
+  const mailForm = document.getElementById('apply-mail-form') as HTMLFormElement;
+  const mailContentEl = document.getElementById('apply-mail-content') as HTMLTextAreaElement;
+  const mailSubmitBtn = document.getElementById('apply-mail-submit') as HTMLButtonElement;
+  const mailBusyEl = document.getElementById('apply-mail-busy') as HTMLElement;
+  const mailFeedbackEl = document.getElementById('apply-mail-feedback') as HTMLElement;
+  const mailFeedbackTitleEl = document.getElementById('apply-mail-feedback-title') as HTMLElement;
+  const mailFeedbackDetailEl = document.getElementById('apply-mail-feedback-detail') as HTMLElement;
+
+  function showMailFeedback(title: string, detail: string, tone: Tone) {
+    mailFeedbackTitleEl.textContent = title;
+    mailFeedbackDetailEl.textContent = detail;
+    mailFeedbackEl.dataset.tone = tone;
+    show(mailFeedbackEl);
+  }
+
+  mailForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const content = mailContentEl.value.trim();
+    if (!content) {
+      showMailFeedback('请先写点内容。', '把联系邮箱、博客名称、站点地址和 Feed 地址写清楚再发送。', 'error');
+      mailContentEl.focus();
+      return;
+    }
+    mailSubmitBtn.disabled = true;
+    show(mailBusyEl);
+    hide(mailFeedbackEl);
+    try {
+      const res = await sendEmailApplication({ content });
+      mailForm.reset();
+      showMailFeedback('申请已发送。', `编号 ${res.application_id}。我们会人工核对并回信告知下一步，请留意邮箱。`, 'ok');
+    } catch (err) {
+      showMailFeedback(messageOf(err), '请检查填写内容后重试。', 'error');
+    } finally {
+      mailSubmitBtn.disabled = false;
+      hide(mailBusyEl);
+    }
+  });
+
   const loadingEl = document.getElementById('apply-loading') as HTMLElement;
   const emptyEl = document.getElementById('apply-empty') as HTMLElement;
   const listErrorEl = document.getElementById('apply-list-error') as HTMLElement;
@@ -180,6 +310,10 @@
   let nextCursor: string | null = null;
   let isLoading = false;
   let editingItem: SubmissionItem | null = null;
+  // 是否持有邮箱一次性令牌：决定能否直接提交与查看「我的申请」。
+  let hasToken = false;
+  // 待验证邮箱：申请邮件令牌时记录，用于重发。
+  let pendingEmail = '';
 
   function show(el: HTMLElement) {
     el.style.display = '';
@@ -188,6 +322,89 @@
   function hide(el: HTMLElement) {
     el.style.display = 'none';
   }
+
+  /** 重发冷却：与后端严格档限流对齐，先挡住连点。 */
+  const RESEND_SECONDS = 60;
+  let resendUntil = 0;
+  let resendTimer: number | undefined;
+
+  function setResendBtn(label: string, disabled: boolean) {
+    resendBtn.textContent = label;
+    resendBtn.disabled = disabled;
+  }
+
+  function startResendCooldown() {
+    window.clearInterval(resendTimer);
+    const tick = () => {
+      const left = Math.max(0, Math.ceil((resendUntil - Date.now()) / 1000));
+      if (left <= 0) {
+        window.clearInterval(resendTimer);
+        resendTimer = undefined;
+        setResendBtn('没收到？重新发送验证链接', false);
+        return;
+      }
+      setResendBtn(`重新发送（${left}s）`, true);
+    };
+    tick();
+    resendTimer = window.setInterval(tick, 500);
+  }
+
+  /** 显示邮箱验证链接面板：邮件链接会自动兑换，也可手动粘贴令牌。 */
+  function showVerifyPanel(email: string) {
+    pendingEmail = email;
+    verifyHintEl.textContent = `验证链接已发到 ${email}（15 分钟内有效，仅可用一次）。点击邮件里的链接即可回到本页继续；也可把令牌粘贴到下面。`;
+    resendUntil = Date.now() + RESEND_SECONDS * 1000;
+    hide(codeErrorEl);
+    hide(codeStatusEl);
+    show(verifyEl);
+    startResendCooldown();
+    verifyEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    codeInput.focus();
+  }
+
+  /** 重新发送验证链接：防枚举口径统一，失败只记控制台。 */
+  resendBtn.addEventListener('click', () => {
+    if (!pendingEmail || resendBtn.disabled) return;
+    resendUntil = Date.now() + RESEND_SECONDS * 1000;
+    hide(codeErrorEl);
+    show(codeStatusEl);
+    codeStatusEl.textContent = '验证链接已重新发送，请查收邮件。';
+    startResendCooldown();
+    void requestEmailToken(pendingEmail, 'verify_email').catch((err: unknown) => {
+      console.error('[submit] resend failed', err);
+    });
+  });
+
+  /** 令牌提交：成功后写入 localStorage，展开「我的申请」。 */
+  codeForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const token = codeInput.value.trim();
+    if (!token) {
+      codeErrorEl.textContent = '请粘贴邮件中的一次性令牌。';
+      show(codeErrorEl);
+      codeInput.focus();
+      return;
+    }
+    codeBtn.disabled = true;
+    hide(codeErrorEl);
+    hide(codeStatusEl);
+    try {
+      await exchangeEditToken(token);
+      window.clearInterval(resendTimer);
+      resendTimer = undefined;
+      hide(verifyEl);
+      await start();
+      setFeedback('邮箱验证通过。', '现在可以提交申请、查看进度并完成博客归属验证了。', 'ok');
+    } catch (err) {
+      codeBtn.disabled = false;
+      codeInput.select();
+      codeErrorEl.textContent = err instanceof AuthError && err.message
+        ? err.message
+        : '令牌无效或已过期，请重新申请。';
+      show(codeErrorEl);
+      console.error('[submit] exchange token failed', err);
+    }
+  });
 
   function messageOf(err: unknown): string {
     return err instanceof SubmissionError ? err.message : '网络或服务暂时不可用，请稍后重试。';
@@ -225,6 +442,7 @@
       description: fieldValue('description'),
       contact: fieldValue('contact'),
       blog_tags: fieldValue('blog_tags'),
+      email: fieldValue('email'),
     };
   }
 
@@ -239,6 +457,10 @@
   }
 
   function validateForm(body: SubmissionForm): string | null {
+    // 邮箱始终必填：用于接收一次性验证链接（后端忽略 body.email，以令牌为准）。
+    if (!body.email) return '请填写邮箱，用于接收一次性验证链接与审核结果。';
+    if (body.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.email)) return '请填写有效的邮箱地址。';
+    if (body.email && [...body.email].length > 200) return '邮箱地址不能超过 200 字。';
     if (!body.blog_name) return '请填写博客名称。';
     if ([...body.blog_name].length > 100) return '博客名称不能超过 100 字。';
     if (!validHttpUrl(body.site_url)) return '请填写以 http:// 或 https:// 开头的站点地址。';
@@ -435,7 +657,7 @@
       hide(moreEl);
       listErrorTextEl.textContent =
         err instanceof SubmissionError && err.status === 401
-          ? '登录已失效，请重新登录后再查看申请。'
+          ? '邮箱令牌已失效，请重新验证邮箱后再查看申请。'
           : messageOf(err);
       show(listErrorEl);
     } finally {
@@ -454,20 +676,36 @@
     }
     setBusy(true);
     try {
+      // v0.3：先验证邮箱取得一次性令牌，再提交表单。令牌失效时重新发邮件。
+      if (!hasToken) {
+        await requestEmailToken(body.email!, 'verify_email');
+        setFeedback('验证链接已发送。', '点击邮件中的链接回到本页，即可继续提交这份申请。', 'ok');
+        showVerifyPanel(body.email!);
+        return;
+      }
       if (editingItem) {
         const id = editingItem.id;
         await patchSubmission(id, patchFields(body));
         const res = await resubmitSubmission(id);
         setEditing(null);
         showResult(res);
+        await loadMine(true);
       } else {
         const res = await createSubmission(body);
         if (res.status === 'pending_review' || res.status === 'pending_ownership') form.reset();
         showResult(res);
+        await loadMine(true);
       }
-      await loadMine(true);
     } catch (err) {
-      setFeedback(messageOf(err), '', 'error');
+      if (err instanceof SubmissionError && err.status === 401) {
+        hasToken = false;
+        clearTokens();
+        await requestEmailToken(body.email!, 'verify_email');
+        setFeedback('邮箱令牌已失效，已重新发送验证链接。', '点击邮件中的链接后可继续提交。', 'warn');
+        showVerifyPanel(body.email!);
+      } else {
+        setFeedback(messageOf(err), '', 'error');
+      }
     } finally {
       setBusy(false);
     }
@@ -550,19 +788,33 @@
   listRetryBtn.addEventListener('click', () => void loadMine(true));
 
   async function start() {
-    hide(guestEl);
+    hide(verifyEl);
     hide(fatalEl);
-    hide(mainEl);
     try {
-      const user = await me();
-      if (!user) {
-        show(guestEl);
-        return;
+      // 邮件链接落点 /submit?token=...：用后即焚换取编辑凭证并清掉 URL 里的 token。
+      const urlToken = new URLSearchParams(window.location.search).get('token');
+      let justVerified = false;
+      if (urlToken) {
+        try {
+          await exchangeEditToken(urlToken);
+          justVerified = true;
+        } catch (err) {
+          setFeedback('验证链接已失效。', '请重新填写邮箱申请新的验证链接。', 'error');
+          console.error('[submit] exchange token failed', err);
+        }
       }
-      show(mainEl);
-      await loadMine(true);
+      hasToken = !!getEditToken();
+      const emailLabel = document.getElementById('apply-email-required');
+      if (emailLabel) emailLabel.textContent = '必填';
+      // 「我的申请」只对持令牌者可见；无令牌时收起，避免出现空标题。
+      const historyEl = document.getElementById('apply-history');
+      if (historyEl) historyEl.style.display = hasToken ? '' : 'none';
+      if (hasToken) await loadMine(true);
+      if (justVerified) {
+        setFeedback('邮箱验证通过。', '现在可以提交申请、查看进度并完成博客归属验证了。', 'ok');
+      }
     } catch (err) {
-      fatalTextEl.textContent = `暂时无法确认登录状态：${messageOf(err)}`;
+      fatalTextEl.textContent = `暂时无法确认状态：${messageOf(err)}`;
       show(fatalEl);
     }
   }
@@ -573,7 +825,178 @@
 </script>
 
 <style is:global>
-  /* 登录门槛见 global.css 的 .gate（与关注页共用），这里只留表单与列表样式。 */
+  /* 提交方式切换：沿用主题选择器的切换语言——外层斜切不规则轮廓，选中项
+     深色高亮块 + 反白文字（见 global.css .appearance-options / SHAPE_SCALING.md）。
+     这里用 label 的 ::before 直接画高亮，纯 CSS 生效，禁用 JS 也能切换。 */
+  .way-radio {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .way-tabs {
+    position: relative;
+    isolation: isolate;
+    display: inline-flex;
+    gap: 4px;
+    margin-bottom: 24px;
+    padding: 3px;
+    background: transparent;
+  }
+
+  .way-tabs::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border: 1px solid var(--line);
+    border-radius: 12px 12px 10.5px 12px;
+    background: var(--surface);
+    transform: skewX(-5deg);
+    pointer-events: none;
+  }
+
+  .way-tab {
+    position: relative;
+    isolation: isolate;
+    padding: 8px 16px;
+    color: var(--ink-soft);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+    transition: color 0.15s ease;
+  }
+
+  .way-tab::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: 10px 10px 9px 10px;
+    background: var(--ink);
+    transform: skewX(-5deg);
+    opacity: 0;
+    transition: opacity 0.18s ease;
+    pointer-events: none;
+  }
+
+  .way-tab:hover {
+    color: var(--ink);
+  }
+
+  #way-form:checked ~ .way-tabs label[for="way-form"],
+  #way-email:checked ~ .way-tabs label[for="way-email"] {
+    color: var(--paper);
+  }
+
+  #way-form:checked ~ .way-tabs label[for="way-form"]::before,
+  #way-email:checked ~ .way-tabs label[for="way-email"]::before {
+    opacity: 1;
+  }
+
+  #way-form:focus-visible ~ .way-tabs label[for="way-form"],
+  #way-email:focus-visible ~ .way-tabs label[for="way-email"] {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  #way-form:checked ~ #apply-email-way,
+  #way-email:checked ~ .apply-form-way {
+    display: none;
+  }
+
+  /* 邮件提交表单复用 .apply-grid / .apply-field / .apply-feedback / .apply-actions，
+     不另立一套样式。 */
+
+  /* 邮箱验证面板（免注册入驻）：提交后才出现，复用表单输入与按钮样式，
+     只补一块容器与「输入 + 按钮」布局，不引入新色值。 */
+  .apply-verify {
+    min-width: 0;
+    margin-bottom: 24px;
+    padding: 24px;
+    border: 1px solid var(--line);
+    border-radius: 24px 18px 21px 15px;
+    background: var(--surface-2);
+  }
+
+  .apply-verify-desc {
+    max-width: 62ch;
+    margin: 0 0 24px;
+    color: var(--ink-soft);
+    font-size: 13.5px;
+    line-height: 1.7;
+  }
+
+  .apply-verify-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+
+  .apply-verify-head .state-icon {
+    flex: 0 0 auto;
+    margin-top: 2px;
+  }
+
+  .apply-verify-title {
+    margin: 0;
+    color: var(--ink);
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  .apply-verify-copy {
+    margin: 6px 0 0;
+    color: var(--ink-soft);
+    font-size: 13.5px;
+    line-height: 1.7;
+  }
+
+  .apply-verify-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .apply-verify-row .apply-input {
+    flex: 1 1 240px;
+    min-width: 0;
+    min-height: 42px;
+    border: 1px solid var(--line-strong);
+    background: var(--surface);
+  }
+
+  .apply-verify-btn {
+    flex: 0 0 auto;
+    height: 42px;
+  }
+
+  .apply-verify-actions {
+    margin: 12px 0 0;
+  }
+
+  .apply-verify-error {
+    margin: 10px 0 0;
+    color: var(--bad-fg);
+    font-size: 13px;
+    line-height: 1.6;
+  }
+
+  @media (max-width: 640px) {
+    .apply-verify {
+      padding: 18px;
+    }
+    .apply-verify-row .apply-input,
+    .apply-verify-btn {
+      flex: 1 1 100%;
+    }
+  }
 
   /* 表单头部 -------------------------------------------------------------- */
   .apply-panel {
@@ -703,6 +1126,49 @@
     min-height: 108px;
     resize: vertical;
     line-height: 1.65;
+  }
+
+  /* 大文本框保持正立，不用全站输入框的轻微斜切。 */
+  .apply-control--square::before {
+    transform: none;
+    border-radius: 12px 10px 11px 9px;
+  }
+
+  .apply-mail-textarea {
+    min-height: 260px;
+  }
+
+  /* 提交后流程说明：两个入口共用，颜色只取现有变量。 */
+  .apply-next {
+    margin-top: 24px;
+    padding: 16px 18px;
+    border: 1px solid var(--line);
+    border-radius: 12px 9px 11px 8px;
+    background: var(--surface-2);
+  }
+
+  .apply-next-title {
+    margin: 0 0 8px;
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .apply-next-list {
+    margin: 0;
+    padding-left: 1.4em;
+    color: var(--ink-soft);
+    font-size: 13px;
+    line-height: 1.8;
+  }
+
+  .apply-next-fallback {
+    margin: 10px 0 0;
+    padding-top: 10px;
+    border-top: 1px solid var(--line);
+    color: var(--ink-mute);
+    font-size: 12.5px;
+    line-height: 1.7;
   }
 
   /* 操作与反馈 ------------------------------------------------------------ */
