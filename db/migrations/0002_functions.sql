@@ -4,10 +4,13 @@
 -- 「一批文章入库 + 标签关联 + 源健康 + 轮次收尾」这类多步写，必须整段跑在一个函数体内，
 -- 否则中途失败会留下半截数据。
 --
--- 调用方式（Go 侧 / 任意语言）：
---   POST {MY_PG_URL}/rpc/ingest_batch         body = 参数 JSON
---   POST {MY_PG_URL}/rpc/claim_next_round     body = {"p_stale_seconds": 900}
---   POST {MY_PG_URL}/rpc/finish_crawl_round    body = {"p_run_id": "...", "p_result": {...}}
+-- 调用方式（Go 侧 / 任意语言）——实测口径：PostgREST 的 rpc 按「命名参数」匹配，
+-- 请求体是「参数名 → 值」的对象，不是裸参数值：
+--   POST {MY_PG_URL}/rpc/ingest_batch         body = {"payload": {"articles": [...]}}
+--   POST {MY_PG_URL}/rpc/claim_next_round     body = {"p_stale_seconds": 900, "p_new_id": "..."}
+--   POST {MY_PG_URL}/rpc/finish_crawl_round   body = {"p_run_id": "...", "p_result": {...}}
+--   POST {MY_PG_URL}/rpc/prune_articles       body = {"p_keep_days": 365}
+-- 若把裸值当初级 JSON 传（如 {"articles": []}），会报 “function xxx() does not exist”（42883）。
 -- 鉴权头：仅服务端可用的私钥（secret key），不放浏览器。
 --
 -- 全部 create or replace，幂等。
@@ -203,8 +206,10 @@ as $$
 declare
     v_deleted integer := 0;
 begin
+    -- 注意：必须先转 bigint 再乘。integer * 86400 在 keep_days > 24855 时溢出（实测 22003）。
     delete from articles
-     where published_at < extract(epoch from now())::bigint - coalesce(p_keep_days, 365) * 86400;
+     where published_at < extract(epoch from now())::bigint
+                          - coalesce(p_keep_days, 365)::bigint * 86400;
 
     get diagnostics v_deleted = row_count;
     return jsonb_build_object('ok', true, 'deleted', v_deleted);
