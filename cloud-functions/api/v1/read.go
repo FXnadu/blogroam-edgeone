@@ -112,10 +112,11 @@ func readSearch(w http.ResponseWriter, conf readPG, q url.Values) {
 	where := []string{}
 
 	if term := readCleanTerm(q.Get("q")); term != "" {
-		where = append(where, "title=ilike.*"+url.QueryEscape(term)+"*")
+		// 值交给 url.Values 统一编码一次；不要预先 QueryEscape，否则 % 会被二次编码成 %25。
+		where = append(where, "title=ilike.*"+term+"*")
 	}
 	if tag := strings.TrimSpace(q.Get("tag")); tag != "" {
-		where = append(where, "article_tags.tag=eq."+url.QueryEscape(tag))
+		where = append(where, "article_tags.tag=eq."+tag)
 	}
 	if cursor := strings.TrimSpace(q.Get("cursor")); cursor != "" {
 		clause, err := readCursorClause(cursor)
@@ -152,26 +153,31 @@ func readBlogList(w http.ResponseWriter, conf readPG, q url.Values) {
 	base.Set("select", "id,name,site_url,status,description,last_success_at,created_at")
 	base.Set("order", "created_at.asc,id.asc")
 	if term != "" {
-		like := url.QueryEscape(term)
-		base.Set("or", fmt.Sprintf("(name.ilike.*%s*,site_url.ilike.*%s*,description.ilike.*%s*)", like, like, like))
+		like := "*" + term + "*"
+		base.Set("or", fmt.Sprintf("(name.ilike.%s,site_url.ilike.%s,description.ilike.%s)", like, like, like))
 	}
 
 	pageQuery := base.Encode() + "&limit=" + strconv.Itoa(limit) + "&offset=" + strconv.Itoa((page-1)*limit)
-	rows, contentRange, err := readSelectRaw(conf, "sources", pageQuery)
+	rows, _, err := readSelectRaw(conf, "sources", pageQuery)
 	if err != nil {
 		readFail(w, http.StatusBadGateway, "upstream_error", err.Error())
 		return
 	}
 
-	matched := readCountFromRange(contentRange)
+	// Data API 不回 Content-Range 计数头（实测恒为空），所以总数直接用「只取 id」的
+	// 轻查询自己数一遍：源是站长手工维护的，量级在几十到几百，代价可以忽略。
+	filterParams := url.Values{}
+	filterParams.Set("select", "id")
+	if term != "" {
+		like := "*" + term + "*"
+		filterParams.Set("or", fmt.Sprintf("(name.ilike.%s,site_url.ilike.%s,description.ilike.%s)", like, like, like))
+	}
+	matched := readCountRows(conf, "sources", filterParams)
 	total := matched
 	if term != "" {
-		// 有筛选时 matched 是筛选后的条数，total 需要一次无筛选计数。
-		countQuery := url.Values{}
-		countQuery.Set("select", "id")
-		if _, allRange, err := readSelectRaw(conf, "sources", countQuery.Encode()+"&limit=1"); err == nil {
-			total = readCountFromRange(allRange)
-		}
+		allParams := url.Values{}
+		allParams.Set("select", "id")
+		total = readCountRows(conf, "sources", allParams)
 	}
 
 	items := make([]map[string]any, 0, len(rows))
@@ -279,7 +285,7 @@ func readBlogArticles(w http.ResponseWriter, conf readPG, q url.Values) {
 	}
 
 	limit := readLimit(q)
-	where := []string{"source_id=eq." + url.QueryEscape(id)}
+	where := []string{"source_id=eq." + id}
 	if cursor := strings.TrimSpace(q.Get("cursor")); cursor != "" {
 		clause, err := readCursorClause(cursor)
 		if err != nil {
@@ -532,19 +538,12 @@ func readHasTagFilter(where []string) bool {
 	return false
 }
 
-func readCountFromRange(contentRange string) int {
-	if contentRange == "" {
-		return 0
-	}
-	idx := strings.LastIndex(contentRange, "/")
-	if idx < 0 || idx == len(contentRange)-1 {
-		return 0
-	}
-	n, err := strconv.Atoi(contentRange[idx+1:])
+func readCountRows(conf readPG, table string, params url.Values) int {
+	rows, _, err := readSelectRaw(conf, table, params.Encode())
 	if err != nil {
 		return 0
 	}
-	return n
+	return len(rows)
 }
 
 func readISO(unix *int64) any {
