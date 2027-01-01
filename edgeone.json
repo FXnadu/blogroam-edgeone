@@ -7,5 +7,11 @@
     "postgres": {
       "migrations": "db/migrations"
     }
-  }
+  },
+  "rewrites": [
+    {
+      "source": "/blogs/*",
+      "destination": "/blogs/detail"
+    }
+  ]
 }
