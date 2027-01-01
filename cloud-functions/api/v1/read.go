@@ -61,6 +61,8 @@ func Handler(w http.ResponseWriter, r *http.Request) {
 		readBlogDetail(w, conf, q)
 	case "blog-articles":
 		readBlogArticles(w, conf, q)
+	case "status":
+		readStatus(w, conf)
 	default:
 		readFail(w, http.StatusBadRequest, "bad_op", "缺少或无法识别的 op，可用：feed、search、blogs、blog、blog-articles")
 	}
@@ -305,6 +307,72 @@ func readBlogArticles(w http.ResponseWriter, conf readPG, q url.Values) {
 		"next_cursor": next,
 		"day_groups":  []string{},
 	})
+}
+
+// readStatus 是抓取健康度的只读快照：站长用它确认「定时抓取到底有没有跑」。
+// 只暴露计数与最近几轮的时间/结果，不含任何内部凭据或源之外的隐私。
+func readStatus(w http.ResponseWriter, conf readPG) {
+	counts := map[string]any{}
+	for name, table := range map[string]string{"articles": "articles", "sources": "sources"} {
+		params := url.Values{}
+		params.Set("select", "id")
+		counts[name] = readCountRows(conf, table, params)
+	}
+
+	runsParams := url.Values{}
+	runsParams.Set("select", "id,started_at,finished_at,status,sources_due,sources_ok,sources_failed,error_summary")
+	runsParams.Set("order", "started_at.desc")
+	runsParams.Set("limit", "10")
+
+	rows, _, err := readSelectRaw(conf, "crawl_runs", runsParams.Encode())
+	if err != nil {
+		readFail(w, http.StatusBadGateway, "upstream_error", err.Error())
+		return
+	}
+
+	runs := make([]map[string]any, 0, len(rows))
+	for _, row := range rows {
+		var v struct {
+			ID             string  `json:"id"`
+			StartedAt      int64   `json:"started_at"`
+			FinishedAt     *int64  `json:"finished_at"`
+			Status         string  `json:"status"`
+			SourcesDue     int     `json:"sources_due"`
+			SourcesOK      int     `json:"sources_ok"`
+			SourcesFailed  int     `json:"sources_failed"`
+			ErrorSummary   *string `json:"error_summary"`
+		}
+		if err := json.Unmarshal(row, &v); err != nil {
+			continue
+		}
+		var errSummary any
+		if v.ErrorSummary != nil {
+			errSummary = *v.ErrorSummary
+		}
+		runs = append(runs, map[string]any{
+			"id":             v.ID,
+			"started_at":     time.Unix(v.StartedAt, 0).UTC().Format(time.RFC3339),
+			"finished_at":    readISO(v.FinishedAt),
+			"status":         v.Status,
+			"sources_due":    v.SourcesDue,
+			"sources_ok":     v.SourcesOK,
+			"sources_failed": v.SourcesFailed,
+			"error_summary":  errSummary,
+		})
+	}
+
+	readOK(w, map[string]any{
+		"counts":   counts,
+		"last_run": readFirst(runs),
+		"runs":     runs,
+	})
+}
+
+func readFirst(items []map[string]any) any {
+	if len(items) == 0 {
+		return nil
+	}
+	return items[0]
 }
 
 // ---------------------------------------------------------------- 数据访问
