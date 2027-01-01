@@ -2,5 +2,10 @@
   "installCommand": "cd web && npm ci",
   "buildCommand": "cd web && npm run build",
   "outputDirectory": "web/dist",
-  "nodeVersion": "22.21.1"
+  "nodeVersion": "22.21.1",
+  "integrations": {
+    "postgres": {
+      "migrations": "db/migrations"
+    }
+  }
 }
