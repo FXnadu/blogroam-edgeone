@@ -7,5 +7,14 @@
     "postgres": {
       "migrations": "db/migrations"
     }
-  }
+  },
+  "schedules": [
+    {
+      "name": "crawl-rss",
+      "cron": "*/30 * * * *",
+      "timezone": "Asia/Shanghai",
+      "method": "POST",
+      "path": "/api/internal/crawl/tick?cron=1"
+    }
+  ]
 }
