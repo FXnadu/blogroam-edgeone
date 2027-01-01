@@ -278,7 +278,7 @@ svg {
 }
 
 /* 标记：30px 轻不对称圆角方形内是自绘的单线 BR monogram（见 Nav.astro）。
-   尺寸保持 30px，与账户区按钮对齐；颜色仍走 --ink / --paper / --accent。 */
+   尺寸保持 30px，与页头右侧的导航项、外观按钮同高；颜色仍走 --ink / --paper / --accent。 */
 .brand-mark {
   display: grid;
   place-items: center;
@@ -328,6 +328,92 @@ svg {
 
 .header-inner nav {
   margin-left: auto;
+}
+
+/* 主导航项 --------------------------------------------------------------
+   注意：这一整块是页头导航的基础样式（横排 flex + 悬停/选中态背景）。
+   前端剥离时曾被连同账号区样式一起误删，导致桌面上 `<ul class="nav-links">`
+   退回浏览器默认样式（竖排 + 项目符号），页头看起来是坏的。
+   现按老项目原样迁回；账号区（.account-slot / .account-avatar）已不存在，不再迁。
+   ---- */
+
+/* 间距一律等宽：形状各自不对称是刻意的（呼应品牌标记的轻不对称），距离不齐会被读成写错了。
+   原先按 3 / 1 / 4 / 2 px 排微差，实测「文章 → 标签」只剩 1px，而 active 态的深色底铺满
+   整个 54px 盒子（::before 是 inset: 0），两个按钮看起来就是贴在一起的。 */
+.nav-links {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.nav-link {
+  position: relative;
+  isolation: isolate;
+  display: inline-block;
+  padding: 6px 13px;
+  color: var(--ink-soft);
+  font-size: 14px;
+  transition: color 0.18s ease;
+}
+
+/* 背景形状由 ::before 承载：四角曲率各自不同 + 盒子形状变换。
+   文字层不动，始终水平。z-index:-1 配合 isolation 确保背景在文字下、
+   且不会穿出到 header 背景之后。 */
+.nav-link::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 14px 11px 8px 12px;
+  background: transparent;
+  transition: background 0.18s ease;
+}
+
+/* 曲率轮换：[14, 11, 8, 12] 顺时针移动波谷 8。 */
+.nav-links li:nth-child(4n+2) .nav-link::before {
+  border-radius: 12px 14px 11px 8px;
+}
+.nav-links li:nth-child(4n+3) .nav-link::before {
+  border-radius: 8px 12px 14px 11px;
+}
+.nav-links li:nth-child(4n+4) .nav-link::before {
+  border-radius: 11px 8px 12px 14px;
+}
+
+/* 形状变换：矩形 → 平行四边形 → 梯形 → 倒梯形 → 反向平行四边形。
+   与曲率叠加，每个按钮轮廓都不同。 */
+.nav-links li:nth-child(5n+1) .nav-link::before {
+  /* 矩形，无变换 */
+}
+.nav-links li:nth-child(5n+2) .nav-link::before {
+  transform: skewX(4deg);
+}
+.nav-links li:nth-child(5n+3) .nav-link::before {
+  transform: perspective(200px) rotateX(16deg);
+}
+.nav-links li:nth-child(5n+4) .nav-link::before {
+  transform: perspective(200px) rotateX(-16deg);
+}
+.nav-links li:nth-child(5n+5) .nav-link::before {
+  transform: skewX(-4deg);
+}
+
+.nav-link:hover {
+  color: var(--ink);
+}
+.nav-link:hover::before {
+  background: var(--paper-2);
+}
+
+.nav-link.is-active {
+  color: var(--paper);
+  font-weight: 500;
+}
+.nav-link.is-active::before {
+  background: var(--ink);
 }
 
 /* 3.1 外观切换：页头图标按钮 ---------------------------------------------
