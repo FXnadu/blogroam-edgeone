@@ -7,16 +7,9 @@ function sleep(ms) {
 }
 
 function mockFileFromPath(path) {
-  const pathname = path.split('?')[0];
-  const segments = pathname.replace(/^\/api\/v1\/?/, '').split('/').filter(Boolean);
-
-  if (segments[0] === 'blogs' && segments.length === 2) {
-    return 'blog';
-  }
-  if (segments[0] === 'blogs' && segments.length === 3 && segments[2] === 'articles') {
-    return 'blog-articles';
-  }
-  return segments[0] ?? 'unknown';
+  // op 值即 mock 文件名：feed / search / blogs / blog / blog-articles
+  const query = path.split('?')[1] ?? '';
+  return new URLSearchParams(query).get('op') ?? 'unknown';
 }
 
 async function mockFetch(path) {
@@ -28,38 +21,38 @@ async function mockFetch(path) {
 }
 
 async function fetchFeed(cursor = null, limit = 30) {
-  const params = new URLSearchParams();
+  const params = new URLSearchParams({ op: 'feed' });
   if (cursor) params.set('cursor', cursor);
   params.set('limit', String(limit));
-  return mockFetch(`/api/v1/feed?${params.toString()}`);
+  return mockFetch(`/api/v1/read?${params.toString()}`);
 }
 
 async function searchArticles(q = '', tag = '', cursor = null, limit = 30) {
-  const params = new URLSearchParams();
+  const params = new URLSearchParams({ op: 'search' });
   if (q) params.set('q', q);
   if (tag) params.set('tag', tag);
   if (cursor) params.set('cursor', cursor);
   params.set('limit', String(limit));
-  return mockFetch(`/api/v1/search?${params.toString()}`);
+  return mockFetch(`/api/v1/read?${params.toString()}`);
 }
 
 async function fetchBlogs(cursor = null, tag = '', limit = 30) {
-  const params = new URLSearchParams();
+  const params = new URLSearchParams({ op: 'blogs' });
   if (cursor) params.set('cursor', cursor);
   if (tag) params.set('tag', tag);
   params.set('limit', String(limit));
-  return mockFetch(`/api/v1/blogs?${params.toString()}`);
+  return mockFetch(`/api/v1/read?${params.toString()}`);
 }
 
 async function fetchBlog(id) {
-  return mockFetch(`/api/v1/blogs/${id}`);
+  return mockFetch(`/api/v1/read?op=blog&id=${encodeURIComponent(id)}`);
 }
 
 async function fetchBlogArticles(id, cursor = null, limit = 30) {
-  const params = new URLSearchParams();
+  const params = new URLSearchParams({ op: 'blog-articles', id });
   if (cursor) params.set('cursor', cursor);
   params.set('limit', String(limit));
-  return mockFetch(`/api/v1/blogs/${id}/articles?${params.toString()}`);
+  return mockFetch(`/api/v1/read?${params.toString()}`);
 }
 
 function statusText(status) {

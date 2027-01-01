@@ -1,11 +1,10 @@
 ---
 /**
- * 前台页脚（读者向，仅由 layouts/Layout.astro 使用）
+ * 前台页脚（仅由 layouts/Layout.astro 使用）
  * ---------------------------------------------------------------------------
- * 后台有自己独立的 ConsoleFooter.astro。两个页脚互不引用、互不覆盖：
- * 改这里的品牌介绍 / 导航 / 外观控件，不会影响管理后台，反之亦然。
- * 外观三态控件在两套页脚里各有一份，但都只由 lib/theme.ts 这一个控制器
- * 驱动（data-theme-choice），控制器是文档级单例，不属于页脚布局。
+ * 个人站形态下没有后台页面，全站只有这一个页脚。
+ * 外观三态控件由 lib/theme.ts 这一个控制器驱动（data-theme-choice），
+ * 控制器是文档级单例，不属于页脚布局。
  */
 const year = new Date().getFullYear();
 ---
@@ -40,13 +39,6 @@ const year = new Date().getFullYear();
       </a>
     </div>
     <nav class="footer-nav" aria-label="页脚导航">
-      <div class="footer-group">
-        <h2 class="footer-heading">参与</h2>
-        <ul class="footer-links">
-          <li><a href="/submit">入驻 / 认领</a></li>
-          <li><a href="/feedback">问题反馈</a></li>
-        </ul>
-      </div>
       <div class="footer-group">
         <h2 class="footer-heading">条款</h2>
         <ul class="footer-links">

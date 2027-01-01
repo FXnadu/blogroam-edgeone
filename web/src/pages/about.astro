@@ -5,7 +5,7 @@ import { CONTACT_EMAIL } from '../lib/legal';
 
 <Layout
   title="关于博客漫游 | 博客漫游"
-  description="博客漫游是什么、如何收录、抓取哪些数据、明确不做什么、收录标准、内容与版权的边界、读者与博主的用法，以及删除订阅的联系方式。"
+  description="博客漫游是什么、如何收录、抓取哪些数据、明确不做什么、收录标准、内容与版权的边界、读者用法，以及申请收录与删除订阅的联系方式。"
 >
   <header class="hero hero--compact">
     <h1>关于<em>博客漫游</em></h1>
@@ -21,13 +21,11 @@ import { CONTACT_EMAIL } from '../lib/legal';
 
     <section aria-labelledby="about-inclusion">
       <h2 id="about-inclusion" class="section-title">收录方式</h2>
-      <p class="about-body">收录有两种方式：</p>
-      <ol class="about-bullets">
-        <li>由管理员人工挑选添加，博客页标注<strong>「系统订阅」</strong>；</li>
-        <li>由博主本人申请加入，验证过博客归属并通过自动检查与人工审核后收录，标注<strong>「已认证」</strong>。</li>
-      </ol>
       <p class="about-body">
-        两条路进的是同一条信息流，取舍标准也一样，只是来源不同。
+        只有一个来源：<strong>站长手工挑选</strong>，把博客的 RSS 地址加进订阅列表，之后由定时任务自动抓取。本站不接受自助提交、不做博主认领，也没有任何账号或登录。
+      </p>
+      <p class="about-body">
+        想推荐一个博客（包括自己的），发信到下面「联系」里的地址即可，写清站点与 RSS 地址。
       </p>
     </section>
 
@@ -35,7 +33,7 @@ import { CONTACT_EMAIL } from '../lib/legal';
       <h2 id="about-data" class="section-title">数据获取</h2>
       <ol class="about-bullets">
         <li><strong>只取元数据</strong>：标题、作者、发布时间、原文链接，以及 feed 自带的摘要（纯文本截断 200 字）和文章自带的 tag。不抓正文、不缓存正文。</li>
-        <li><strong>默认每小时一轮</strong>：用 ETag / If-Modified-Since 避免重复解析；前台只展示近 30 天的文章，更早的记录保留但不在首页出现。</li>
+        <li><strong>定时抓取</strong>：订阅列表里的源按轮次依次抓取，解析结果按原文链接去重后入库；前台只展示近 30 天的文章，更早的记录保留但不在首页出现。</li>
         <li><strong>点击直达原文</strong>：整张卡片在新标签页打开作者原文，不经本站中转页，也不给原文链接追加任何追踪参数。</li>
         <li><strong>失效源会下线</strong>：feed 连续 5 次返回错误或解析失败即标记为异常，暂停抓取、其文章从首页移除；恢复后才重新出现。</li>
       </ol>
@@ -47,7 +45,7 @@ import { CONTACT_EMAIL } from '../lib/legal';
         <li><strong>不做内容站</strong>：不转载全文、不缓存正文、不建站内文章阅读页。文章版权始终归原作者。</li>
         <li><strong>不做阅读器</strong>：不承载全文阅读，也不提供站内 RSS 订阅管理、未读数、OPML 导入导出。</li>
         <li><strong>不做算法推荐</strong>：首页只按时间聚合，不做个性化排序。</li>
-        <li><strong>全员匿名可读</strong>：本站没有账号与登录，博主凭邮箱一次性链接完成入驻、认领与管理。</li>
+        <li><strong>全员匿名可读</strong>：本站<strong>没有账号、没有登录、没有提交入口</strong>，所有收录由站长手工完成。</li>
         <li><strong>不做商业化</strong>：没有付费、会员与广告。</li>
       </ol>
     </section>
@@ -55,7 +53,7 @@ import { CONTACT_EMAIL } from '../lib/legal';
     <section aria-labelledby="about-criteria">
       <h2 id="about-criteria" class="section-title">什么样的博客会被收录</h2>
       <p class="about-body">
-        选择「申请加入」时，系统会先自动检查：站点可访问、feed 可解析、至少能解析出 1 篇文章。被拒绝会给出原因，可以修改后重新提交。审核通过即视为该博客已认领，博客页会标注「已认证」。由管理员人工挑选添加的「系统订阅」博客不经过申请流程，但同样按下面的标准取舍。
+        收录完全由站长手工挑选，没有申请表单，也不做归属验证。取舍标准就是下面这几条：
       </p>
       <ul class="about-bullets">
         <li>独立博客，内容以原创为主；</li>
@@ -70,27 +68,25 @@ import { CONTACT_EMAIL } from '../lib/legal';
       <h2 id="about-rights" class="section-title">内容、版权与隐私</h2>
       <ol class="about-bullets">
         <li><strong>版权归原作者</strong>：卡片明确标注来源博客，点开即到原文；本站只展示标题、元数据和源自带摘要，不改写、不转载。</li>
-        <li><strong>无需账号</strong>：浏览、搜索、查看博客目录都匿名可用，博主也只用邮箱一次性链接证明身份。</li>
-        <li><strong>个人信息不公开</strong>：邮箱等信息只用于身份验证与必要邮件，不对外展示。</li>
+        <li><strong>无需账号</strong>：浏览、搜索、查看博客目录都匿名可用，全程不收集任何读者身份信息。</li>
+        <li><strong>个人信息不公开</strong>：本站不向读者要邮箱、不建账号，页面上的作者名只来自对方 feed 的公开字段。</li>
       </ol>
     </section>
 
     <section aria-labelledby="about-join">
       <h2 id="about-join" class="section-title">你可以怎么用</h2>
-      <p class="about-body">读者从信息流开始，博主从提交或认领开始：</p>
+      <p class="about-body">全部入口都在前台，没有需要注册的地方：</p>
       <ul class="about-bullets">
         <li><a href="/">文章信息流</a></li>
         <li><a href="/search">按标签浏览</a></li>
         <li><a href="/blogs">博客目录</a></li>
-        <li><a href="/submit">提交博客 / 入驻 / 认领</a></li>
-        <li><a href="/feedback">问题反馈</a></li>
       </ul>
     </section>
 
     <section aria-labelledby="about-contact">
       <h2 id="about-contact" class="section-title">联系</h2>
       <p class="about-body">
-        部分作者是被「系统订阅」收录的，事先并不知情。如果不想出现在这里，或希望删掉已抓取的文章，发一封邮件说明博客地址即可，不需要注册或登录；遇到报错或收录问题，也可以直接走<a href="/feedback">问题反馈</a>。
+        收录是站长手工挑选的，部分作者事先并不知情。如果不想出现在这里，或希望删掉已抓取的文章，发一封邮件说明博客地址即可，不需要注册或登录；想推荐博客、报告错误也走同一个地址。
       </p>
       <p class="about-body">邮件联系：<a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></p>
       <p class="about-body">

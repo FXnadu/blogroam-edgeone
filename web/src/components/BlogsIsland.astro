@@ -67,7 +67,6 @@
 <script>
   import { fetchBlogs, statusText } from '../lib/api.ts';
   import { formatRelativeTime } from '../lib/date.ts';
-  import { originBadgeHtml } from '../lib/origin.ts';
   import { avatarHtml, blogPath, escapeHtml, hostOf } from '../lib/site.ts';
   import type { BlogListItem, BlogsResponse } from '../types';
 
@@ -150,8 +149,6 @@
           </div>
           <div class="blog-badges">
             <span class="status status--${escapeHtml(blog.status)}">${escapeHtml(statusText(blog.status))}</span>
-            ${originBadgeHtml(blog.origin)}
-            ${blog.claimed ? '<span class="badge-claimed">已认领</span>' : ''}
           </div>
           ${
             blog.description

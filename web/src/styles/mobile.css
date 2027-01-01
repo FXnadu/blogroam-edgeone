@@ -66,7 +66,7 @@
   }
   body .m-tabs {
     display: grid;
-    /* v0.3 去账号：三格常驻（首页 / 入驻 / 作者），无登录态门控。 */
+    /* 个人站形态：三格常驻（首页 / 搜索 / 目录），无登录态门控。 */
     grid-template-columns: repeat(3, minmax(0, 1fr));
     height: var(--m-bar-h);
     margin: 0;

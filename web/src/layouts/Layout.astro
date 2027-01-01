@@ -7,8 +7,7 @@ import MobileFeedTools from '../components/MobileFeedTools.astro';
 import '../styles/global.css';
 // 移动端独立层：桌面端零生效规则。整层移除需删掉本行、下面两个组件挂载、
 // components/ 下两个移动组件、SiteFooter.astro 里的 data-m-gated-footer 标记、
-// v0.3 去账号：无登录态探针，移动端底栏三个入口常驻。
-// 管理后台用 layouts/ConsoleLayout.astro，不加载本层、也不引用这里的组件。
+// 个人站形态：无登录态探针，移动端底栏三个入口常驻。
 import '../styles/mobile.css';
 import {
   SITE,
@@ -89,7 +88,7 @@ const schemas = errorPage ? [] : jsonLdFor(pathname, title, pageDescription);
       {isHomePage && <h1 class="sr-only">{SITE.name} · 人工策展的独立博客文章信息流</h1>}
       <slot />
     </main>
-    {/* 前台专属页脚。后台页脚在 components/ConsoleFooter.astro，两者互不引用。 */}
+    {/* 全站唯一页脚。 */}
     <SiteFooter />
     <a href="#top" id="to-top" class="to-top" aria-label="回到顶部">
       <svg

@@ -47,29 +47,16 @@ const { id } = Astro.props;
 
 <script>
   import { fetchBlog, fetchBlogArticles, statusText } from '../lib/api.ts';
-  import {
-    CLAIM_METHOD_TEXT,
-    ClaimError,
-    abandonClaim,
-    challengeExample,
-    claimStatusText,
-    createClaim,
-    getClaim,
-    verifyClaim,
-  } from '../lib/claims.ts';
-  import type { ClaimMethod, ClaimRecord } from '../lib/claims.ts';
   import { formatRelativeTime } from '../lib/date.ts';
-  import { originBadgeHtml, originNoteHtml } from '../lib/origin.ts';
   import { canonicalUrl } from '../lib/seo.ts';
   import { avatarHtml, escapeHtml, hostOf, safeHttpUrl } from '../lib/site.ts';
   import type { Article, Blog, BlogDetailResponse } from '../types';
 
-  // 注意：不能用 define:vars 传参——那会把脚本降级为内联经典脚本，
-  // 其中的 import 会直接语法报错，整个 island 静默失效。
+  // 个人站形态：博客没有管理者、不能认领、不能自填资料，本页只做「谁 + 地址 + 最近文章」。
   const appEl = document.getElementById('blog-detail-app') as HTMLElement;
 
-  // 详情页是共享壳页（/blogs/detail）：/blogs/{id} 由 dev 的 Vite 中间件与
-  // 生产 Caddy 的 try_files 改写到这里，地址栏仍保留原 URL，故 id 从 pathname 解析。
+  // 详情页是共享壳页（/blogs/detail）：/blogs/{id} 由 dev 中间件与平台 rewrite
+  // 改写到这一页，地址栏仍保留原 URL，故 id 从 pathname 解析。
   function blogIdFromPath(): string {
     const match = window.location.pathname.match(/^\/blogs\/([^/]+)\/?$/);
     if (!match) return '';
@@ -77,12 +64,8 @@ const { id } = Astro.props;
     return segment === 'detail' ? '' : segment;
   }
 
-  // 地址栏里的参数可能是公开编号（/blogs/1001），也可能是旧链接里的内部 id；
-  // 拉取详情后统一替换成内部 id，认领等写接口只认内部 id。
   let id = appEl.dataset.blogId || blogIdFromPath();
 
-  // 壳页在构建期不知道 id，Layout 输出的 canonical / og:url 指向 /blogs/detail；
-  // 解析出真实 id 后校正回本页地址，避免各详情页被当成模板页的重复内容。
   function correctCanonical(segment: string) {
     const canonical = canonicalUrl(`/blogs/${encodeURIComponent(segment)}`);
     document.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.setAttribute('href', canonical);
@@ -102,12 +85,6 @@ const { id } = Astro.props;
 
   let nextCursor: string | null = null;
   let isLoading = false;
-  let blogStatus: Blog['status'] = 'normal';
-  // F-05：认领面板的本地状态。challenge 不落 localStorage（只存 claim_id），
-  // 刷新时用 GET /api/v1/claims/{id} 取回本人可见的原验证码与最新状态。
-  let claimedByMe = false;
-  let justClaimed = false;
-  let claimBusy = false;
 
   function show(el: HTMLElement) {
     el.style.display = '';
@@ -117,22 +94,11 @@ const { id } = Astro.props;
     el.style.display = 'none';
   }
 
-  function renderBlogDetail(blog: Blog, claimed: boolean, tags: string[]) {
+  function renderBlogDetail(blog: Blog, tags: string[]) {
     const host = hostOf(blog.site_url);
-    // tags 是文章派生标签（F-03 §4）；blog_tags 是博主自填标签。
-    // 两套数据分别成行、明确标注，不混成一组。
     const tagsHtml = tags
       .map((tag) => `<a class="tag tag--link" href="/search?tag=${encodeURIComponent(tag)}">${escapeHtml(tag)}</a>`)
       .join('');
-    const selfTags = blog.blog_tags || [];
-    const classificationHtml = selfTags.length
-      ? `<div class="blog-profile-classification" aria-label="博客自填标签">
-          <span class="blog-profile-label">博客标签</span>
-          ${selfTags
-            .map((tag) => `<a class="tag tag--link" href="/blogs?blog_tag=${encodeURIComponent(tag)}">${escapeHtml(tag)}</a>`)
-            .join('')}
-        </div>`
-      : '';
     const derivedTagsHtml = tagsHtml
       ? `<div class="blog-profile-tags"><span class="blog-profile-label">文章标签</span>${tagsHtml}</div>`
       : '';
@@ -145,8 +111,6 @@ const { id } = Astro.props;
             <h1 class="blog-profile-name">${escapeHtml(blog.name)}</h1>
             <div class="blog-profile-badges">
               <span class="status status--${escapeHtml(blog.status)}">${escapeHtml(statusText(blog.status))}</span>
-              ${originBadgeHtml(blog.origin)}
-              ${claimed ? '<span class="badge-claimed">已认领</span>' : ''}
             </div>
           </div>
           <a class="btn blog-profile-cta" href="${escapeHtml(safeHttpUrl(blog.site_url) || '#')}" target="_blank" rel="noopener noreferrer">
@@ -170,14 +134,10 @@ const { id } = Astro.props;
             : ''
         }
         <div class="blog-profile-meta">
-          ${blog.no ? `<span class="blog-profile-no">No. ${blog.no}</span>` : ''}
           ${host ? `<span class="blog-profile-host">${escapeHtml(host)}</span>` : ''}
           <span>${blog.last_success_at ? `最近抓取 ${formatRelativeTime(blog.last_success_at)}` : '尚未成功抓取'}</span>
         </div>
-        ${originNoteHtml(blog.origin)}
-        ${classificationHtml}
         ${derivedTagsHtml}
-        <div id="blog-claim" class="blog-claim" hidden></div>
       </article>
     `;
   }
@@ -204,296 +164,6 @@ const { id } = Astro.props;
     `;
   }
 
-  /* --------------------------- F-05 博主认领 ------------------------------
-   * 显示条件只看 claimed 与 blogs.status（F-03 §3 / §5），**不看 origin**：
-   * 来源是只读事实，不能拿来当入口判据，否则会出现第二份事实来源。
-   * 实际上只有系统订阅博客会命中——入驻审核通过时已写 claimed 记录
-   * （F-06 §9），不该再出现认领按钮（再点会得到 409 E-05-02）。
-   * --------------------------------------------------------------------- */
-
-  function claimStorageKey(blogId: string): string {
-    return `blogroam:claim:${blogId}`;
-  }
-
-  function readClaimId(blogId: string): string | null {
-    try {
-      return localStorage.getItem(claimStorageKey(blogId));
-    } catch {
-      return null;
-    }
-  }
-
-  function saveClaimId(blogId: string, claimId: string) {
-    try {
-      localStorage.setItem(claimStorageKey(blogId), claimId);
-    } catch {
-      // 隐私模式 / 存储被禁用：面板只在本次页面有效，不阻断认领。
-    }
-  }
-
-  function clearClaimId(blogId: string) {
-    try {
-      localStorage.removeItem(claimStorageKey(blogId));
-    } catch {
-      // 同上
-    }
-  }
-
-  /** 401：邮箱令牌已失效，前往入驻页重新申请邮件令牌。 */
-  function goToLogin() {
-    window.location.href = '/submit';
-  }
-
-  function claimErrorMessage(err: unknown): string {
-    return err instanceof ClaimError ? err.message : '操作失败，请稍后再试。';
-  }
-
-  /** 认领成功就地补归属徽章，不重载详情——重载会重复追加文章列表。 */
-  function addClaimedBadge() {
-    const badges = document.querySelector<HTMLElement>('.blog-profile-badges');
-    if (badges && !badges.querySelector('.badge-claimed')) {
-      badges.insertAdjacentHTML('beforeend', '<span class="badge-claimed">已认领</span>');
-    }
-  }
-
-  /** 起始入口：选验证方式 → 发起认领。无令牌时 401 → 跳入驻页申请验证链接。 */
-  function renderClaimStart(slot: HTMLElement, blog: Blog) {
-    slot.innerHTML = `
-      <div class="blog-claim-start">
-        <div class="blog-claim-intro">
-          <span class="blog-profile-label">博主认领</span>
-          <p class="blog-claim-copy">如果这个博客是你写的，验证归属后就能自行维护博客资料与 Feed 地址。</p>
-        </div>
-        <div class="blog-claim-controls">
-          <label class="blog-claim-method">
-            <span>验证方式</span>
-            <select id="blog-claim-method-select" aria-label="认领验证方式">
-              <option value="rss_challenge">RSS 文章</option>
-              <option value="meta_tag">首页 Meta</option>
-            </select>
-          </label>
-          <button id="blog-claim-start-btn" class="btn" type="button">认领此博客</button>
-        </div>
-        <span class="blog-claim-status" role="status" aria-live="polite"></span>
-      </div>
-    `;
-
-    const btn = slot.querySelector<HTMLButtonElement>('#blog-claim-start-btn');
-    const select = slot.querySelector<HTMLSelectElement>('#blog-claim-method-select');
-    const status = slot.querySelector<HTMLElement>('.blog-claim-status');
-    btn?.addEventListener('click', async () => {
-      if (!btn || claimBusy) return;
-      claimBusy = true;
-      btn.disabled = true;
-      btn.textContent = '正在生成验证码…';
-      if (status) status.textContent = '';
-      try {
-        // 服务端按 method 抓 feed 或抓首页，两者不能混；面板也只讲所选的一种。
-        const method = (select?.value as ClaimMethod) || 'rss_challenge';
-        const created = await createClaim(blog.id, method);
-        const claimId = created.claim_id || created.id;
-        saveClaimId(blog.id, claimId);
-        // 后端 instructions 同时列两种方式，与「按 method 只显示一种」冲突，
-        // 因此不使用它；面板说明来自 lib/claims.ts 的 CLAIM_METHOD_TEXT。
-        const record: ClaimRecord = {
-          id: claimId,
-          blog_id: created.blog_id || blog.id,
-          user_id: '',
-          method: created.method || method,
-          status: created.status,
-          challenge: created.challenge,
-          created_at: created.created_at,
-        };
-        renderClaimPanel(slot, blog, record);
-      } catch (err) {
-        if (err instanceof ClaimError && err.status === 401) {
-          goToLogin();
-          return;
-        }
-        if (err instanceof ClaimError && (err.code === 'E-05-02' || err.status === 409)) {
-          // 并发：别人抢先认领。禁掉入口并提示，绝不覆盖已有认领（C-09）。
-          btn.textContent = '该博客已被认领';
-          if (status) status.textContent = err.message;
-          return;
-        }
-        btn.disabled = false;
-        btn.textContent = '认领此博客';
-        if (status) status.textContent = claimErrorMessage(err);
-      } finally {
-        claimBusy = false;
-      }
-    });
-  }
-
-  /** 待验证面板：验证码 + 所选方式的操作说明 + 校验 / 放弃。 */
-  function renderClaimPanel(slot: HTMLElement, blog: Blog, record: ClaimRecord) {
-    const methodText = CLAIM_METHOD_TEXT[record.method] || CLAIM_METHOD_TEXT.rss_challenge;
-    // 整段统一 escapeHtml：challenge 由服务端生成，仍按不可信数据处理。
-    const example = challengeExample(record.method, record.challenge);
-    const review =
-      record.status === 'manual_review'
-        ? '<p class="blog-claim-review">多次未检测到验证码，已转入人工复核。也可以通过页面底部的联系方式告诉我们。</p>'
-        : '';
-    slot.innerHTML = `
-      <section class="blog-claim-panel" aria-label="认领验证">
-        <div class="blog-claim-panel-head">
-          <span class="blog-profile-label">验证你是这个博客的主人</span>
-          <span class="blog-claim-state">${escapeHtml(claimStatusText(record.status))}</span>
-        </div>
-        <p class="blog-claim-copy">${escapeHtml(methodText)}</p>
-        <div class="blog-claim-challenge">
-          <code id="blog-claim-code">${escapeHtml(record.challenge)}</code>
-          <button id="blog-claim-copy" class="btn-link" type="button">复制验证码</button>
-        </div>
-        <pre class="blog-claim-example">${escapeHtml(example)}</pre>
-        <p class="blog-claim-copy blog-claim-safe">验证码只对你可见，请勿告诉他人；校验由本站服务端抓取完成，不需要你提交任何「已验证」声明。</p>
-        ${review}
-        <div class="blog-claim-actions">
-          <button id="blog-claim-verify" class="btn btn--primary" type="button">我已完成，立即校验</button>
-          <button id="blog-claim-abandon" class="btn-link" type="button">放弃认领</button>
-        </div>
-        <span class="blog-claim-status" role="status" aria-live="polite"></span>
-      </section>
-    `;
-
-    const status = slot.querySelector<HTMLElement>('.blog-claim-status');
-    const copyBtn = slot.querySelector<HTMLButtonElement>('#blog-claim-copy');
-    const verifyBtn = slot.querySelector<HTMLButtonElement>('#blog-claim-verify');
-    const abandonBtn = slot.querySelector<HTMLButtonElement>('#blog-claim-abandon');
-
-    copyBtn?.addEventListener('click', async () => {
-      if (!copyBtn) return;
-      try {
-        await navigator.clipboard.writeText(record.challenge);
-        copyBtn.textContent = '已复制';
-      } catch {
-        copyBtn.textContent = '请手动选中验证码复制';
-      }
-    });
-
-    verifyBtn?.addEventListener('click', async () => {
-      if (!verifyBtn || claimBusy) return;
-      claimBusy = true;
-      verifyBtn.disabled = true;
-      verifyBtn.textContent = '正在校验…';
-      try {
-        // 请求体为空：是否命中完全由服务端现场抓取判定（F-05 §6）。
-        const updated = await verifyClaim(record.id);
-        if (updated.status === 'claimed') {
-          claimedByMe = true;
-          justClaimed = true;
-          addClaimedBadge();
-          void renderClaimControl(blog, true);
-          return;
-        }
-        renderClaimPanel(slot, blog, updated);
-        const fresh = slot.querySelector<HTMLElement>('.blog-claim-status');
-        if (fresh) {
-          fresh.textContent =
-            updated.status === 'manual_review'
-              ? '仍未检测到验证码，已转入人工复核，请稍后再试。'
-              : '暂未检测到验证信息，请确认已发布后重试。';
-        }
-        slot.querySelector<HTMLButtonElement>('#blog-claim-verify')?.focus();
-      } catch (err) {
-        if (err instanceof ClaimError && err.status === 401) {
-          goToLogin();
-          return;
-        }
-        if (err instanceof ClaimError && err.code === 'E-05-02') {
-          // 并发：另一个认领先命中（C-09 的 MarkClaimed 条件更新）。
-          // 不覆盖已有认领，收敛面板并清掉本地 claim_id。
-          clearClaimId(blog.id);
-          verifyBtn.disabled = true;
-          verifyBtn.textContent = '该博客已被认领';
-          if (status) status.textContent = err.message;
-          return;
-        }
-        verifyBtn.disabled = false;
-        verifyBtn.textContent = '我已完成，立即校验';
-        if (status) status.textContent = claimErrorMessage(err);
-      } finally {
-        claimBusy = false;
-      }
-    });
-
-    abandonBtn?.addEventListener('click', async () => {
-      if (!abandonBtn || claimBusy) return;
-      claimBusy = true;
-      abandonBtn.disabled = true;
-      try {
-        await abandonClaim(record.id);
-        clearClaimId(blog.id);
-        renderClaimStart(slot, blog);
-        slot.querySelector<HTMLButtonElement>('#blog-claim-start-btn')?.focus();
-      } catch (err) {
-        abandonBtn.disabled = false;
-        if (status) status.textContent = claimErrorMessage(err);
-      } finally {
-        claimBusy = false;
-      }
-    });
-  }
-
-  /**
-   * 总入口。归属判定只信服务端：本地仅存 claim_id，用它 GET 回最新状态；
-   * `GET /claims/{id}` 要求本人或管理员，能取到即证明这条认领属于当前邮箱。
-   * 不能只看 localStorage——换邮箱、认领被解除 / 转给他人后，
-   * 残留的 id 会让别人看到「已由你认领」。
-   * 入口条件仍是 `!claimed && status !== 'offline'`（F-03 §3），不看 origin。
-   */
-  async function renderClaimControl(blog: Blog, claimed: boolean) {
-    const slot = document.getElementById('blog-claim') as HTMLElement | null;
-    if (!slot) return;
-
-    let mine = claimedByMe;
-    const savedId = readClaimId(blog.id);
-    if (savedId) {
-      try {
-        const record = await getClaim(savedId);
-        if (record.blog_id !== blog.id) {
-          clearClaimId(blog.id);
-        } else if (record.status === 'claimed') {
-          mine = true;
-        } else if (record.status === 'pending' || record.status === 'manual_review') {
-          if (!claimed && blog.status !== 'offline') {
-            slot.hidden = false;
-            // 刷新后恢复未完成的认领：challenge 与状态都取自服务端。
-            renderClaimPanel(slot, blog, record);
-            return;
-          }
-          // 已被他人认领 / 已下架，这条未完成的认领不再有效。
-          clearClaimId(blog.id);
-        } else {
-          // revoked / rejected：终态，清掉本地记录。
-          clearClaimId(blog.id);
-        }
-      } catch {
-        // 401 / 404 / 换邮箱：本地记录失效。
-        clearClaimId(blog.id);
-      }
-    }
-
-    if (mine) {
-      slot.hidden = false;
-      slot.innerHTML = `
-        <div class="blog-claim-owned">
-          ${justClaimed ? '<p class="blog-claim-success" role="status">认领成功，归属验证已通过。</p>' : ''}
-          <span>已由你认领，可通过邮箱编辑链接维护资料与 Feed 地址。</span>
-        </div>
-      `;
-      return;
-    }
-
-    if (claimed || blog.status === 'offline') {
-      slot.hidden = true;
-      slot.innerHTML = '';
-      return;
-    }
-    slot.hidden = false;
-    renderClaimStart(slot, blog);
-  }
-
   async function loadDetail() {
     show(loadingEl);
     hide(errorEl);
@@ -505,21 +175,18 @@ const { id } = Astro.props;
     }
     try {
       const data: BlogDetailResponse = await fetchBlog(id);
-      // 公开编号与内部 id 的统一落点：后续 API 与 canonical 都用真实值。
       id = data.blog.id;
       correctCanonical(String(data.blog.no ?? data.blog.id));
-      blogStatus = data.blog.status;
-      contentEl.innerHTML = renderBlogDetail(data.blog, data.claimed, data.tags);
+      contentEl.innerHTML = renderBlogDetail(data.blog, data.tags);
       hide(loadingEl);
-      void renderClaimControl(data.blog, data.claimed);
 
-      if (blogStatus === 'offline') {
+      if (data.blog.status === 'offline') {
         hide(articlesSection);
         return;
       }
 
       show(articlesSection);
-      loadArticles();
+      void loadArticles();
     } catch (err) {
       console.error(err);
       hide(loadingEl);

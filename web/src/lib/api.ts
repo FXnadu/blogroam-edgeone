@@ -1,9 +1,7 @@
 import type { FeedResponse, SearchResponse, BlogsResponse, BlogDetailResponse, BlogListItem } from '../types';
 
-// 数据来源（T-3.5 / 选型 2.6）：默认走运行时 /api/v1/*（Go 后端）；
+// 数据来源：默认走 EdgeOne 云函数 GET /api/v1/read?op=...；
 // 设 PUBLIC_USE_MOCK=1 时回落 /mock/*.json（仅前端联调 / 无后端环境）。
-// 生产形态由 Caddy 静态直发 dist 并把 /api 反代到 Go（deploy/Caddyfile）；
-// astro dev 的 /api 代理见 astro.config.mjs。
 const USE_MOCK = import.meta.env.PUBLIC_USE_MOCK === '1';
 
 const MOCK_DELAY = 300;
@@ -13,17 +11,10 @@ function sleep(ms: number) {
 }
 
 function mockFileFromPath(path: string): string {
-  // strip query string
-  const pathname = path.split('?')[0];
-  const segments = pathname.replace(/^\/api\/v1\/?/, '').split('/').filter(Boolean);
-
-  if (segments[0] === 'blogs' && segments.length === 2) {
-    return 'blog';
-  }
-  if (segments[0] === 'blogs' && segments.length === 3 && segments[2] === 'articles') {
-    return 'blog-articles';
-  }
-  return segments[0] ?? 'unknown';
+  // op 值即 mock 文件名：feed / search / blogs / blog / blog-articles
+  const query = path.split('?')[1] ?? '';
+  const op = new URLSearchParams(query).get('op');
+  return op ?? 'unknown';
 }
 
 async function mockFetch<T>(path: string): Promise<T> {
@@ -50,15 +41,12 @@ export class ApiError extends Error {
 // ---- 会话级读缓存 ------------------------------------------------------
 // 生产形态是静态 MPA：每次点击导航都是一次全新文档加载，岛重新挂载就重新
 // 请求，内容区于是先出一帧骨架、几百毫秒后整屏换成列表——这就是「切换页面时
-// 内容区重画一下」的来源。nginx 对 /api/ 一律 Cache-Control: no-cache
-// （deploy/host-nginx/nginx/blogroam.sumora.cn），浏览器层拿不到可缓存指令，
-// 所以在 sessionStorage 里自持一份：命中就立刻用缓存渲染、不等网络，同时
-// 后台回源刷新这份缓存，下一次导航拿到的就是新数据。
+// 内容区重画一下」的来源。云函数对公开读返回 Cache-Control: max-age=60,
+// s-maxage=300，但浏览器层不足以覆盖一次连续浏览，所以在 sessionStorage 里
+// 自持一份：命中立刻渲染，同时后台回源刷新，下一次导航拿到的就是新数据。
 //
-// 白名单口径与后端 adapter/inbound/http/cache.go 的 cacheablePrefixes 一致：
-// 只缓存公开读、payload 与用户身份无关的端点；/api/v1/blogs/*/edit-link 等
-// 邮箱令牌端点不在白名单内。后端改白名单时，上面的常量要跟着同步。
-const CACHEABLE_PREFIXES = ['/api/v1/feed', '/api/v1/search', '/api/v1/blogs'];
+// 白名单只认公开读（op 由 URL 决定），任何带身份或写操作的端点都不在这里。
+const CACHEABLE_PREFIX = '/api/v1/read';
 const CACHE_NS = 'blogroam:read:';
 // 10 分钟：够覆盖一次连续浏览，又不至于让隔了很久重进的用户看到过期列表。
 const CACHE_MAX_AGE = 10 * 60 * 1000;
@@ -116,7 +104,7 @@ async function apiFetch<T>(path: string): Promise<T> {
   if (USE_MOCK) {
     return mockFetch<T>(path);
   }
-  if (!CACHEABLE_PREFIXES.some((prefix) => path.startsWith(prefix))) {
+  if (!path.startsWith(CACHEABLE_PREFIX)) {
     return requestJson<T>(path);
   }
 
@@ -135,10 +123,10 @@ async function apiFetch<T>(path: string): Promise<T> {
 }
 
 export async function fetchFeed(cursor: string | null = null, limit: number = 30): Promise<FeedResponse> {
-  const params = new URLSearchParams();
+  const params = new URLSearchParams({ op: 'feed' });
   if (cursor) params.set('cursor', cursor);
   params.set('limit', String(limit));
-  return apiFetch<FeedResponse>(`/api/v1/feed?${params.toString()}`);
+  return apiFetch<FeedResponse>(`/api/v1/read?${params.toString()}`);
 }
 
 export async function searchArticles(
@@ -147,17 +135,17 @@ export async function searchArticles(
   cursor: string | null = null,
   limit: number = 30
 ): Promise<SearchResponse> {
-  const params = new URLSearchParams();
+  const params = new URLSearchParams({ op: 'search' });
   if (q) params.set('q', q);
   if (tag) params.set('tag', tag);
   if (cursor) params.set('cursor', cursor);
   params.set('limit', String(limit));
-  return apiFetch<SearchResponse>(`/api/v1/search?${params.toString()}`);
+  return apiFetch<SearchResponse>(`/api/v1/read?${params.toString()}`);
 }
 
-/** tag = 文章派生标签；blogTag = 博客自填标签（两套数据源，可叠加）；
- *  q = 成员搜索关键词（博客名 / 域名 / 简介，独立于 /search 的文章搜索）；
- *  page = 目录页码，从 1 开始：目录要能直接跳页、页码能分享（F-03 §6），
+/** blogTag = 博客自填标签（个人站已不再让站长填，保留参数以便调用方不改）；
+ *  q = 站点目录搜索关键词（博客名 / 域名 / 简介，独立于 /search 的文章搜索）；
+ *  page = 目录页码，从 1 开始：目录要能直接跳页、页码能分享，
  *  所以用页码而不是 cursor——第一页不带 page 参数，保持 URL 干净。 */
 export async function fetchBlogs(
   page: number = 1,
@@ -166,17 +154,18 @@ export async function fetchBlogs(
   blogTag: string = '',
   q: string = ''
 ): Promise<BlogsResponse> {
-  const params = new URLSearchParams();
+  const params = new URLSearchParams({ op: 'blogs' });
   if (page > 1) params.set('page', String(page));
   if (tag) params.set('tag', tag);
   if (blogTag) params.set('blog_tag', blogTag);
   if (q) params.set('q', q);
   params.set('limit', String(limit));
-  return apiFetch<BlogsResponse>(`/api/v1/blogs?${params.toString()}`);
+  return apiFetch<BlogsResponse>(`/api/v1/read?${params.toString()}`);
 }
 
 export async function fetchBlog(id: string): Promise<BlogDetailResponse> {
-  return apiFetch<BlogDetailResponse>(`/api/v1/blogs/${id}`);
+  const params = new URLSearchParams({ op: 'blog', id });
+  return apiFetch<BlogDetailResponse>(`/api/v1/read?${params.toString()}`);
 }
 
 export async function fetchBlogArticles(
@@ -184,11 +173,11 @@ export async function fetchBlogArticles(
   cursor: string | null = null,
   limit: number = 30
 ) {
-  const params = new URLSearchParams();
+  const params = new URLSearchParams({ op: 'blog-articles', id });
   if (cursor) params.set('cursor', cursor);
   params.set('limit', String(limit));
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return apiFetch<any>(`/api/v1/blogs/${id}/articles?${params.toString()}`);
+  return apiFetch<any>(`/api/v1/read?${params.toString()}`);
 }
 
 export function statusText(status: BlogListItem['status']) {

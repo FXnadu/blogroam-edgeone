@@ -117,7 +117,7 @@ export const SITE_PAGES: readonly SitePage[] = [
   {
     path: '/about',
     name: '关于我们',
-    summary: '本站做什么、两种收录来源、抓取哪些数据、明确不做什么、收录标准、内容与版权的边界、匿名与邮箱令牌口径，以及删除订阅的联系方式。',
+    summary: '本站做什么、收录方式、抓取哪些数据、明确不做什么、收录标准、内容与版权的边界、匿名可读口径，以及推荐收录与下架的联系方式。',
     indexable: true,
     llmGroup: 'core',
     schema: 'WebPage',
@@ -131,25 +131,9 @@ export const SITE_PAGES: readonly SitePage[] = [
     schema: 'WebPage',
   },
   {
-    path: '/submit',
-    name: '入驻',
-    summary: '提交独立博客，自动检查通过后验证博客归属，再经人工审核进入收录池；审核通过即视为已认领。',
-    indexable: true,
-    llmGroup: 'core',
-    schema: 'WebPage',
-  },
-  {
-    path: '/feedback',
-    name: '问题反馈',
-    summary: '提交功能异常、文章收录、邮箱令牌与认领或其他问题的反馈；匿名可提，提交后通过邮件送达站方。',
-    indexable: true,
-    llmGroup: 'core',
-    schema: 'WebPage',
-  },
-  {
     path: '/terms',
     name: '服务条款',
-    summary: '服务范围、邮箱一次性令牌、收录条件、系统订阅与已认证的来源口径、认领与归属验证、文章版权归属、源异常下线与免责边界。',
+    summary: '服务范围、收录条件、文章版权归属、源异常下线与免责边界。',
     indexable: true,
     llmGroup: 'policy',
     schema: 'WebPage',
@@ -157,13 +141,13 @@ export const SITE_PAGES: readonly SitePage[] = [
   {
     path: '/privacy',
     name: '隐私政策',
-    summary: '邮箱一次性令牌、收集哪些数据、数据用途与保留时长、公开信息范围、浏览器本地存储与日志。',
+    summary: '不设账号与登录、不收集访客身份信息，只保存抓取来的公开文章元数据，并说明数据存放位置与联系方法。',
     indexable: true,
     llmGroup: 'policy',
     schema: 'WebPage',
   },
-  // v0.3 去账号：/login、/account、/following、/blocks、/me、/ops 全部作废，
-  // 不再登记路由清单；后台页面（/admin）走 ConsoleLayout，自带 noindex。
+  // 个人站形态：/login、/account、/following、/submit、/feedback、/admin 与后台目录
+  // 全部作废，不再登记路由清单。
 ];
 
 export function findPage(pathname: string): SitePage | undefined {
@@ -203,13 +187,12 @@ export const SITE_FACTS = {
     '博客漫游（BlogRoam）是面向读者的人工策展中文独立博客文章信息流。人工挑选值得读的独立博客，定时读取它们公开 RSS 里的文章元数据，按发布时间倒序排成按天分组的一条流；点开卡片在新标签页直达作者原文。',
   does: [
     '只取元数据：标题、作者、发布时间、原文链接，以及 feed 自带的摘要（纯文本截断 200 字）和文章自带的 tag。',
-    '默认每小时一轮抓取，用 ETag / If-Modified-Since 避免重复解析；前台只展示近 30 天的文章。',
+    '定时按轮次抓取订阅列表里的源，解析结果按原文链接去重后入库；前台只展示近 30 天的文章。',
     '信息流只按时间聚合，不做个性化排序；所有读者拿到的是同一份接口数据。',
     '标签只来自作者文章本身，不自动打标、不做同义归一；博客维度的 tag 是已入库文章的聚合结果。',
     'feed 连续 5 次返回错误或解析失败即标记为异常并暂停抓取，恢复后才重新出现。',
-    '收录需人工审核：独立博客、以原创为主、非采集站或营销号、公开可访问、RSS 稳定。',
-    '收录有两种来源：管理员人工挑选添加（博客页标「系统订阅」）、博主本人申请并通过归属验证与自动检查、人工审核（标「已认证」）；两条路进同一条信息流、同一套标准。',
-    '「已认证」表示收录当时由服务端验证过博客归属，不代表本站为该博客内容背书；「已认领」是当前的归属状态，与收录来源是两个维度——系统订阅的博客被认领后同样是「已认领」。',
+    '收录完全由站长手工挑选：独立博客、以原创为主、非采集站或营销号、公开可访问、RSS 稳定。',
+    '收录只有一种来源——站长手工添加订阅，不存在博主申请通道、归属验证或「已认领」状态。',
   ],
   doesNot: [
     '不抓取正文、不缓存正文、不转载全文，不建站内文章阅读页。',
@@ -230,7 +213,6 @@ export const SITE_FACTS = {
   ],
   audience: [
     '想读独立博客、但不想被算法推荐牵着走的中文读者。',
-    '希望自己的独立博客被更多人发现的博主。',
     '检索中文独立博客生态与 RSS 元数据聚合方式的研究者。',
   ],
 } as const;

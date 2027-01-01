@@ -1,26 +1,16 @@
 import { defineConfig } from 'astro/config';
 
-// dev 代理：/api/v1/* → Go serve（默认 127.0.0.1:8090，X-05 HTTP_PORT）。
-// API_PROXY_TARGET 只用于本地并行联调（例如新旧两版后端同时跑）；
-// 不设置时行为与原先完全一致。生产不走这里——Caddy 静态直发 dist
-// 并把 /api 反代到 Go（deploy/Caddyfile）。
-const apiTarget = process.env.API_PROXY_TARGET || 'http://127.0.0.1:8090';
+// 本地开发没有后端可代理：读接口跑在 EdgeOne 云函数上（cloud-functions/api/v1/read.go），
+// 平台构建时才产出，本地起不来。所以 dev 想看真实数据有两条路：
+//   1. PUBLIC_USE_MOCK=1，走 public/mock/*.json 的静态样例（默认建议）；
+//   2. 直接请求线上：API_PROXY_TARGET=https://www.blogroam.com 把 /api 转发出去。
+// 生产构建不走这里，产物是纯静态文件，/api/v1/read 由云函数同源承接。
+const apiTarget = process.env.API_PROXY_TARGET;
 
-// 代理公共选项：转发时把 Host 头改回浏览器请求的原始 host。
-// 原因：Vite 内置的 http-proxy 会把 Host 改写成代理目标（如 127.0.0.1:8090），
-// 而 Go 后端的同源校验（X-04 S-04）用「浏览器 Origin 的 host」对比「请求 Host」，
-// 两者不一致时所有带 Origin 的写请求（登录验证码 / 绑定 / 退出 / 关注 / 隐藏…）
-// 都会被 403 E-90-04 拒绝——浏览器对 POST 一定带 Origin，等于 dev 下全站写操作瘫痪。
-// 生产不经此层（Caddy 反代保留原始 Host），此处只为本地 dev 修正。
-function proxyOptions() {
+function proxyOptions(target) {
   return {
-    target: apiTarget,
-    configure: (proxy) => {
-      proxy.on('proxyReq', (proxyReq, req) => {
-        const host = req.headers.host;
-        if (host) proxyReq.setHeader('Host', host);
-      });
-    },
+    target,
+    changeOrigin: true,
   };
 }
 
@@ -28,7 +18,7 @@ function proxyOptions() {
  * dev 专用改写：博客详情页 /blogs/{id} 的 id 来自运行时数据，静态构建无法枚举，
  * Astro dev 对动态路由只认 getStaticPaths 里的路径，会直接 404。这里在 Vite
  * 中间件层把 /blogs/{id} 改写到共享壳页 /blogs/detail，地址栏保留原 URL，
- * 前端从 pathname 解析 id。生产由 Caddy 的 try_files 做同样的回落。
+ * 前端从 pathname 解析 id。线上由 EdgeOne 的边缘回退规则做同样的回落。
  */
 function blogDetailRewrite() {
   return {
@@ -57,10 +47,7 @@ export default defineConfig({
     // 必须挂在 vite.plugins：Astro 的顶层 plugins 不接收 Vite 插件，会被静默忽略。
     plugins: [blogDetailRewrite()],
     server: {
-      proxy: {
-        '/api': proxyOptions(),
-        '/healthz': proxyOptions(),
-      },
+      proxy: apiTarget ? { '/api': proxyOptions(apiTarget) } : undefined,
     },
   },
 });

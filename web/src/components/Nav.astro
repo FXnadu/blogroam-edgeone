@@ -1,11 +1,10 @@
 ---
 const { pathname } = Astro.url;
-// v0.3 去账号：无登录 / 关注 / 个人中心，读者匿名可读，入驻需邮件令牌。
+// 个人站形态：没有账号、没有投稿入口，读者只读。收录由站长手工加源，内容来自定时抓取。
 const links = [
   { href: '/', label: '文章' },
   { href: '/blogs', label: '成员' },
   { href: '/search', label: '标签' },
-  { href: '/submit', label: '入驻' },
 ];
 
 function isActive(href: string): boolean {
