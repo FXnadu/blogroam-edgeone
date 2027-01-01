@@ -84,3 +84,9 @@ desktop.ini
 /tmp_verifydb/
 # 迁移 0018 的一次性建库验证目录（migrations 副本 + t.db）
 /tmp_mig18/
+
+# Tencent Cloud EdgeOne
+.env
+.edgeone/*
+.tef_dist/*
+  

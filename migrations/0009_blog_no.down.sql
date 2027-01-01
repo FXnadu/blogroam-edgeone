@@ -1,3 +1,0 @@
-DROP INDEX IF EXISTS idx_blogs_no;
-ALTER TABLE blogs DROP COLUMN no;
-DROP TABLE IF EXISTS counters;
