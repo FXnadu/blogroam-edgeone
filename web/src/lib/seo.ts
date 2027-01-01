@@ -100,7 +100,7 @@ export const SITE_PAGES: readonly SitePage[] = [
   },
   {
     path: '/blogs',
-    name: '成员',
+    name: '博客目录',
     summary: '已收录的独立博客清单，展示名称、站点链接、feed 状态、最近更新、简介与聚合 tag。',
     indexable: true,
     llmGroup: 'core',

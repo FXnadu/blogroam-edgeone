@@ -10,10 +10,10 @@
     <input
       id="blogs-search-input"
       type="search"
-      placeholder="搜索成员：博客名、域名或简介…"
+      placeholder="搜索博客：站名、域名或简介…"
       class="search-input"
       autocomplete="off"
-      aria-label="搜索成员"
+      aria-label="搜索博客"
     />
     <button type="submit" class="btn btn--primary">搜索</button>
   </form>
@@ -293,7 +293,7 @@
       } else if (data.items.length === 0) {
         if (emptyMsgEl) {
           emptyMsgEl.textContent = currentQ
-            ? `没有找到包含「${currentQ}」的成员，换个关键词试试。`
+            ? `没有找到包含「${currentQ}」的博客，换个关键词试试。`
             : '这个条件下还没有收录的博客。';
         }
         show(emptyEl);
