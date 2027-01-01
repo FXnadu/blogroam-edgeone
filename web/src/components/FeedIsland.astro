@@ -102,6 +102,25 @@
     el.style.display = '';
   }
 
+  // 抓取触发：这个部署没有常驻调度器（平台定时任务会把云函数整体转成私有，
+  // 读接口就没法公开访问了），所以改成「有人来看就顺手抓一轮」：首页成功出
+  // 数据后 fire-and-forget 打一次，服务端按上一轮开始时间做 25 分钟自我限流，
+  // 因此无论访问多少，同一时段最多跑一轮。失败静默，不影响页面。
+  const TICK_KEY = 'blogroam:tick';
+  function triggerCrawlOnce() {
+    try {
+      if (sessionStorage.getItem(TICK_KEY)) return;
+      sessionStorage.setItem(TICK_KEY, '1');
+    } catch {
+      // 隐私模式下 sessionStorage 不可用：不拦，靠服务端限流兜住。
+    }
+    void fetch('/api/cron/tick?cron=1', {
+      method: 'POST',
+      keepalive: true,
+      credentials: 'omit',
+    }).catch(() => {});
+  }
+
   function hide(el: HTMLElement) {
     el.style.display = 'none';
   }
@@ -236,6 +255,7 @@
         if (!initial) statusEl.focus();
       }
       loadSucceeded = true;
+      triggerCrawlOnce();
     } catch (err) {
       console.error(err);
       hide(loadingEl);
