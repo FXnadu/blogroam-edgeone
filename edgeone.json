@@ -14,7 +14,7 @@
       "cron": "*/30 * * * *",
       "timezone": "Asia/Shanghai",
       "method": "POST",
-      "path": "/api/internal/crawl/tick?cron=1"
+      "path": "/api/cron/tick?cron=1"
     }
   ]
 }
