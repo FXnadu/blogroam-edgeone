@@ -90,3 +90,5 @@ desktop.ini
 .edgeone/*
 .tef_dist/*
   
+# makers schema 生成物，不入库
+edgeone.schema.json
