@@ -362,6 +362,11 @@ func crawlFetchFeed(src sourceRow) ([]map[string]any, error) {
 		if err != nil {
 			continue
 		}
+		if crawlIsSocialPost(norm) {
+			// 聚合源（如 Hacker News）会把「某条推文」当条目投放，点进去是别人的帖子，
+			// 不是博文，不入库。
+			continue
+		}
 
 		title := crawlClip(strings.TrimSpace(it.Title), 300)
 		if title == "" {
@@ -615,6 +620,27 @@ func crawlNormalizeURL(raw string) (string, error) {
 		u.Path = "/"
 	}
 	return u.String(), nil
+}
+
+// crawlSocialSuffixes 是「内容落在别人的社交帖里」的域名后缀。
+var crawlSocialSuffixes = []string{
+	".x.com", ".twitter.com", ".t.co", ".facebook.com",
+	".instagram.com", ".threads.net", ".tiktok.com",
+}
+
+// crawlIsSocialPost 判断条目链接是否指向社交平台上的帖子（而非一篇博文）。
+func crawlIsSocialPost(normalized string) bool {
+	u, err := url.Parse(normalized)
+	if err != nil {
+		return false
+	}
+	h := strings.ToLower(u.Hostname())
+	for _, s := range crawlSocialSuffixes {
+		if h == s[1:] || strings.HasSuffix(h, s) {
+			return true
+		}
+	}
+	return false
 }
 
 // crawlItemID 用「源 + guid/normalized_url」派生稳定 id，重复抓取天然幂等。
