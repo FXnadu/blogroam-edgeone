@@ -156,6 +156,12 @@ func crawlRunRound(conf pgConf) (map[string]any, error) {
 	}
 
 	cursor := claim.Cursor
+	if cursor == "" && !claim.Reused {
+		// claim_next_round 给新轮次的 cursor 恒为 null；不接上一轮的游标，
+		// 563 个源每轮都会从 id 最小的那批重头抓，永远抓不到后面的源。
+		cursor = crawlLastCursor(conf)
+		res["cursor"] = cursor
+	}
 	processed := 0
 	failures := make([]map[string]any, 0, 8)
 
@@ -228,6 +234,19 @@ func crawlRunRound(conf pgConf) (map[string]any, error) {
 	res["cursor"] = cursor
 	res["elapsed_ms"] = time.Since(started).Milliseconds()
 	return res, nil
+}
+
+// crawlLastCursor 取上一轮收尾时留下的游标（新轮次自己那行 cursor 是 null，所以过滤掉）。
+// 上一轮跑完一整圈时会留下空串，这里原样返回空串即「从头开始」。
+func crawlLastCursor(conf pgConf) string {
+	var rows []struct {
+		Cursor string `json:"cursor"`
+	}
+	q := "crawl_runs?select=cursor&cursor=not.is.null&order=started_at.desc&limit=1"
+	if err := crawlSelect(conf, q, &rows); err != nil || len(rows) == 0 {
+		return ""
+	}
+	return rows[0].Cursor
 }
 
 // crawlLoadSources 按 id 游标取下一批源（排除 offline）。
