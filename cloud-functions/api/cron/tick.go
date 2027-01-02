@@ -353,7 +353,10 @@ func crawlFetchFeed(src sourceRow) ([]map[string]any, error) {
 			guid = ""
 		}
 
-		published := crawlPublishedAt(it, now)
+		published, ok := crawlPublishedAt(it, now)
+		if !ok {
+			continue
+		}
 		tags := crawlTags(it.Categories)
 
 		out = append(out, map[string]any{
@@ -604,7 +607,7 @@ func crawlItemID(sourceID, guid, normalized string) string {
 	return "art_" + hex.EncodeToString(sum[:])[:24]
 }
 
-func crawlPublishedAt(it *gofeed.Item, now time.Time) time.Time {
+func crawlPublishedAt(it *gofeed.Item, now time.Time) (time.Time, bool) {
 	nowUTC := now.UTC()
 	var t time.Time
 	switch {
@@ -613,14 +616,17 @@ func crawlPublishedAt(it *gofeed.Item, now time.Time) time.Time {
 	case it.UpdatedParsed != nil:
 		t = it.UpdatedParsed.UTC()
 	default:
-		return nowUTC
+		return nowUTC, true
 	}
-	// 少量 feed 会写未来时间（实测某个源整批排到 2027-10），会把首页最新列表整块占住；
-	// 统一钳到抓取时刻，之后照常随时间下沉。
+	// 少量 feed 的日期明显是假的（实测有个源整批排在 2027-10），这类条目会把首页
+	// 「最新」列表长期占住，直接丢弃；只允许 3 天内的时区/预发布抖动，并钳到 now。
+	if t.After(nowUTC.Add(72 * time.Hour)) {
+		return time.Time{}, false
+	}
 	if t.After(nowUTC) {
-		return nowUTC
+		return nowUTC, true
 	}
-	return t
+	return t, true
 }
 
 func crawlFirstAuthor(it *gofeed.Item) string {
