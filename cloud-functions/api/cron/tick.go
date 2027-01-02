@@ -605,13 +605,22 @@ func crawlItemID(sourceID, guid, normalized string) string {
 }
 
 func crawlPublishedAt(it *gofeed.Item, now time.Time) time.Time {
-	if it.PublishedParsed != nil {
-		return it.PublishedParsed.UTC()
+	nowUTC := now.UTC()
+	var t time.Time
+	switch {
+	case it.PublishedParsed != nil:
+		t = it.PublishedParsed.UTC()
+	case it.UpdatedParsed != nil:
+		t = it.UpdatedParsed.UTC()
+	default:
+		return nowUTC
 	}
-	if it.UpdatedParsed != nil {
-		return it.UpdatedParsed.UTC()
+	// 少量 feed 会写未来时间（实测某个源整批排到 2027-10），会把首页最新列表整块占住；
+	// 统一钳到抓取时刻，之后照常随时间下沉。
+	if t.After(nowUTC) {
+		return nowUTC
 	}
-	return now.UTC()
+	return t
 }
 
 func crawlFirstAuthor(it *gofeed.Item) string {
