@@ -573,11 +573,13 @@ html.js .theme-toggle:hover {
   color: var(--accent-text);
 }
 
-/* 入口按「参与 / 条款」分两组，每组一个中文小标题。 */
+/* 入口按「站点 / 条款」分两组，每组一个中文小标题。
+   两列等宽铺满右栏（1fr 而不是 max-content），否则两组会挤在左半边、
+   右半边留白，看起来像没排完；组数必须与列数一致——只剩一组时右栏会空掉半边。 */
 .footer-nav {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, max-content));
-  gap: 24px clamp(20px, 3vw, 40px);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px clamp(24px, 4vw, 56px);
   align-content: start;
   padding-top: 6px;
 }
