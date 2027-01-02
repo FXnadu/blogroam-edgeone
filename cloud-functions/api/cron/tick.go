@@ -3,8 +3,8 @@
 // 路由（由平台按文件路径生成）：POST /api/internal/crawl/tick
 //
 // 设计约束（都来自平台实测，见 docs/改造方案/个人站重构方案v1.md §11）：
-//   - 云函数单次墙上时间上限 120s → 本函数自带 100s 预算，按源游标分片推进，
-//     跑不完就记 deadline_exceeded 并留下 cursor，下一轮接着跑；
+//   - 云函数单次墙上时间上限 120s → 本函数自带 78s 预算 + 每源 6s 超时 + 6 并发，
+//     按源游标分片推进；跑不完就记 deadline_exceeded 并留下 cursor，下一轮接着跑；
 //   - Data API 单请求单语句、无跨请求事务 → 多步写入一律走 rpc（§0002 的 SQL 函数）；
 //   - 构建器会把 cloud-functions 下所有 .go 拍平成单包 → 本文件自包含，不引用本地包。
 package handler
@@ -23,17 +23,20 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/mmcdole/gofeed"
 )
 
 const (
-	crawlBudget      = 100 * time.Second // 留在 120s 硬上限内的安全余量
-	fetchTimeout     = 10 * time.Second  // 单个源
-	maxFeedBytes     = 4 << 20           // 单个 feed 最大读取
-	maxItemsPerFeed  = 50                // 单个源单轮最多入库条数
-	maxSourcesPerRun = 60                // 单轮最多处理源数，按实际耗时提前截断
+	crawlBudget      = 78 * time.Second // 留在 120s 硬上限内的安全余量（含最后一批抓取 + 入库 + 收尾）
+	fetchTimeout     = 6 * time.Second  // 单个源
+	maxFeedBytes     = 4 << 20          // 单个 feed 最大读取
+	maxItemsPerFeed  = 50               // 单个源单轮最多入库条数
+	maxSourcesPerRun = 240              // 单轮最多处理源数，按实际耗时提前截断
+	crawlWorkers     = 6                // 单个源「抓取 + 入库」的并发度：串行时 563 个源要跑十几轮
+	loadBatch        = crawlWorkers * 4 // 一次读够几批源，减少 Data API 往返
 	maxSummaryRunes  = 300
 	maxTagsPerItem   = 8
 	maxTagLen        = 24
@@ -158,12 +161,16 @@ func crawlRunRound(conf pgConf) (map[string]any, error) {
 
 	for processed < maxSourcesPerRun {
 		remain := crawlBudget - time.Since(started)
-		if remain < fetchTimeout+2*time.Second {
+		if remain < fetchTimeout+4*time.Second {
 			res["status"] = "deadline_exceeded"
 			break
 		}
 
-		sources, err := crawlLoadSources(conf, cursor, maxSourcesPerRun-processed)
+		want := maxSourcesPerRun - processed
+		if want > loadBatch {
+			want = loadBatch
+		}
+		sources, err := crawlLoadSources(conf, cursor, want)
 		if err != nil {
 			return nil, fmt.Errorf("读取 sources: %w", err)
 		}
@@ -172,37 +179,31 @@ func crawlRunRound(conf pgConf) (map[string]any, error) {
 			break
 		}
 
-		for _, src := range sources {
-			if crawlBudget-time.Since(started) < fetchTimeout+2*time.Second {
+		for start := 0; start < len(sources); start += crawlWorkers {
+			if crawlBudget-time.Since(started) < fetchTimeout+4*time.Second {
 				res["status"] = "deadline_exceeded"
 				break
 			}
-			processed++
-			cursor = src.ID
-			res["due"] = processed
-
-			items, ferr := crawlFetchFeed(src)
-			if ferr != nil {
-				res["failed"] = res["failed"].(int) + 1
-				failures = append(failures, map[string]any{"id": src.ID, "ok": false, "reason": crawlClip(ferr.Error(), 160)})
-				continue
+			end := start + crawlWorkers
+			if end > len(sources) {
+				end = len(sources)
 			}
-
-			if len(items) > 0 {
-				var ing ingestResult
-				if err := crawlRPC(conf, "ingest_batch", map[string]any{
-					"payload": map[string]any{"articles": items},
-				}, &ing); err != nil {
+			batch := sources[start:end]
+			outcomes := crawlProcessBatch(conf, batch)
+			for i, o := range outcomes {
+				processed++
+				cursor = batch[i].ID
+				res["due"] = processed
+				if o.Err != "" {
 					res["failed"] = res["failed"].(int) + 1
-					failures = append(failures, map[string]any{"id": src.ID, "ok": false, "reason": crawlClip("ingest: "+err.Error(), 160)})
+					failures = append(failures, map[string]any{"id": batch[i].ID, "ok": false, "reason": crawlClip(o.Err, 160)})
 					continue
 				}
-				res["inserted"] = res["inserted"].(int) + ing.Inserted
-				res["skipped"] = res["skipped"].(int) + ing.Skipped
+				res["inserted"] = res["inserted"].(int) + o.Inserted
+				res["skipped"] = res["skipped"].(int) + o.Skipped
+				res["ok"] = res["ok"].(int) + 1
+				failures = append(failures, map[string]any{"id": batch[i].ID, "ok": true})
 			}
-
-			res["ok"] = res["ok"].(int) + 1
-			failures = append(failures, map[string]any{"id": src.ID, "ok": true})
 		}
 		if res["status"] == "deadline_exceeded" {
 			break
@@ -240,6 +241,46 @@ func crawlLoadSources(conf pgConf, cursor string, limit int) ([]sourceRow, error
 		return nil, err
 	}
 	return rows, nil
+}
+
+// crawlOutcome 是单个源一轮的处理结果。
+type crawlOutcome struct {
+	Inserted int
+	Skipped  int
+	Err      string
+}
+
+// crawlProcessBatch 并发处理一批源，结果下标与入参一一对应，调用方据此按序推进游标。
+func crawlProcessBatch(conf pgConf, batch []sourceRow) []crawlOutcome {
+	out := make([]crawlOutcome, len(batch))
+	var wg sync.WaitGroup
+	for i := range batch {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			out[i] = crawlProcessSource(conf, batch[i])
+		}(i)
+	}
+	wg.Wait()
+	return out
+}
+
+// crawlProcessSource 抓一个源并入库；任何一条不合规只丢那一条。
+func crawlProcessSource(conf pgConf, src sourceRow) crawlOutcome {
+	items, err := crawlFetchFeed(src)
+	if err != nil {
+		return crawlOutcome{Err: err.Error()}
+	}
+	if len(items) == 0 {
+		return crawlOutcome{}
+	}
+	var ing ingestResult
+	if err := crawlRPC(conf, "ingest_batch", map[string]any{
+		"payload": map[string]any{"articles": items},
+	}, &ing); err != nil {
+		return crawlOutcome{Err: "ingest: " + err.Error()}
+	}
+	return crawlOutcome{Inserted: ing.Inserted, Skipped: ing.Skipped}
 }
 
 // crawlFetchFeed 抓一个源并转换成本轮要入库的条目。任何一条不合规只丢那一条。
