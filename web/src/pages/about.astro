@@ -5,117 +5,55 @@ import { CONTACT_EMAIL } from '../lib/legal';
 
 <Layout
   title="关于博客漫游 | 博客漫游"
-  description="博客漫游是什么、如何收录、抓取哪些数据、明确不做什么、收录标准、内容与版权的边界、读者用法，以及申请收录与删除订阅的联系方式。"
+  description="博客漫游是什么、收录标准、抓取哪些数据，以及内容版权与联系方式。"
 >
   <header class="hero hero--compact">
     <h1>关于<em>博客漫游</em></h1>
   </header>
 
   <div class="about">
-    <section aria-labelledby="about-what">
-      <h2 id="about-what" class="section-title">这个站点做什么</h2>
-      <p class="about-body">
-        维护独立博客及其 RSS 地址，定时抓取文章的<strong>元数据</strong>，首页按天分组、按发布时间倒序展示卡片。所有读者看到的是同一条信息流。
-      </p>
-    </section>
+    <p class="about-body">
+      这是一个独立博客的聚合页：把<strong>站长手工挑选</strong>的 RSS 地址收进订阅列表，定时抓取标题、作者、发布时间、原文链接和 feed 自带的摘要，首页按天分组、按发布时间倒序排列。不抓正文、不转载全文，卡片点开直达作者原文。
+    </p>
 
-    <section aria-labelledby="about-inclusion">
-      <h2 id="about-inclusion" class="section-title">收录方式</h2>
-      <p class="about-body">
-        只有一个来源：<strong>站长手工挑选</strong>，把博客的 RSS 地址加进订阅列表，之后由定时任务自动抓取。本站不接受自助提交、不做博主认领，也没有任何账号或登录。
-      </p>
-      <p class="about-body">
-        想推荐一个博客（包括自己的），发信到下面「联系」里的地址即可，写清站点与 RSS 地址。
-      </p>
-    </section>
+    <p class="about-body">
+      现在收了五百多个博客，标准就几条：独立博客、原创为主、公开可读、仍在更新、RSS 稳定。不接受自助提交，没有账号和登录，也不做博主认领；想推荐博客，发封邮件写清站点和 RSS 地址就行。
+    </p>
 
-    <section aria-labelledby="about-data">
-      <h2 id="about-data" class="section-title">数据获取</h2>
-      <ol class="about-bullets">
-        <li><strong>只取元数据</strong>：标题、作者、发布时间、原文链接，以及 feed 自带的摘要（纯文本截断 200 字）和文章自带的 tag。不抓正文、不缓存正文。</li>
-        <li><strong>定时抓取</strong>：订阅列表里的源按轮次依次抓取，解析结果按原文链接去重后入库；前台只展示近 30 天的文章，更早的记录保留但不在首页出现。</li>
-        <li><strong>点击直达原文</strong>：整张卡片在新标签页打开作者原文，不经本站中转页，也不给原文链接追加任何追踪参数。</li>
-        <li><strong>失效源会下线</strong>：feed 连续 5 次返回错误或解析失败即标记为异常，暂停抓取、其文章从首页移除；恢复后才重新出现。</li>
-      </ol>
-    </section>
+    <p class="about-body">
+      文章版权归原作者，本站只展示元数据和源自带摘要，不改写、不转载，也不做阅读器、不做算法排序、没有会员和广告。浏览全程匿名，不收集任何读者身份信息。
+    </p>
 
-    <section aria-labelledby="about-not">
-      <h2 id="about-not" class="section-title">不做什么</h2>
-      <ol class="about-bullets">
-        <li><strong>不做内容站</strong>：不转载全文、不缓存正文、不建站内文章阅读页。文章版权始终归原作者。</li>
-        <li><strong>不做阅读器</strong>：不承载全文阅读，也不提供站内 RSS 订阅管理、未读数、OPML 导入导出。</li>
-        <li><strong>不做算法推荐</strong>：首页只按时间聚合，不做个性化排序。</li>
-        <li><strong>全员匿名可读</strong>：本站<strong>没有账号、没有登录、没有提交入口</strong>，所有收录由站长手工完成。</li>
-        <li><strong>不做商业化</strong>：没有付费、会员与广告。</li>
-      </ol>
-    </section>
-
-    <section aria-labelledby="about-criteria">
-      <h2 id="about-criteria" class="section-title">什么样的博客会被收录</h2>
-      <p class="about-body">
-        收录完全由站长手工挑选，没有申请表单，也不做归属验证。取舍标准就是下面这几条：
-      </p>
-      <ul class="about-bullets">
-        <li>独立博客，内容以原创为主；</li>
-        <li>不是采集站、营销号或纯 SEO 站；</li>
-        <li>公开可访问，阅读无需登录；</li>
-        <li>近期仍在更新（建议近 12 个月内至少更新过一次）；</li>
-        <li>RSS 稳定、持续可用。</li>
-      </ul>
-    </section>
-
-    <section aria-labelledby="about-rights">
-      <h2 id="about-rights" class="section-title">内容、版权与隐私</h2>
-      <ol class="about-bullets">
-        <li><strong>版权归原作者</strong>：卡片明确标注来源博客，点开即到原文；本站只展示标题、元数据和源自带摘要，不改写、不转载。</li>
-        <li><strong>无需账号</strong>：浏览、搜索、查看博客目录都匿名可用，全程不收集任何读者身份信息。</li>
-        <li><strong>个人信息不公开</strong>：本站不向读者要邮箱、不建账号，页面上的作者名只来自对方 feed 的公开字段。</li>
-      </ol>
-    </section>
-
-    <section aria-labelledby="about-contact">
-      <h2 id="about-contact" class="section-title">联系</h2>
-      <p class="about-body">
-        收录是站长手工挑选的，部分作者事先并不知情。如果不想出现在这里，或希望删掉已抓取的文章，发一封邮件说明博客地址即可，不需要注册或登录；想推荐博客、报告错误也走同一个地址。
-      </p>
-      <p class="about-body">邮件联系：<a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a></p>
-      <p class="about-body">
-        用博客上公开的邮箱发信，核对起来最快；通常几天内会有人回复。感谢您的关注。
-      </p>
-    </section>
+    <p class="about-body">
+      如果不想出现在这里，或希望删掉已抓取的文章，发邮件说明博客地址即可，不需要注册；报告错误、推荐博客也走同一个地址：<a href={`mailto:${CONTACT_EMAIL}`}>{CONTACT_EMAIL}</a>。
+    </p>
   </div>
 </Layout>
 
 <style>
   .about {
-    max-width: 780px;
-  }
-
-  .about .section-title {
-    margin-top: 36px;
-  }
-
-  .about > section:first-child .section-title {
-    margin-top: 20px;
+    max-width: 720px;
   }
 
   .about-body {
-    margin: 12px 0 0;
+    margin: 0 0 18px;
     color: var(--ink-soft);
-    font-size: 15px;
-    line-height: 1.85;
+    font-size: 15.5px;
+    line-height: 1.9;
     text-wrap: pretty;
   }
 
-  .about-body strong,
-  .about-bullets strong {
+  .about > .about-body:first-child {
+    margin-top: 20px;
+  }
+
+  .about-body strong {
     color: var(--ink);
     font-weight: 600;
   }
 
-  /* 正文与列表里的站内链接：全局 a 无下划线，必须补回可见提示。 */
-  .about-body a,
-  .about-bullets a {
+  /* 正文里的站内/邮件链接：全局 a 无下划线，必须补回可见提示。 */
+  .about-body a {
     color: var(--accent-text);
     text-decoration: underline;
     text-decoration-thickness: 1px;
@@ -124,21 +62,7 @@ import { CONTACT_EMAIL } from '../lib/legal';
     transition: text-decoration-color 0.15s ease;
   }
 
-  .about-body a:hover,
-  .about-bullets a:hover {
+  .about-body a:hover {
     text-decoration-color: var(--accent-text);
-  }
-
-  .about-bullets {
-    margin: 12px 0 0;
-    padding-left: 1.5em;
-    color: var(--ink-soft);
-    font-size: 15px;
-    line-height: 1.85;
-    text-wrap: pretty;
-  }
-
-  .about-bullets li + li {
-    margin-top: 4px;
   }
 </style>
