@@ -322,6 +322,26 @@ func crawlFetchFeed(src sourceRow) ([]map[string]any, error) {
 	}
 
 	now := time.Now()
+
+	// 无日期条目的兜底：先取本 feed 里最新的一条真实日期，兜底条目按它排序。
+	// 直接回落 first_seen（老项目 timefallback 的口径）在 563 个源的规模下会让
+	// 单个没写日期的源整批占用首页「最新」，所以这里换成「跟在该源最新一篇之后」。
+	var feedLatest time.Time
+	for i, it := range feed.Items {
+		if i >= maxItemsPerFeed {
+			break
+		}
+		if it == nil {
+			continue
+		}
+		if t, ok := crawlItemDate(it); ok && crawlDatePlausible(t, now) && t.After(feedLatest) {
+			feedLatest = t
+		}
+	}
+	if feedLatest.IsZero() {
+		feedLatest = now
+	}
+
 	out := make([]map[string]any, 0, len(feed.Items))
 	for i, it := range feed.Items {
 		if i >= maxItemsPerFeed {
@@ -353,7 +373,7 @@ func crawlFetchFeed(src sourceRow) ([]map[string]any, error) {
 			guid = ""
 		}
 
-		published, ok := crawlPublishedAt(it, now)
+		published, ok := crawlPublishedAt(it, now, feedLatest)
 		if !ok {
 			continue
 		}
@@ -607,20 +627,37 @@ func crawlItemID(sourceID, guid, normalized string) string {
 	return "art_" + hex.EncodeToString(sum[:])[:24]
 }
 
-func crawlPublishedAt(it *gofeed.Item, now time.Time) (time.Time, bool) {
-	nowUTC := now.UTC()
-	var t time.Time
+// crawlItemDate 取条目自带的发布时间（published 优先，其次 updated）。
+func crawlItemDate(it *gofeed.Item) (time.Time, bool) {
 	switch {
 	case it.PublishedParsed != nil:
-		t = it.PublishedParsed.UTC()
+		return it.PublishedParsed.UTC(), true
 	case it.UpdatedParsed != nil:
-		t = it.UpdatedParsed.UTC()
+		return it.UpdatedParsed.UTC(), true
 	default:
+		return time.Time{}, false
+	}
+}
+
+// crawlDatePlausible：超过 now+72h 的日期基本是假日期，不入库。
+func crawlDatePlausible(t, now time.Time) bool {
+	return !t.After(now.UTC().Add(72 * time.Hour))
+}
+
+// crawlPublishedAt 决定条目的 published_at。
+//   - 有日期且不超过 now+72h：用原日期（略微超前的钳到 now，避免「来自未来」的分组）；
+//   - 有日期但超窗：丢弃（实测有源整批排在 2027-10，会把首页长期占住）；
+//   - 无日期：回落到该 feed 里最新的一条真实日期（见 crawlFetchFeed 的 feedLatest）。
+func crawlPublishedAt(it *gofeed.Item, now time.Time, feedLatest time.Time) (time.Time, bool) {
+	nowUTC := now.UTC()
+	t, ok := crawlItemDate(it)
+	if !ok {
+		if !feedLatest.IsZero() {
+			return feedLatest.UTC(), true
+		}
 		return nowUTC, true
 	}
-	// 少量 feed 的日期明显是假的（实测有个源整批排在 2027-10），这类条目会把首页
-	// 「最新」列表长期占住，直接丢弃；只允许 3 天内的时区/预发布抖动，并钳到 now。
-	if t.After(nowUTC.Add(72 * time.Hour)) {
+	if !crawlDatePlausible(t, nowUTC) {
 		return time.Time{}, false
 	}
 	if t.After(nowUTC) {
